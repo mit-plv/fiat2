@@ -31,7 +31,7 @@ Definition loaded (t : option type) :=
     (EBinop OCons (provider "p2" "VERIFY_EMAIL" "Verify Email") (EAtom (ANil t))).
 
 Definition by_attr (attr k : string) :=
-  ESort LikeList (flatmap_filter_list (ELoc "providers") "p"
+  EUnop OBagOfList (flatmap_filter_list (ELoc "providers") "p"
                     (EBinop OEq (EAccess (EVar "p") attr) (EAtom (AString k))) "p" None None).
 
 Definition source : scommand :=
@@ -77,6 +77,6 @@ Example compiled :
                                                 ("idx1", insert_into "idx1" "alias")])]))
                   CSkip))
             (CSeq
-               (CLet (ESort LikeBag (probe "idx0" (EAtom (AString "p2")))) "by_id" CSkip)
-               (CLet (ESort LikeBag (probe "idx1" (EAtom (AString "VERIFY_EMAIL")))) "by_alias" CSkip)))).
+               (CLet (probe "idx0" (EAtom (AString "p2"))) "by_id" CSkip)
+               (CLet (probe "idx1" (EAtom (AString "VERIFY_EMAIL"))) "by_alias" CSkip)))).
 Proof. reflexivity. Qed.
