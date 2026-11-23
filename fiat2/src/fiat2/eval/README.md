@@ -13,7 +13,7 @@ Each file starts with a header:
 
 ```
 Inspired by: <repo> <path>:<line> @ <commit>
-Motivation:  what the original code is for
+Motivation:  what the original code is for, and whether it enforces the constraints the example declares
 Patterns:    names from the catalogue below
 Expected:    what the compiler should do, in words
 ```
