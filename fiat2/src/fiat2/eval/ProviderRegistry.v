@@ -1,9 +1,12 @@
 (* Inspired by: keycloak/keycloak model/infinispan/src/main/java/org/keycloak/models/cache/infinispan/entities/CachedRealm.java:301
      @ dd4ae31d1b67c91a7f85f7c60df5c9718b111f0a; reads at .../infinispan/RealmAdapter.java:1572, :1579
    Motivation: a realm caches its required-action providers in one list plus two maps, by id and by alias,
-     filled by one loop and read by point lookups on either attribute. The source checks neither key and
-     relies on its upstream model: a duplicate id or alias would overwrite a map entry while the list
-     keeps both rows. Here both keys are declared, so every insert is checked.
+     filled by one loop and read by point lookups on either attribute. The id is a database primary key,
+     but the alias is only checked when a provider is added (model/jpa/.../RealmAdapter.java:1953), not when
+     an admin update renames it (:2008, via AuthenticationManagementResource.java:1283), and no schema
+     constraint backs it. A duplicate alias leaves both rows in the list while the cached map keeps the
+     last one and the uncached lookup returns the first. Here both keys are declared, so every insert is
+     checked.
    Patterns: unique-key check on insert; point lookup by a unique attribute; several indexes on one table;
      table replaced by its indexes.
    Expected: both key checks on insert become index probes, each lookup a probe into its own index, and the
