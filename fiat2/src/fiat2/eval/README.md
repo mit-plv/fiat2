@@ -24,6 +24,10 @@ Expected:    what the compiler should do, in words
 
 followed by the source program, its annotated program, and an `Example` pinning the compiler's output.
 
+Each program is a loop over an input list `queries`, each query a record with an `op` tag and its
+parameters, dispatching to one read or write; tables start empty, and reads emit their results into an
+output location `out`. Experiments scale by the generated queries: the initial adds set the table size.
+
 ## Patterns
 
 | pattern | meaning |
