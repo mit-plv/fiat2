@@ -7,6 +7,10 @@ for, but the program is ours.
 The `*Test.v` files in `constraint/`, `index/` and `pipeline/` are the rules' regression tests and are
 not evaluation evidence, since they were written to make the rules fire.
 
+Tables are always lists. A read that does not need order or multiplicity says so with `OBagOfList` or
+`OSetOfList`, since order is a demand of a read, not of a table; when no read needs the list, only its
+indexes are stored.
+
 ## File convention
 
 Each file starts with a header:
