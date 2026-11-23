@@ -16,7 +16,7 @@
 
 Require Import fiat2.Language fiat2.Invariant fiat2.constraint.Surface fiat2.constraint.KeyCheck
   fiat2.index.DictIndex fiat2.FlatmapForms fiat2.pipeline.Pipeline.
-Require Import coqutil.Map.SortedListString coqutil.Datatypes.Result.
+Require Import coqutil.Map.Interface coqutil.Map.SortedListString coqutil.Datatypes.Result.
 From Stdlib Require Import String List ZArith.
 Import ListNotations.
 Open Scope string_scope.
@@ -101,7 +101,7 @@ Definition renamed := rename tbl (Some row_ty) "p2" "CONFIRM_EMAIL".
 Definition removed := remove tbl (Some row_ty) "p1".
 
 Example compiled :
-  compile_anno (tenv := tenv) annotated =
+  compile_anno (map.empty : tenv) map.empty annotated =
     Success
       (CLetMut
          (ERecord [("tbl", EAtom (ANil (Some row_ty)));

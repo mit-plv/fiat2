@@ -1,6 +1,6 @@
 Require Import fiat2.Language fiat2.Invariant fiat2.constraint.Surface fiat2.constraint.KeyCheck fiat2.index.DictIndex
   fiat2.FlatmapForms fiat2.pipeline.Pipeline.
-Require Import coqutil.Map.SortedListString coqutil.Datatypes.Result.
+Require Import coqutil.Map.Interface coqutil.Map.SortedListString coqutil.Datatypes.Result.
 From Stdlib Require Import String List ZArith.
 Import ListNotations.
 Open Scope string_scope.
@@ -42,7 +42,7 @@ Definition key_guard :=
        (EAtom (AEmptyBag None))).
 
 Example compiled :
-  compile_anno (tenv := tenv) {| program := prog; passes := rules [DictIdx "id"]; erasures := [("users", "tbl")] |} =
+  compile_anno (map.empty : tenv) map.empty {| program := prog; passes := rules [DictIdx "id"]; erasures := [("users", "tbl")] |} =
     Success (CLetMut (ERecord [("idx", ERecord [("idx0", dict_fold "id" (EAtom (ANil (Some row_ty))))])]) "users"
                (Some (TRecord [("idx", TRecord [("idx0", dict_ty TInt [("age", TInt); ("id", TInt)])])])) nil
                (CSeq
@@ -76,7 +76,7 @@ Definition lookup (tag : string) (k : Z) :=
   EACFold AGCount (EOptMatch (EBinop OLookup (idx_at tag) (EAtom (AInt k))) (EAtom (AEmptyBag None)) "_b" (EVar "_b")).
 
 Example compiled2 :
-  compile_anno (tenv := tenv)
+  compile_anno (map.empty : tenv) map.empty
     {| program := prog2; passes := rules [DictIdx "age"; DictIdx "id"]; erasures := [("users", "tbl")] |} =
     Success (CLetMut
                (ERecord [("idx", ERecord [("idx0", dict_fold "age" (EAtom (ANil (Some row_ty))));

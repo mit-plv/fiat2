@@ -51,66 +51,73 @@ Section WithMap.
   Context {tenv : map.map string type} {tenv_ok : map.ok tenv}.
   Context {locals : map.map string value} {locals_ok : map.ok locals}.
 
-  Definition run_passes (ps : list (tenv -> tenv -> command -> command)) (c : command) : command :=
-    fold_left (fun c f => f map.empty map.empty c) ps c.
+  Definition run_passes (Gstore Genv : tenv) (ps : list (tenv -> tenv -> command -> command)) (c : command)
+    : command :=
+    fold_left (fun c f => f Gstore Genv c) ps c.
 
-  Definition compile (ipasses fpasses : list (tenv -> tenv -> command -> command)) (sc : scommand)
-    : result command :=
-    match typecheck map.empty map.empty (elab nil sc) with
-    | Success c => Success (run_passes fpasses (run_passes ipasses c))
+  Definition compile (Gstore Genv : tenv) (ipasses fpasses : list (tenv -> tenv -> command -> command))
+    (sc : scommand) : result command :=
+    match typecheck Gstore Genv (elab nil sc) with
+    | Success c => Success (run_passes Gstore Genv fpasses (run_passes Gstore Genv ipasses c))
     | Failure err => Failure err
     end.
 
-  Lemma run_passes_cons : forall f ps c,
-      run_passes (f :: ps) c = run_passes ps (f map.empty map.empty c).
+  Lemma run_passes_cons : forall Gstore Genv f ps c,
+      run_passes Gstore Genv (f :: ps) c = run_passes Gstore Genv ps (f Gstore Genv c).
   Proof. reflexivity. Qed.
 
-  Lemma run_inv_passes : forall ps c,
+  Lemma run_inv_passes : forall (Gstore Genv : tenv) ps c,
+      tenv_wf Gstore -> tenv_wf Genv ->
       Forall (inv_transf_sound (locals := locals)) ps ->
-      maintains_invs (locals := locals) map.empty map.empty nil (fun _ _ => True) c ->
-      maintains_invs (locals := locals) map.empty map.empty nil (fun _ _ => True) (run_passes ps c) /\
-        forall store env : locals, interp_command store env (run_passes ps c) = interp_command store env c.
+      maintains_invs (locals := locals) Gstore Genv nil (fun _ _ => True) c ->
+      maintains_invs (locals := locals) Gstore Genv nil (fun _ _ => True) (run_passes Gstore Genv ps c) /\
+        forall store env : locals, locals_wf Gstore store -> locals_wf Genv env ->
+          interp_command store env (run_passes Gstore Genv ps c) = interp_command store env c.
   Proof.
-    induction ps as [ | f ps IH ]; intros c H_ps H_c.
+    intros Gstore Genv ps; induction ps as [ | f ps IH ]; intros c H_Gs H_Ge H_ps H_c.
     1: split; [ exact H_c | reflexivity ].
     rewrite run_passes_cons. inversion H_ps as [ | ? ? H_f H_ps' ]; subst.
-    destruct (H_f map.empty map.empty nil _ c tenv_wf_empty tenv_wf_empty (Forall_nil _) H_c) as [ H_c' H_sem ].
-    destruct (IH _ H_ps' H_c') as [ H_r H_rsem ].
+    destruct (H_f Gstore Genv nil _ c H_Gs H_Ge (Forall_nil _) H_c) as [ H_c' H_sem ].
+    destruct (IH _ H_Gs H_Ge H_ps' H_c') as [ H_r H_rsem ].
     split; [ exact H_r | ].
-    intros store env. rewrite H_rsem. apply H_sem; auto using locals_wf_empty. constructor.
+    intros store env H_str H_env. rewrite H_rsem by assumption. apply H_sem; auto. constructor.
   Qed.
 
-  Lemma run_wt_passes : forall ps c,
+  Lemma run_wt_passes : forall (Gstore Genv : tenv) ps c,
+      tenv_wf Gstore -> tenv_wf Genv ->
       Forall (transf_sound (locals := locals)) ps ->
-      well_typed map.empty map.empty c ->
-      well_typed map.empty map.empty (run_passes ps c) /\
-        forall store env : locals, interp_command store env (run_passes ps c) = interp_command store env c.
+      well_typed Gstore Genv c ->
+      well_typed Gstore Genv (run_passes Gstore Genv ps c) /\
+        forall store env : locals, locals_wf Gstore store -> locals_wf Genv env ->
+          interp_command store env (run_passes Gstore Genv ps c) = interp_command store env c.
   Proof.
-    induction ps as [ | f ps IH ]; intros c H_ps H_c.
+    intros Gstore Genv ps; induction ps as [ | f ps IH ]; intros c H_Gs H_Ge H_ps H_c.
     1: split; [ exact H_c | reflexivity ].
     rewrite run_passes_cons. inversion H_ps as [ | ? ? H_f H_ps' ]; subst.
-    destruct (H_f map.empty map.empty c tenv_wf_empty tenv_wf_empty H_c) as [ H_c' H_sem ].
-    destruct (IH _ H_ps' H_c') as [ H_r H_rsem ].
+    destruct (H_f Gstore Genv c H_Gs H_Ge H_c) as [ H_c' H_sem ].
+    destruct (IH _ H_Gs H_Ge H_ps' H_c') as [ H_r H_rsem ].
     split; [ exact H_r | ].
-    intros store env. rewrite H_rsem. apply H_sem; apply locals_wf_empty.
+    intros store env H_str H_env. rewrite H_rsem by assumption. apply H_sem; assumption.
   Qed.
 
-  Theorem compile_sound : forall ipasses fpasses sc c,
+  Theorem compile_sound : forall (Gstore Genv : tenv) ipasses fpasses sc c,
+      tenv_wf Gstore -> tenv_wf Genv ->
       Forall (inv_transf_sound (locals := locals)) ipasses ->
       Forall (transf_sound (locals := locals)) fpasses ->
-      compile ipasses fpasses sc = Success c ->
-      well_typed map.empty map.empty c /\
-        forall store env : locals, interp_command store env c = interp_command store env (elab nil sc).
+      compile Gstore Genv ipasses fpasses sc = Success c ->
+      well_typed Gstore Genv c /\
+        forall store env : locals, locals_wf Gstore store -> locals_wf Genv env ->
+          interp_command store env c = interp_command store env (elab nil sc).
   Proof.
-    unfold compile; intros * H_ip H_fp H_c.
-    destruct (typecheck map.empty map.empty (elab nil sc)) as [ c0 | ] eqn:E; [ | discriminate ].
+    unfold compile; intros * H_Gs H_Ge H_ip H_fp H_c.
+    destruct (typecheck Gstore Genv (elab nil sc)) as [ c0 | ] eqn:E; [ | discriminate ].
     injection H_c as <-.
-    pose proof (elab_prog_maintains_invs (locals := locals) sc map.empty map.empty c0
-                  tenv_wf_empty tenv_wf_empty E) as H_m.
-    destruct (run_inv_passes ipasses c0 H_ip H_m) as [ H_m' H_isem ].
-    destruct (run_wt_passes fpasses _ H_fp (maintains_invs__well_typed _ _ _ _ _ H_m')) as [ H_wt H_fsem ].
+    pose proof (elab_prog_maintains_invs (locals := locals) sc Gstore Genv c0 H_Gs H_Ge E) as H_m.
+    destruct (run_inv_passes Gstore Genv ipasses c0 H_Gs H_Ge H_ip H_m) as [ H_m' H_isem ].
+    destruct (run_wt_passes Gstore Genv fpasses _ H_Gs H_Ge H_fp (maintains_invs__well_typed _ _ _ _ _ H_m'))
+      as [ H_wt H_fsem ].
     split; [ exact H_wt | ].
-    intros store env. rewrite H_fsem, H_isem.
+    intros store env H_str H_env. rewrite H_fsem, H_isem by assumption.
     exact (command_typechecker_preserve_sem _ _ _ _ E store env).
   Qed.
 
@@ -165,8 +172,8 @@ Section WithMap.
   Definition erase_pass (tf : string * string) : tenv -> tenv -> command -> command :=
     fun Gstore _ c => at_letmut (fst tf) (fun Gstore c => erase_dead_field (snd tf) Gstore Gstore c) Gstore c.
 
-  Definition compile_anno (ap : anno_program) : result command :=
-    compile (List.map pass_of (passes ap)) (List.map erase_pass (erasures ap)) (program ap).
+  Definition compile_anno (Gstore Genv : tenv) (ap : anno_program) : result command :=
+    compile Gstore Genv (List.map pass_of (passes ap)) (List.map erase_pass (erasures ap)) (program ap).
 
   Lemma create_at_sound : forall tbl ics, inv_transf_sound (locals := locals) (fun _ _ => create_at tbl ics).
   Proof.
@@ -202,12 +209,15 @@ Section WithMap.
     intros. apply fold_command_with_ictx_sound; [ apply expr_rule_of_sound | apply cmd_rule_of_sound ].
   Qed.
 
-  Theorem compile_anno_sound : forall ap c,
-      compile_anno ap = Success c ->
-      well_typed map.empty map.empty c /\
-        forall store env : locals, interp_command store env c = interp_command store env (elab nil (program ap)).
+  Theorem compile_anno_sound : forall (Gstore Genv : tenv) ap c,
+      tenv_wf Gstore -> tenv_wf Genv ->
+      compile_anno Gstore Genv ap = Success c ->
+      well_typed Gstore Genv c /\
+        forall store env : locals, locals_wf Gstore store -> locals_wf Genv env ->
+          interp_command store env c = interp_command store env (elab nil (program ap)).
   Proof.
-    intros * H. eapply compile_sound; [ | | exact H ]; apply Forall_map, Forall_forall; intros.
+    intros * H_Gs H_Ge H. eapply compile_sound; [ exact H_Gs | exact H_Ge | | | exact H ];
+      apply Forall_map, Forall_forall; intros.
     1: apply pass_of_sound.
     1: apply erase_dead_field_at_sound.
   Qed.
