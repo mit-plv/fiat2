@@ -1,0 +1,36 @@
+# Evaluation examples
+
+Programs inspired by real code, each containing standard patterns of data-intensive programming.
+They are not transcriptions: each file points to the code that inspired it and says what that code is
+for, but the program is ours.
+
+The `*Test.v` files in `constraint/`, `index/` and `pipeline/` are the rules' regression tests and are
+not evaluation evidence, since they were written to make the rules fire.
+
+## File convention
+
+Each file starts with a header:
+
+```
+Inspired by: <repo> <path>:<line> @ <commit>
+Motivation:  what the original code is for
+Patterns:    names from the catalogue below
+Expected:    what the compiler should do, in words
+```
+
+followed by the source program, its annotated program, and an `Example` pinning the compiler's output.
+
+## Patterns
+
+| pattern | meaning |
+|---|---|
+| unique-key check on insert | an insert is guarded by a uniqueness constraint on some attributes |
+| point lookup by a unique attribute | a read selects the rows whose unique attribute equals a given value |
+| several indexes on one table | one table is read through more than one index |
+| table replaced by its indexes | no read needs the table itself, so only its indexes are stored |
+
+## Examples
+
+| file | inspired by | patterns |
+|---|---|---|
+| `ProviderRegistry.v` | Keycloak `CachedRealm.java` | unique-key check on insert; point lookup by a unique attribute; several indexes on one table; table replaced by its indexes |
