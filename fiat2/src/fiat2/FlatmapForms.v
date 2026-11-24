@@ -31,6 +31,40 @@ Notation flatmap_proj_bag e x r t :=
 Notation flatmap_proj_set e x r t :=
   (EFlatmap LikeSet e x (EBinop OSetInsert (EAtom (AEmptySet t)) r)).
 
+(* The rows of l whose attribute ka equals k replaced by new, which reads the
+   row as x *)
+Definition update_of (e : expr) : option (expr * string * string * expr * expr) :=
+  match e with
+  | EFlatmap LikeList l x
+      (EBinop OCons (EIf (EBinop OEq (EAccess (EVar x1) ka) k) new (EVar x2)) (EAtom (ANil _))) =>
+      if (String.eqb x x1 && String.eqb x x2 && negb (free_immut_in x k))%bool
+      then Some (l, x, ka, k, new) else None
+  | _ => None
+  end.
+
+Definition row_key (attr : string) (v : value) : value :=
+  match v with
+  | VRecord r => record_proj attr r
+  | _ => VUnit
+  end.
+
+Lemma update_of_spec : forall e l x ka k new,
+    update_of e = Some (l, x, ka, k, new) ->
+    exists t, e = EFlatmap LikeList l x
+                    (EBinop OCons (EIf (EBinop OEq (EAccess (EVar x) ka) k) new (EVar x)) (EAtom (ANil t)))
+              /\ free_immut_in x k = false.
+Proof.
+  unfold update_of; intros * H.
+  repeat (destruct_match_hyp; try discriminate).
+  injection H as <- <- <- <- <-.
+  repeat match goal with
+         | H : (_ && _)%bool = true |- _ => apply Bool.andb_true_iff in H as [ ? ? ]
+         | H : negb _ = true |- _ => apply Bool.negb_true_iff in H
+         | H : String.eqb _ _ = true |- _ => apply String.eqb_eq in H; subst
+         end.
+  eauto.
+Qed.
+
 Lemma flat_map_singleton : forall A B (f : A -> B) l,
     flat_map (fun v => [f v]) l = map f l.
 Proof.
@@ -174,6 +208,24 @@ Section WithWord.
           end.
     Proof.
       intros. cbn [interp_expr]. case_match; auto.
+    Qed.
+
+    Lemma interp_update_of : forall e l x ka k new (store env : locals),
+        update_of e = Some (l, x, ka, k, new) ->
+        interp_expr store env e =
+          match interp_expr store env l with
+          | VList vs =>
+              VList (List.map (fun v => if value_eqb (row_key ka v) (interp_expr store env k)
+                                        then interp_expr store (map.put env x v) new else v) vs)
+          | _ => VUnit
+          end.
+    Proof.
+      intros * H. apply update_of_spec in H as (t & -> & H_free).
+      cbn [interp_expr]. destruct (interp_expr store env l); try reflexivity.
+      f_equal. induction l0 as [ | v vs IH ]; [ reflexivity | ]. cbn [flat_map List.map].
+      rewrite IH. cbn [interp_expr interp_binop interp_atom]. unfold get_local. rewrite map.get_put_same.
+      rewrite <- (not_free_immut_put_sem k x store env v H_free).
+      destruct (value_eqb _ _); reflexivity.
     Qed.
 
     Lemma interp_flatmap_filter_list : forall (store env : locals) e x p t1 t2,

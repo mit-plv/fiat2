@@ -28,12 +28,6 @@ Definition eq_filter_list_of (e : expr) : option (string * expr * expr) :=
   | _ => None
   end.
 
-Definition row_key (attr : string) (v : value) : value :=
-  match v with
-  | VRecord r => record_proj attr r
-  | _ => VUnit
-  end.
-
 Ltac inv_tys :=
   repeat match goal with
     | H : type_of _ _ (EVar _) _ |- _ => inversion H; subst; clear H

@@ -27,7 +27,7 @@ Fixpoint idxs_from (n : nat) (ics : list index_choice) : list (string * IndexInt
 Variant rule :=
   | Guard | AndTrue | IfConst | AnnotateCollection | PushDownCollection
   | DictSnoc | FoldCons | DictDelete | DictLookup | DictRead
-  | UniqDelete | UniqCrossDelete | UniqLookup | UniqRead
+  | UniqUpdate | UniqDelete | UniqCrossDelete | UniqLookup | UniqRead
   | CreateIdxs (tbl : string) (ics : list index_choice).
 
 Record anno_program := { program : scommand; passes : list rule; erasures : list (string * string) }.
@@ -164,13 +164,14 @@ Section WithMap.
     | UniqCrossDelete => uniq_cross_delete_rule
     | UniqLookup => uniq_lookup_rule
     | UniqRead => uniq_read_rule
-    | IfConst | CreateIdxs _ _ => fun _ _ e => e
+    | IfConst | CreateIdxs _ _ | UniqUpdate => fun _ _ e => e
     end.
 
   Definition cmd_rule_of (r : rule) : list invariant -> tenv -> command -> command :=
     match r with
     | IfConst => fun _ _ => if_const_head
     | CreateIdxs tbl ics => fun _ _ => create_at tbl ics
+    | UniqUpdate => assign_rule uniq_update_rule
     | _ => fun _ _ c => c
     end.
 
@@ -209,9 +210,10 @@ Section WithMap.
 
   Lemma cmd_rule_of_sound : forall r, ictx_cmd_rule_sound (locals := locals) (cmd_rule_of r).
   Proof.
-    destruct r; cbn [cmd_rule_of]; try apply id_cmd_rule_sound; apply inv_transf__ictx_cmd_rule_sound.
-    1: apply if_const_head_sound.
-    1: apply create_at_sound.
+    destruct r; cbn [cmd_rule_of]; try apply id_cmd_rule_sound.
+    1: apply inv_transf__ictx_cmd_rule_sound, if_const_head_sound.
+    1: apply assign_rule_sound__ictx_cmd_rule_sound, uniq_update_rule_sound.
+    1: apply inv_transf__ictx_cmd_rule_sound, create_at_sound.
   Qed.
 
   Lemma pass_of_sound : forall r, inv_transf_sound (locals := locals) (pass_of r).

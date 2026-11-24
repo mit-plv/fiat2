@@ -1,7 +1,7 @@
 Require Import fiat2.Language fiat2.Interpret fiat2.Value fiat2.TypeSystem fiat2.TypeSound fiat2.Utils fiat2.Substitute
   fiat2.TransfSound fiat2.TransfUtils.
 Require Import coqutil.Map.Interface coqutil.Datatypes.Result.
-From Stdlib Require Import List String.
+From Stdlib Require Import List String Permutation Sorted.
 Import ListNotations.
 
 Fixpoint value_at (v : value) (p : list string) : option value :=
@@ -878,6 +878,144 @@ Section WithMap.
   Lemma id_cmd_rule_sound : ictx_cmd_rule_sound (fun _ _ c => c).
   Proof.
     unfold ictx_cmd_rule_sound; intros. split; [ assumption | reflexivity ].
+  Qed.
+
+  (* The written expression of an assignment may be rewritten assuming the
+     context holds both before and after the assignment *)
+  Definition assign_rule_sound (f : list invariant -> string -> expr -> expr) : Prop :=
+    forall ictx (Gstore Genv : tenv) x t e,
+      tenv_wf Gstore -> tenv_wf Genv -> Forall (inv_wf Gstore) ictx ->
+      map.get Gstore x = Some t -> type_of Gstore Genv e t ->
+      type_of Gstore Genv (f ictx x e) t /\
+        forall store env : locals,
+          locals_wf Gstore store -> locals_wf Genv env ->
+          holds_all store ictx -> holds_all (map.put store x (interp_expr store env e)) ictx ->
+          interp_expr store env (f ictx x e) = interp_expr store env e.
+
+  Definition assign_rule (f : list invariant -> string -> expr -> expr) (ictx : list invariant) (_ : tenv)
+    (c : command) : command :=
+    match c with
+    | CAssign x e => CAssign x (f ictx x e)
+    | _ => c
+    end.
+
+  Lemma assign_rule_sound__ictx_cmd_rule_sound : forall f,
+      assign_rule_sound f -> ictx_cmd_rule_sound (assign_rule f).
+  Proof.
+    unfold assign_rule_sound, ictx_cmd_rule_sound; intros * H_f * H_incl H_Gs H_Ge H_ictx H_m.
+    destruct c; try (split; [ exact H_m | intros; reflexivity ]). cbn [assign_rule].
+    inversion H_m as [ | | | | ? ? t ? H_x H_e H_post | | ]; subst.
+    assert (H_ictx0 : Forall (inv_wf Gstore) ictx0) by (eapply incl_Forall; eassumption).
+    destruct (H_f ictx0 Gstore Genv x t e H_Gs H_Ge H_ictx0 H_x H_e) as [ H_e' H_sem ].
+    assert (E : forall store env, path_cond store env -> locals_wf Gstore store -> locals_wf Genv env ->
+                                  holds_all store ictx ->
+                                  interp_expr store env (f ictx0 x e) = interp_expr store env e).
+    { intros * H_pc H_store H_env H_h. apply H_sem; auto.
+      1: eapply holds_all_incl; eassumption.
+      eapply holds_all_incl; [ eassumption | apply H_post; assumption ]. }
+    split.
+    1:{ econstructor; [ exact H_x | exact H_e' | ].
+        intros * H_pc H_h H_store H_env. rewrite E by assumption. apply H_post; assumption. }
+    1:{ intros * H_pc H_store H_env H_h. cbn [interp_command]. rewrite E by assumption. reflexivity. }
+  Qed.
+
+  (* The expression whose value is at path p of the value of e *)
+  Fixpoint field_at (e : expr) (p : list string) : option expr :=
+    match p with
+    | nil => Some e
+    | f :: p =>
+        match e with
+        | ERecord fs => match access_record fs f with
+                        | Success e' => field_at e' p
+                        | Failure _ => None
+                        end
+        | _ => None
+        end
+    end.
+
+  (* Rewrites with g the expressions at the leaves of the record literals of e *)
+  Fixpoint map_fields (g : expr -> expr) (e : expr) : expr :=
+    match e with
+    | ERecord fs => ERecord (List.map (fun '(s, e) => (s, map_fields g e)) fs)
+    | _ => g e
+    end.
+
+  Lemma access_record_map_snd : forall A B (h : A -> B) fs f a,
+      access_record fs f = Success a ->
+      access_record (List.map (fun '(s, e) => (s, h e)) fs) f = Success (h a).
+  Proof.
+    induction fs as [ | [ s e ] fs IH ]; cbn; intros * H; [ discriminate | ].
+    destruct (String.eqb f s); [ injection H as <-; reflexivity | apply IH; exact H ].
+  Qed.
+
+  Lemma access_record_Forall2 : forall A B (P : A -> B -> Prop) fs tl f a,
+      List.map fst fs = List.map fst tl -> Forall2 P (List.map snd fs) (List.map snd tl) ->
+      access_record fs f = Success a -> exists b, P a b.
+  Proof.
+    induction fs as [ | [ s e ] fs IH ]; destruct tl as [ | [ s' b ] tl ]; cbn;
+      intros * H_n H_F H; try discriminate.
+    injection H_n as <- H_n. inversion H_F; subst.
+    destruct (String.eqb f s); [ injection H as <-; eauto | eapply IH; eassumption ].
+  Qed.
+
+  Lemma field_at_sound : forall p e e' (Gstore Genv : tenv) t (store env : locals),
+      type_of Gstore Genv e t -> field_at e p = Some e' ->
+      value_at (interp_expr store env e) p = Some (interp_expr store env e').
+  Proof.
+    induction p as [ | f p IH ]; cbn [field_at value_at]; intros * H_e H.
+    1: injection H as <-; reflexivity.
+    destruct e; try discriminate. destruct (access_record l f) as [ e0 | ] eqn:E; try discriminate.
+    inversion H_e; subst.
+    lazymatch goal with
+    | H1 : List.map fst _ = List.map fst ?tl, H2 : Forall2 _ _ _, H3 : Permutation ?tl _, H4 : NoDup _,
+        H5 : StronglySorted _ _ |- _ => rename H1 into H_n, H2 into H_F, H3 into H_p, H4 into H_nd, H5 into H_s
+    end.
+    destruct (access_record_Forall2 _ _ _ _ _ _ _ H_n H_F E) as [ t0 H_e0 ].
+    cbn [interp_expr].
+    set (L := List.map (fun '(s, e) => (s, interp_expr store env e)) l).
+    assert (E_L : access_record L f = Success (interp_expr store env e0)) by (apply access_record_map_snd; exact E).
+    assert (H_nd' : NoDup (List.map fst L)).
+    { replace (List.map fst L) with (List.map fst tl); [ exact H_nd | ].
+      rewrite <- H_n. subst L. rewrite map_map. apply map_ext. intros [ ]; reflexivity. }
+    rewrite <- (NoDup_Permutation_access_record f _ L (record_sort L) H_nd').
+    2:{ apply access_record_sound in E_L. apply in_map with (f := fst) in E_L. exact E_L. }
+    2: apply Permuted_record_sort.
+    rewrite E_L. eapply IH; eassumption.
+  Qed.
+
+  Lemma map_fields_ty : forall g (Gstore Genv : tenv),
+      (forall e t, type_of Gstore Genv e t -> type_of Gstore Genv (g e) t) ->
+      forall e t, type_of Gstore Genv e t -> type_of Gstore Genv (map_fields g e) t.
+  Proof.
+    intros g Gstore Genv H_g. induction e using expr_IH; intros t H_e; cbn [map_fields]; auto.
+    inversion H_e; subst.
+    lazymatch goal with
+    | H1 : List.map fst _ = List.map fst ?tl, H2 : Forall2 _ _ _, H3 : Permutation ?tl _, H4 : NoDup _,
+        H5 : StronglySorted _ _ |- _ => rename H1 into H_n, H2 into H_F, H3 into H_p, H4 into H_nd, H5 into H_s
+    end.
+    econstructor; [ | | eassumption .. ].
+    1: rewrite <- H_n, map_map; apply map_ext; intros [ ]; reflexivity.
+    clear H_e H_n H_p H_nd H_s. generalize dependent tl.
+    induction l as [ | [ s e ] l IHl ]; intros tl H_F; inversion H; subst; cbn in *.
+    1: exact H_F.
+    destruct tl as [ | [ s' t' ] tl ]; inversion H_F; subst. cbn. constructor; auto.
+  Qed.
+
+  Lemma map_fields_sem : forall g (Gstore Genv : tenv) (store env : locals),
+      (forall e t, type_of Gstore Genv e t -> interp_expr store env (g e) = interp_expr store env e) ->
+      forall e t, type_of Gstore Genv e t -> interp_expr store env (map_fields g e) = interp_expr store env e.
+  Proof.
+    intros g Gstore Genv store env H_g. induction e using expr_IH; intros t H_e; cbn [map_fields]; eauto.
+    inversion H_e; subst.
+    lazymatch goal with
+    | H1 : List.map fst _ = List.map fst ?tl, H2 : Forall2 _ _ _, H3 : Permutation ?tl _, H4 : NoDup _,
+        H5 : StronglySorted _ _ |- _ => rename H1 into H_n, H2 into H_F, H3 into H_p, H4 into H_nd, H5 into H_s
+    end.
+    cbn [interp_expr]. do 2 f_equal. rewrite map_map.
+    clear H_e H_n H_p H_nd H_s. generalize dependent tl.
+    induction l as [ | [ s e ] l IHl ]; intros tl H_F; inversion H; subst; cbn in *; [ reflexivity | ].
+    destruct tl as [ | [ s' t' ] tl ]; inversion H_F; subst. f_equal; eauto.
+    f_equal. eauto.
   Qed.
 
   Section WithRule.
