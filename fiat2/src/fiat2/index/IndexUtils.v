@@ -21,6 +21,13 @@ Definition eq_filter_of (e : expr) : option (string * expr * expr) :=
   | _ => None
   end.
 
+Definition eq_filter_list_of (e : expr) : option (string * expr * expr) :=
+  match e with
+  | flatmap_filter_list l x (EBinop OEq (EAccess (EVar x1) attr) k) x2 _ _ =>
+      if String.eqb x x1 && String.eqb x x2 && negb (free_immut_in x k) then Some (attr, l, k) else None
+  | _ => None
+  end.
+
 Definition row_key (attr : string) (v : value) : value :=
   match v with
   | VRecord r => record_proj attr r
@@ -62,6 +69,17 @@ Lemma eq_filter_of_spec : forall e attr l k,
         free_immut_in x k = false.
 Proof.
   unfold eq_filter_of; intros * H.
+  repeat (destruct_match_hyp; try discriminate).
+  injection H as <- <- <-. split_conds. eauto.
+Qed.
+
+Lemma eq_filter_list_of_spec : forall e attr l k,
+    eq_filter_list_of e = Some (attr, l, k) ->
+    exists x t1 t2,
+      e = flatmap_filter_list l x (EBinop OEq (EAccess (EVar x) attr) k) x t1 t2 /\
+        free_immut_in x k = false.
+Proof.
+  unfold eq_filter_list_of; intros * H.
   repeat (destruct_match_hyp; try discriminate).
   injection H as <- <- <-. split_conds. eauto.
 Qed.
@@ -138,6 +156,18 @@ Section WithMap.
     apply interp_filter_bag. intros; apply interp_eq_key; exact H_free.
   Qed.
 
+  Lemma interp_eq_filter_list : forall e attr l k (store env : locals),
+      eq_filter_list_of e = Some (attr, l, k) ->
+      interp_expr store env e =
+        match interp_expr store env l with
+        | VList vs => VList (filter (fun v => value_eqb (row_key attr v) (interp_expr store env k)) vs)
+        | _ => VUnit
+        end.
+  Proof.
+    intros * H. apply eq_filter_list_of_spec in H as (x & t1 & t2 & -> & H_free).
+    apply interp_filter_list. intros; apply interp_eq_key; exact H_free.
+  Qed.
+
   Lemma filter_ty_inv : forall (Gstore Genv : tenv) l x p t1 t2 t,
       type_of Gstore Genv (flatmap_filter_list l x p x t1 t2) t ->
       exists tr, t = TList tr /\ type_of Gstore Genv l (TList tr) /\ type_of Gstore (map.put Genv x tr) p TBool.
@@ -185,6 +215,16 @@ Section WithMap.
   Proof.
     intros * H H_e. apply eq_filter_of_spec in H as (x & t1 & t2 & -> & H_free).
     apply filter_bag_ty_inv in H_e as (tr & -> & H_l & H_p).
+    destruct (key_cond_ty_inv _ _ _ _ _ _ H_p H_free) as (rt & kt & -> & H_a & H_k).
+    eauto 7.
+  Qed.
+  Lemma eq_filter_list_ty_inv : forall (Gstore Genv : tenv) e attr l k t,
+      eq_filter_list_of e = Some (attr, l, k) -> type_of Gstore Genv e t ->
+      exists rt kt, t = TList (TRecord rt) /\ type_of Gstore Genv l (TList (TRecord rt)) /\
+                      access_record rt attr = Success kt /\ type_of Gstore Genv k kt.
+  Proof.
+    intros * H H_e. apply eq_filter_list_of_spec in H as (x & t1 & t2 & -> & H_free).
+    apply filter_ty_inv in H_e as (tr & -> & H_l & H_p).
     destruct (key_cond_ty_inv _ _ _ _ _ _ H_p H_free) as (rt & kt & -> & H_a & H_k).
     eauto 7.
   Qed.

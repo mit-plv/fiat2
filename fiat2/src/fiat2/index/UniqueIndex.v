@@ -119,16 +119,30 @@ Definition cross_delete_ok (ictx : list invariant) (e : expr) : bool :=
   | None => false
   end.
 
+(* An equality filter on rows as a bag or as a list, the latter having at most
+   one row under a key, so in no particular order *)
+Definition lookup_key_of (e : expr) : option (string * expr * expr) :=
+  match eq_filter_of e with
+  | Some r => Some r
+  | None => eq_filter_list_of e
+  end.
+
 Definition uniq_lookup_head (e : expr) : expr :=
   match eq_filter_of e with
   | Some (attr, l, k) =>
       EOptMatch (EBinop OLookup (uniq_fold attr l) k) (EAtom (AEmptyBag None)) "_r"
         (EBinop OBagInsert (EAtom (AEmptyBag None)) (EVar "_r"))
-  | None => e
+  | None =>
+      match eq_filter_list_of e with
+      | Some (attr, l, k) =>
+          EOptMatch (EBinop OLookup (uniq_fold attr l) k) (EAtom (ANil None)) "_r"
+            (EBinop OCons (EVar "_r") (EAtom (ANil None)))
+      | None => e
+      end
   end.
 
 Definition lookup_ok (ictx : list invariant) (e : expr) : bool :=
-  match eq_filter_of e with
+  match lookup_key_of e with
   | Some (attr, l, _) => has_key ictx attr l && match uniq_aux ictx attr l with
                                                  | Some _ => true
                                                  | None => false
@@ -540,18 +554,33 @@ Section WithMap.
   Theorem uniq_lookup_rule_sound : ictx_rule_sound (locals := locals) uniq_lookup_rule.
   Proof.
     apply (ictx_gated_rule_sound (fun ictx _ => lookup_ok ictx)).
-    unfold lookup_ok, uniq_lookup_head; intros * H_Gs H_Ge _ H_ok H_e.
-    destruct (eq_filter_of e) as [ [ [ attr l ] k ] | ] eqn:E_lk; [ | discriminate ].
+    unfold lookup_ok, lookup_key_of, uniq_lookup_head; intros * H_Gs H_Ge _ H_ok H_e.
+    destruct (eq_filter_of e) as [ [ [ attr l ] k ] | ] eqn:E_lk.
+    1:{ apply Bool.andb_true_iff in H_ok as [ H_key _ ].
+        destruct (eq_filter_ty_inv _ _ _ _ _ _ _ E_lk H_e) as (rt & kt & -> & H_l & H_a & H_k).
+        pose proof (type_of__type_wf _ _ _ _ H_Gs H_Ge H_l) as H_wf. inversion H_wf; subst.
+        split.
+        1:{ econstructor; [ econstructor; [ constructor | apply uniq_fold_ty; eassumption | exact H_k ] | | ].
+            1: constructor; constructor; assumption.
+            econstructor; [ constructor | constructor; constructor; assumption | constructor; apply map.get_put_same ]. }
+        1:{ intros store env H_h _ _.
+            destruct (has_key_sound _ _ _ store env H_key H_h) as (rows & E_l & H_nd).
+            rewrite (interp_eq_filter _ _ _ _ store env E_lk), E_l.
+            cbn [interp_expr]. rewrite (interp_uniq_fold_of _ _ _ _ _ (uniq_fold_of_uniq_fold attr l)), E_l.
+            cbn [uniq_of interp_binop]. rewrite uniq_lookup_filter by exact H_nd.
+            destruct (dict_lookup _ _); [ | reflexivity ].
+            cbn [interp_expr interp_atom interp_binop]. unfold get_local. rewrite map.get_put_same. reflexivity. } }
+    destruct (eq_filter_list_of e) as [ [ [ attr l ] k ] | ] eqn:E_lk'; [ | discriminate ].
     apply Bool.andb_true_iff in H_ok as [ H_key _ ].
-    destruct (eq_filter_ty_inv _ _ _ _ _ _ _ E_lk H_e) as (rt & kt & -> & H_l & H_a & H_k).
+    destruct (eq_filter_list_ty_inv _ _ _ _ _ _ _ E_lk' H_e) as (rt & kt & -> & H_l & H_a & H_k).
     pose proof (type_of__type_wf _ _ _ _ H_Gs H_Ge H_l) as H_wf. inversion H_wf; subst.
     split.
     1:{ econstructor; [ econstructor; [ constructor | apply uniq_fold_ty; eassumption | exact H_k ] | | ].
         1: constructor; constructor; assumption.
-        econstructor; [ constructor | constructor; constructor; assumption | constructor; apply map.get_put_same ]. }
+        econstructor; [ constructor | constructor; apply map.get_put_same | constructor; constructor; assumption ]. }
     1:{ intros store env H_h _ _.
         destruct (has_key_sound _ _ _ store env H_key H_h) as (rows & E_l & H_nd).
-        rewrite (interp_eq_filter _ _ _ _ store env E_lk), E_l.
+        rewrite (interp_eq_filter_list _ _ _ _ store env E_lk'), E_l.
         cbn [interp_expr]. rewrite (interp_uniq_fold_of _ _ _ _ _ (uniq_fold_of_uniq_fold attr l)), E_l.
         cbn [uniq_of interp_binop]. rewrite uniq_lookup_filter by exact H_nd.
         destruct (dict_lookup _ _); [ | reflexivity ].
