@@ -12,7 +12,9 @@ Local Open Scope bool_scope.
    - a condition that does not read the table is tested on the added row only,
      and needs no test for a removing write;
    - a key is tested by a lookup of the added row's key, and needs no test for
-     a removing write. *)
+     a removing write;
+   - a key is tested at an update by another key by a lookup of the updated
+     row's new key, and needs no test if the update keeps it. *)
 
 Definition cons_onto (tbl : string) (e : expr) : option expr :=
   match e with
@@ -35,10 +37,17 @@ Definition filter_of (tbl : string) (e : expr) : option (string * expr) :=
   | _ => None
   end.
 
+Definition update_on (tbl : string) (e : expr) : option (string * string * expr * expr) :=
+  match update_of e with
+  | Some (ELoc tbl', x, ka, k, new) => if String.eqb tbl tbl' then Some (x, ka, k, new) else None
+  | _ => None
+  end.
+
 Inductive write_shape : Type :=
 | WCons (row : expr)
 | WSnoc (row : expr)
 | WFilter (x : string) (p : expr)
+| WUpdate (x ka : string) (k new : expr)
 | WOther.
 
 Definition classify_write (tbl : string) (e : expr) : write_shape :=
@@ -50,7 +59,11 @@ Definition classify_write (tbl : string) (e : expr) : write_shape :=
       | None =>
           match filter_of tbl e with
           | Some (x, p) => WFilter x p
-          | None => WOther
+          | None =>
+              match update_on tbl e with
+              | Some (x, ka, k, new) => WUpdate x ka k new
+              | None => WOther
+              end
           end
       end
   end.
@@ -85,7 +98,34 @@ Definition key_of (row_ty : type) (tbl row : string) (cond : expr) : option (lis
   | _, _ => None
   end.
 
-Definition cheap_guard (row_ty : type) (tbl row : string) (cond e : expr) : option expr :=
+(* Whether the updated row new, which reads the row as x, keeps its attributes attrs *)
+Definition preserves (attrs : list string) (x : string) (new : expr) : bool :=
+  forallb (fun a => match field_at new [a] with
+                    | Some (EAccess (EVar x') a') => String.eqb x x' && String.eqb a a'
+                    | _ => false
+                    end) attrs.
+
+Definition is_key_on (ictx : list invariant) (row_ty : type) (tbl a : string) : bool :=
+  existsb (fun i => match i with
+                    | ConstraintInv tbl' nil row cond =>
+                        String.eqb tbl tbl' && match key_of row_ty tbl row cond with
+                                               | Some [a'] => String.eqb a a'
+                                               | _ => false
+                                               end
+                    | _ => false
+                    end) ictx.
+
+(* No row other than the one with key k on ka has the key on attrs of the row
+   it is updated to *)
+Definition update_guard (tbl : string) (attrs : list string) (x ka : string) (k new : expr) : expr :=
+  EBinop OEq
+    (EFlatmap LikeList (flatmap_filter_list (ELoc tbl) x (EBinop OEq (EAccess (EVar x) ka) k) x None None) x
+       (flatmap_filter_list
+          (flatmap_filter_list (ELoc tbl) pk_scan (eq_on_attrs attrs (EVar pk_scan) new) pk_scan None None)
+          pk_scan (EUnop ONot (EBinop OEq (EAccess (EVar pk_scan) ka) k)) pk_scan None None))
+    (EAtom (ANil None)).
+
+Definition cheap_guard (ictx : list invariant) (row_ty : type) (tbl row : string) (cond e : expr) : option expr :=
   match classify_write tbl e with
   | WCons r | WSnoc r =>
       if loc_in tbl cond
@@ -95,6 +135,17 @@ Definition cheap_guard (row_ty : type) (tbl row : string) (cond e : expr) : opti
       if loc_in tbl cond
       then option_map (fun _ => EAtom (ABool true)) (key_of row_ty tbl row cond)
       else Some (EAtom (ABool true))
+  | WUpdate x ka k new =>
+      if loc_in tbl cond then
+        match key_of row_ty tbl row cond with
+        | Some attrs =>
+            if preserves attrs x new then Some (EAtom (ABool true))
+            else if is_key_on ictx row_ty tbl ka && negb (String.eqb x pk_scan)
+                    && negb (free_immut_in pk_scan new) && negb (free_immut_in pk_scan k)
+                 then Some (update_guard tbl attrs x ka k new) else None
+        | None => None
+        end
+      else None
   | WOther => None
   end.
 
@@ -148,7 +199,8 @@ Proof.
   destruct (cons_onto tbl e) as [ r | ] eqn:E.
   1:{ injection H as H; subst. apply cons_onto_eq; exact E. }
   1: destruct (snoc_onto tbl e) as [ | ]; try discriminate.
-  1: destruct (filter_of tbl e) as [ [ ] | ]; discriminate.
+  1: destruct (filter_of tbl e) as [ [ ] | ]; [ discriminate | ].
+  1: destruct (update_on tbl e) as [ [ [ [ ] ] ] | ]; discriminate.
 Qed.
 
 Lemma classify_write_snoc : forall tbl e row,
@@ -159,7 +211,8 @@ Proof.
   destruct (cons_onto tbl e) as [ r | ]; try discriminate.
   destruct (snoc_onto tbl e) as [ r | ] eqn:E.
   1:{ injection H as H; subst. apply snoc_onto_eq; exact E. }
-  1: destruct (filter_of tbl e) as [ [ ] | ]; discriminate.
+  1: destruct (filter_of tbl e) as [ [ ] | ]; [ discriminate | ].
+  1: destruct (update_on tbl e) as [ [ [ [ ] ] ] | ]; discriminate.
 Qed.
 
 Lemma classify_write_filter : forall tbl e x p,
@@ -169,8 +222,22 @@ Proof.
   unfold classify_write; intros * H.
   destruct (cons_onto tbl e); try discriminate.
   destruct (snoc_onto tbl e); try discriminate.
-  destruct (filter_of tbl e) as [ [ y q ] | ] eqn:E; try discriminate.
-  injection H as H1 H2; subst. apply filter_of_eq; exact E.
+  destruct (filter_of tbl e) as [ [ y q ] | ] eqn:E.
+  1: injection H as H1 H2; subst; apply filter_of_eq; exact E.
+  destruct (update_on tbl e) as [ [ [ [ ] ] ] | ]; discriminate.
+Qed.
+
+Lemma classify_write_update : forall tbl e x ka k new,
+    classify_write tbl e = WUpdate x ka k new -> update_of e = Some (ELoc tbl, x, ka, k, new).
+Proof.
+  unfold classify_write; intros * H.
+  destruct (cons_onto tbl e); try discriminate.
+  destruct (snoc_onto tbl e); try discriminate.
+  destruct (filter_of tbl e) as [ [ ] | ]; try discriminate.
+  unfold update_on in H.
+  destruct (update_of e) as [ [ [ [ [ l y ] ka' ] k' ] new' ] | ] eqn:E; try discriminate.
+  destruct l; try discriminate. destruct (String.eqb tbl x0) eqn:E_t; try discriminate.
+  apply String.eqb_eq in E_t; subst. injection H as <- <- <- <-. reflexivity.
 Qed.
 
 Lemma nodupb_NoDup : forall l, nodupb l = true -> NoDup l.
@@ -208,58 +275,111 @@ Proof.
   apply String.eqb_eq in E5; subst; exact H_in.
 Qed.
 
+Lemma flat_map_nil_iff : forall A B (f : A -> list B) l,
+    flat_map f l = nil <-> forall a, In a l -> f a = nil.
+Proof.
+  induction l as [ | a l IH ]; cbn; [ intuition | ].
+  split.
+  1:{ intros H. apply app_eq_nil in H as [ H1 H2 ]. intros b [ <- | H_b ]; [ exact H1 | apply IH; auto ]. }
+  1:{ intros H. rewrite H by (left; reflexivity). apply IH. intros; apply H; right; assumption. }
+Qed.
+
+Lemma filter_nil_iff : forall A (f : A -> bool) l,
+    filter f l = nil <-> forall a, In a l -> f a = false.
+Proof.
+  induction l as [ | a l IH ]; cbn; [ intuition | ].
+  destruct (f a) eqn:E; split; intros H.
+  1: discriminate.
+  1: rewrite H in E by (left; reflexivity); discriminate.
+  1: intros b [ <- | H_b ]; [ exact E | apply IH; auto ].
+  1: apply IH; auto.
+Qed.
+
+(* An update of the one row with key K on ka keeps a key on keys if and only if
+   no other row has the key the row is updated to *)
+Lemma update_keys_iff : forall (keys : value -> value) ka K (g : value -> value) rows,
+    NoDup (List.map keys rows) -> NoDup (List.map (row_key ka) rows) ->
+    (forall r, In r rows -> row_key ka r = K ->
+               forall v, In v rows -> keys v = keys (g r) -> row_key ka v = K)
+    <-> NoDup (List.map keys (List.map (fun v => if value_eqb (row_key ka v) K then g v else v) rows)).
+Proof.
+  intros * H_nd H_ka.
+  destruct (existsb (fun v => value_eqb (row_key ka v) K) rows) eqn:E.
+  1:{ apply existsb_exists in E as (r & H_r & E_r). apply value_eqb_eq in E_r.
+      set (rest := filter (fun v => negb (value_eqb (row_key ka v) K)) rows).
+      assert (H_p : Permutation (List.map keys (List.map (fun v => if value_eqb (row_key ka v) K then g v else v) rows))
+                      (keys (g r) :: List.map keys rest))
+        by exact (Permutation_map keys (update_perm ka K g rows r H_ka H_r E_r)).
+      split.
+      1:{ intros H. eapply Permutation_NoDup; [ apply Permutation_sym, H_p | ].
+          constructor; [ | apply NoDup_map_filter; exact H_nd ].
+          intro H_in. apply in_map_iff in H_in as (v & E_v & H_v).
+          apply filter_In in H_v as [ H_v E_k ].
+          rewrite (H r H_r E_r v H_v E_v), value_eqb_refl in E_k. discriminate. }
+      1:{ intros H r' H_r' E_r' v H_v E_v.
+          assert (r' = r) as -> by (eapply NoDup_map_inj; [ exact H_ka | exact H_r' | exact H_r | congruence ]).
+          destruct (value_eqb (row_key ka v) K) eqn:E_k; [ apply value_eqb_eq; exact E_k | exfalso ].
+          apply (Permutation_NoDup H_p) in H. inversion H as [ | ? ? H_nin _ ]; subst.
+          apply H_nin. rewrite <- E_v. apply in_map, filter_In. rewrite E_k. auto. } }
+  1:{ assert (H_none : forall v, In v rows -> row_key ka v <> K).
+      { intros v H_v E_v. apply Bool.not_true_iff_false in E. apply E, existsb_exists.
+        exists v. rewrite E_v, value_eqb_refl. auto. }
+      rewrite update_no_match by exact H_none. split; [ intros _; exact H_nd | ].
+      intros _ r H_r E_r. exfalso. exact (H_none r H_r E_r). }
+Qed.
+
 Section WithMap.
   Notation value := (value).
   Context {tenv : map.map string type} {tenv_ok : map.ok tenv}.
   Context {locals : map.map string value} {locals_ok : map.ok locals}.
 
-  Definition cheap_for (Gstore : tenv) (e g : expr) (i : invariant) : option expr :=
+  Definition cheap_for (ictx : list invariant) (Gstore : tenv) (e g : expr) (i : invariant) : option expr :=
     match i with
     | ConstraintInv tbl nil row cond =>
         if expr_eqb (erase_annot g) (erase_annot (inv_guard tbl e i)) then
           match map.get Gstore tbl with
-          | Some (TList row_ty) => cheap_guard row_ty tbl row cond e
+          | Some (TList row_ty) => cheap_guard ictx row_ty tbl row cond e
           | _ => None
           end
         else None
     | _ => None
     end.
 
-  Fixpoint find_cheap (Gstore : tenv) (e g : expr) (ictx : list invariant) : option expr :=
-    match ictx with
+  Fixpoint find_cheap (ictx : list invariant) (Gstore : tenv) (e g : expr) (is : list invariant) : option expr :=
+    match is with
     | nil => None
-    | i :: ictx =>
-        match cheap_for Gstore e g i with
+    | i :: is =>
+        match cheap_for ictx Gstore e g i with
         | Some g' => Some g'
-        | None => find_cheap Gstore e g ictx
+        | None => find_cheap ictx Gstore e g is
         end
     end.
 
   Definition guard_rule (ictx : list invariant) (Gstore : tenv) (g : expr) : expr :=
     match g with
     | ELet e _ _ =>
-        match find_cheap Gstore e g ictx with
+        match find_cheap ictx Gstore e g ictx with
         | Some g' => g'
         | None => g
         end
     | _ => g
     end.
 
-  Lemma find_cheap_spec : forall Gstore e g ictx g',
-      find_cheap Gstore e g ictx = Some g' ->
-      exists i, In i ictx /\ cheap_for Gstore e g i = Some g'.
+  Lemma find_cheap_spec : forall ictx Gstore e g is g',
+      find_cheap ictx Gstore e g is = Some g' ->
+      exists i, In i is /\ cheap_for ictx Gstore e g i = Some g'.
   Proof.
-    induction ictx as [ | i ictx IH ]; cbn; intros g' H; [ discriminate | ].
-    destruct (cheap_for Gstore e g i) eqn:E.
+    induction is as [ | i is IH ]; cbn; intros g' H; [ discriminate | ].
+    destruct (cheap_for ictx Gstore e g i) eqn:E.
     1: injection H as <-; eauto.
     1: apply IH in H as [ i' [ ? ? ] ]; eauto.
   Qed.
 
-  Lemma cheap_for_spec : forall Gstore e g i g',
-      cheap_for Gstore e g i = Some g' ->
+  Lemma cheap_for_spec : forall ictx Gstore e g i g',
+      cheap_for ictx Gstore e g i = Some g' ->
       exists tbl row cond row_ty,
         i = ConstraintInv tbl nil row cond /\ erase_annot g = erase_annot (inv_guard tbl e i) /\
-          map.get Gstore tbl = Some (TList row_ty) /\ cheap_guard row_ty tbl row cond e = Some g'.
+          map.get Gstore tbl = Some (TList row_ty) /\ cheap_guard ictx row_ty tbl row cond e = Some g'.
   Proof.
     unfold cheap_for; intros * H.
     destruct i as [ tbl [ | ] row cond | ]; try discriminate.
@@ -294,7 +414,7 @@ Section WithMap.
       type_of Gstore Genv e te -> te = TList row_ty.
   Proof.
     intros * H_tbl H_w H_e.
-    destruct (classify_write tbl e) eqn:E; [ | | | congruence ].
+    destruct (classify_write tbl e) eqn:E; [ | | | | congruence ].
     1:{ apply classify_write_cons in E; subst.
         inversion H_e; subst.
         lazymatch goal with H : type_of_binop OCons _ _ _ |- _ => inversion H; subst end.
@@ -313,6 +433,9 @@ Section WithMap.
         lazymatch goal with H : type_of_binop OCons _ _ _ |- _ => inversion H; subst end.
         lazymatch goal with H : type_of _ _ (EVar _) _ |- _ => inversion H; subst end.
         rewrite map.get_put_same in *. congruence. }
+    1:{ apply classify_write_update in E.
+        destruct (update_of_ty _ _ _ _ _ _ _ _ _ E H_e) as (rt & kt & -> & H_l & _).
+        inversion H_l; subst. congruence. }
   Qed.
 
   Lemma classify_write_row_ty : forall (Gstore Genv : tenv) tbl e r t,
@@ -332,8 +455,8 @@ Section WithMap.
         assumption. }
   Qed.
 
-  Lemma cheap_guard_not_other : forall row_ty tbl row cond e g',
-      cheap_guard row_ty tbl row cond e = Some g' -> classify_write tbl e <> WOther.
+  Lemma cheap_guard_not_other : forall ictx row_ty tbl row cond e g',
+      cheap_guard ictx row_ty tbl row cond e = Some g' -> classify_write tbl e <> WOther.
   Proof.
     unfold cheap_guard; intros * H E. rewrite E in H. discriminate.
   Qed.
@@ -365,18 +488,176 @@ Section WithMap.
         1: rewrite map.get_put_diff, map.get_empty in H by exact E; discriminate. }
   Qed.
 
-  Lemma cheap_guard_ty : forall (Gstore Genv : tenv) tbl row cond e g' row_ty,
+  Lemma update_guard_ty : forall (Gstore Genv : tenv) tbl attrs x ka k new rt kat,
+      tenv_wf Gstore -> tenv_wf Genv -> type_wf (TRecord rt) ->
+      map.get Gstore tbl = Some (TList (TRecord rt)) ->
+      Forall (fun a => In a (List.map fst rt)) attrs ->
+      type_of Gstore (map.put Genv x (TRecord rt)) new (TRecord rt) ->
+      access_record rt ka = Success kat -> type_of Gstore Genv k kat ->
+      x <> pk_scan -> free_immut_in pk_scan new = false -> free_immut_in pk_scan k = false ->
+      free_immut_in x k = false ->
+      type_of Gstore Genv (update_guard tbl attrs x ka k new) TBool.
+  Proof.
+    intros * H_Gs H_Ge H_wf H_tbl HF H_new H_ka H_k H_x H_fn H_fk H_xk. unfold update_guard.
+    assert (H_kx : type_of Gstore (map.put Genv x (TRecord rt)) k kat) by (apply not_free_immut_put_ty2; assumption).
+    assert (H_ks : forall G, type_of Gstore G k kat -> type_of Gstore (map.put G pk_scan (TRecord rt)) k kat)
+      by (intros; apply not_free_immut_put_ty2; assumption).
+    apply TyEBinop with (t1 := TList (TRecord rt)) (t2 := TList (TRecord rt)); [ constructor | | ].
+    2: constructor; constructor; exact H_wf.
+    apply TyEFlatmap_List with (t1 := TRecord rt).
+    1:{ apply TyEFlatmap_List with (t1 := TRecord rt); [ constructor; exact H_tbl | ].
+        apply TyEIf.
+        1: econstructor; [ constructor | econstructor; [ constructor; apply map.get_put_same | exact H_ka ] | exact H_kx ].
+        1: econstructor; [ constructor | constructor; apply map.get_put_same | constructor; constructor; exact H_wf ].
+        1: constructor; constructor; exact H_wf. }
+    apply TyEFlatmap_List with (t1 := TRecord rt).
+    1:{ apply TyEFlatmap_List with (t1 := TRecord rt); [ constructor; exact H_tbl | ].
+        apply TyEIf.
+        1:{ apply eq_on_attrs_ty with (rt := rt); [ exact HF | constructor; apply map.get_put_same | ].
+            apply not_free_immut_put_ty2; assumption. }
+        1: econstructor; [ constructor | constructor; apply map.get_put_same | constructor; constructor; exact H_wf ].
+        1: constructor; constructor; exact H_wf. }
+    apply TyEIf.
+    1:{ econstructor; [ constructor | ].
+        econstructor; [ constructor | econstructor; [ constructor; apply map.get_put_same | exact H_ka ] | ].
+        apply H_ks, H_kx. }
+    1: econstructor; [ constructor | constructor; apply map.get_put_same | constructor; constructor; exact H_wf ].
+    1: constructor; constructor; exact H_wf.
+  Qed.
+
+  Lemma interp_update_guard_inner : forall tbl attrs x ka k new (store env : locals) rows r rcn,
+      map.get store tbl = Some (VList rows) -> NoDup attrs ->
+      x <> pk_scan -> free_immut_in pk_scan new = false -> free_immut_in pk_scan k = false ->
+      free_immut_in x k = false ->
+      Forall (fun v => exists rc, v = VRecord rc) rows ->
+      interp_expr store (map.put env x r) new = VRecord rcn ->
+      interp_expr store (map.put env x r)
+        (flatmap_filter_list
+           (flatmap_filter_list (ELoc tbl) pk_scan (eq_on_attrs attrs (EVar pk_scan) new) pk_scan None None)
+           pk_scan (EUnop ONot (EBinop OEq (EAccess (EVar pk_scan) ka) k)) pk_scan None None)
+      = VList (filter (fun v => negb (value_eqb (row_key ka v) (interp_expr store env k)))
+                 (filter (fun v => value_eqb (row_keys attrs v) (row_keys attrs (VRecord rcn))) rows)).
+  Proof.
+    intros * E_tbl Hnd H_x H_fn H_fk H_xk H_rec E_n.
+    rewrite interp_filter_list with (g := fun v => negb (value_eqb (row_key ka v)
+                                                           (interp_expr store (map.put env x r) k))).
+    2:{ intros v. rewrite interp_EUnop, interp_eq_key by exact H_fk. reflexivity. }
+    rewrite interp_flatmap_filter_list, interp_ELoc. unfold get_local. rewrite E_tbl.
+    rewrite <- (not_free_immut_put_sem k x store env r H_xk).
+    do 2 f_equal. apply filter_ext_in. intros v H_v.
+    rewrite Forall_forall in H_rec. destruct (H_rec v H_v) as [ rc -> ].
+    rewrite (interp_eq_on_attrs_keys attrs store _ (EVar pk_scan) new rc rcn Hnd).
+    1: reflexivity.
+    1: rewrite interp_EVar; unfold get_local; rewrite map.get_put_same; reflexivity.
+    1: rewrite <- not_free_immut_put_sem by exact H_fn; exact E_n.
+  Qed.
+
+  Lemma update_guard_iff : forall tbl attrs x ka k new (store env : locals) rows,
+      map.get store tbl = Some (VList rows) -> NoDup attrs ->
+      x <> pk_scan -> free_immut_in pk_scan new = false -> free_immut_in pk_scan k = false ->
+      free_immut_in x k = false ->
+      Forall (fun v => exists rc, v = VRecord rc) rows ->
+      (forall r, In r rows -> exists rc, interp_expr store (map.put env x r) new = VRecord rc) ->
+      interp_expr store env (update_guard tbl attrs x ka k new) = VBool true <->
+        (forall r, In r rows -> row_key ka r = interp_expr store env k ->
+                   forall v, In v rows ->
+                             row_keys attrs v = row_keys attrs (interp_expr store (map.put env x r) new) ->
+                             row_key ka v = interp_expr store env k).
+  Proof.
+    intros * E_tbl Hnd H_x H_fn H_fk H_xk H_rec H_nr. unfold update_guard.
+    rewrite interp_EBinop, interp_EAtom, interp_EFlatmap_list.
+    rewrite interp_filter_list with (g := fun v => value_eqb (row_key ka v) (interp_expr store env k))
+      by (intros; apply interp_eq_key; exact H_xk).
+    rewrite interp_ELoc. unfold get_local. rewrite E_tbl. cbn [interp_binop interp_atom].
+    set (K := interp_expr store env k).
+    set (body := flatmap_filter_list
+                   (flatmap_filter_list (ELoc tbl) pk_scan (eq_on_attrs attrs (EVar pk_scan) new) pk_scan None None)
+                   pk_scan (EUnop ONot (EBinop OEq (EAccess (EVar pk_scan) ka) k)) pk_scan None None).
+    transitivity (flat_map (fun r => match interp_expr store (map.put env x r) body with
+                                     | VList l2 => l2
+                                     | _ => nil
+                                     end) (filter (fun v => value_eqb (row_key ka v) K) rows) = nil).
+    1:{ split; intros H.
+        1: injection H as H; apply value_eqb_eq in H; injection H as H; exact H.
+        1: rewrite H; reflexivity. }
+    rewrite flat_map_nil_iff. split.
+    1:{ intros H r H_r E_r v H_v E_v.
+        destruct (H_nr r H_r) as [ rcn E_n ].
+        specialize (H r ltac:(apply filter_In; split; [ exact H_r | rewrite E_r; apply value_eqb_refl ])).
+        subst body. rewrite (interp_update_guard_inner tbl attrs x ka k new store env rows r rcn) in H by assumption.
+        rewrite filter_nil_iff in H. rewrite E_n in E_v.
+        destruct (value_eqb (row_key ka v) K) eqn:E_k; [ apply value_eqb_eq; exact E_k | ].
+        specialize (H v ltac:(apply filter_In; split; [ exact H_v | rewrite E_v; apply value_eqb_refl ])).
+        fold K in H. rewrite E_k in H. discriminate. }
+    1:{ intros H r H_r'. apply filter_In in H_r' as [ H_r E_r ]. apply value_eqb_eq in E_r.
+        destruct (H_nr r H_r) as [ rcn E_n ].
+        subst body. rewrite (interp_update_guard_inner tbl attrs x ka k new store env rows r rcn) by assumption.
+        apply filter_nil_iff. intros v H_v. apply filter_In in H_v as [ H_v E_v ]. apply value_eqb_eq in E_v.
+        rewrite <- E_n in E_v. fold K. rewrite (H r H_r E_r v H_v E_v), value_eqb_refl. reflexivity. }
+  Qed.
+
+  Lemma is_key_on_sound : forall ictx row_ty tbl a (store : locals) l,
+      is_key_on ictx row_ty tbl a = true -> holds_all store ictx -> map.get store tbl = Some (VList l) ->
+      Forall (fun v => exists rc, v = VRecord rc) l -> NoDup (List.map (row_key a) l).
+  Proof.
+    intros * H_k H_h E_tbl H_rec. apply existsb_exists in H_k as (i & H_in & H_i).
+    destruct i as [ tbl' [ | ] row cond | ]; try discriminate.
+    apply Bool.andb_true_iff in H_i as [ E_t H_i ]. apply String.eqb_eq in E_t; subst tbl'.
+    destruct (key_of row_ty tbl row cond) as [ [ | a' [ | ] ] | ] eqn:E_k; try discriminate.
+    apply String.eqb_eq in H_i; subst a'.
+    apply key_of_sound in E_k as (rt & r2 & t1 & t2 & -> & -> & H_ne & Hnd & _).
+    pose proof (proj1 (Forall_forall _ _) H_h _ H_in) as H_inv.
+    rewrite (unique_cond_holds_iff tbl [a] row r2 t1 t2 store l H_ne Hnd E_tbl H_rec) in H_inv.
+    clear H_h H_in E_tbl. induction l as [ | v l IH ]; cbn [List.map] in *; [ constructor | ].
+    inversion H_inv as [ | ? ? H_nin H_nd ]; subst. inversion H_rec as [ | ? ? [ rc -> ] H_rec' ]; subst.
+    constructor; [ | apply IH; assumption ].
+    intro H_in. apply H_nin. apply in_map_iff in H_in as (w & E_w & H_w).
+    rewrite Forall_forall in H_rec'. destruct (H_rec' w H_w) as [ rcw -> ].
+    replace (row_keys [a] (VRecord rc)) with (row_keys [a] (VRecord rcw)); [ apply in_map; exact H_w | ].
+    apply row_keys_eq_iff; [ exact Hnd | ]. constructor; [ exact E_w | constructor ].
+  Qed.
+
+  Lemma preserves_sound : forall attrs x new (Gstore Genv : tenv) rt (store env : locals) rc rcn,
+      preserves attrs x new = true -> type_of Gstore (map.put Genv x (TRecord rt)) new (TRecord rt) ->
+      interp_expr store (map.put env x (VRecord rc)) new = VRecord rcn ->
+      row_keys attrs (VRecord rc) = row_keys attrs (VRecord rcn).
+  Proof.
+    intros * H_p H_new E_n. cbn [row_keys]. do 2 f_equal. apply map_ext_in. intros a H_a. f_equal.
+    unfold preserves in H_p. rewrite forallb_forall in H_p. specialize (H_p a H_a).
+    destruct (field_at new [a]) as [ u | ] eqn:E_f; try discriminate.
+    destruct u; try discriminate. destruct u; try discriminate.
+    apply Bool.andb_true_iff in H_p as [ E1 E2 ]. apply String.eqb_eq in E1, E2. rewrite <- E1, <- E2 in E_f.
+    pose proof (field_at_sound [a] new _ Gstore _ _ store (map.put env x (VRecord rc)) H_new E_f) as E_v.
+    rewrite E_n in E_v. cbn [value_at interp_expr] in E_v. unfold get_local in E_v. rewrite map.get_put_same in E_v.
+    destruct (access_record rcn a) eqn:E_a; try discriminate. injection E_v as E_v.
+    apply access_record__record_proj in E_a. congruence.
+  Qed.
+
+  Lemma cheap_guard_ty : forall ictx (Gstore Genv : tenv) tbl row cond e g' row_ty,
       tenv_wf Gstore -> tenv_wf Genv -> map.get Gstore tbl = Some (TList row_ty) ->
       type_of Gstore (map.put map.empty row row_ty) cond TBool ->
       type_of Gstore Genv e (TList row_ty) ->
-      cheap_guard row_ty tbl row cond e = Some g' ->
+      cheap_guard ictx row_ty tbl row cond e = Some g' ->
       type_of Gstore Genv g' TBool.
   Proof.
     intros * H_Gs H_Ge H_tbl H_cond H_e H_c.
     assert (H_rt : type_wf row_ty)
       by (apply H_Gs in H_tbl; inversion H_tbl; assumption).
     unfold cheap_guard in H_c.
-    destruct (classify_write tbl e) as [ r | r | x p | ] eqn:E_w; try discriminate.
+    destruct (classify_write tbl e) as [ r | r | x p | x ka k new | ] eqn:E_w; try discriminate.
+    4:{ destruct (loc_in tbl cond); try discriminate.
+        destruct (key_of row_ty tbl row cond) as [ attrs | ] eqn:E_k; try discriminate.
+        destruct (preserves attrs x new); [ injection H_c as <-; repeat constructor | ].
+        destruct (is_key_on ictx row_ty tbl ka && _ && _ && _) eqn:E_f; try discriminate. injection H_c as <-.
+        repeat (apply Bool.andb_true_iff in E_f as [ E_f ? ]).
+        repeat match goal with H : negb _ = true |- _ => apply Bool.negb_true_iff in H end.
+        match goal with H : String.eqb _ _ = false |- _ => apply String.eqb_neq in H end.
+        apply key_of_sound in E_k as (rt & r2 & t1 & t2 & -> & _ & _ & _ & HF).
+        apply classify_write_update in E_w.
+        pose proof (update_of_spec _ _ _ _ _ _ E_w) as (? & _ & H_xk).
+        destruct (update_of_ty _ _ _ _ _ _ _ _ _ E_w H_e) as (rt' & kat & E_t & H_l & H_new & H_ka & H_k).
+        injection E_t as <-.
+        eapply update_guard_ty; eauto. }
     3:{ destruct (loc_in tbl cond).
         1: destruct (key_of row_ty tbl row cond); cbn [option_map] in H_c; try discriminate.
         all: injection H_c as <-; repeat constructor. }
@@ -437,17 +718,17 @@ Section WithMap.
     intros * H; inversion H; eauto.
   Qed.
 
-  Lemma cheap_guard_iff : forall (Gstore Genv : tenv) tbl row cond e g' row_ty (store env : locals),
+  Lemma cheap_guard_iff : forall ictx (Gstore Genv : tenv) tbl row cond e g' row_ty (store env : locals),
       tenv_wf Gstore -> tenv_wf Genv -> map.get Gstore tbl = Some (TList row_ty) ->
       type_of Gstore (map.put map.empty row row_ty) cond TBool ->
       type_of Gstore Genv e (TList row_ty) ->
-      cheap_guard row_ty tbl row cond e = Some g' ->
-      locals_wf Gstore store -> locals_wf Genv env ->
+      cheap_guard ictx row_ty tbl row cond e = Some g' ->
+      locals_wf Gstore store -> locals_wf Genv env -> holds_all store ictx ->
       inv_holds store (ConstraintInv tbl nil row cond) ->
       interp_expr store env g' = VBool true <->
         inv_holds (map.put store tbl (interp_expr store env e)) (ConstraintInv tbl nil row cond).
   Proof.
-    intros * H_Gs H_Ge H_tbl H_cond H_e H_c H_store H_env H_inv.
+    intros * H_Gs H_Ge H_tbl H_cond H_e H_c H_store H_env H_h H_inv.
     assert (H_rt : type_wf row_ty)
       by (apply H_Gs in H_tbl; inversion H_tbl; assumption).
     destruct (locals_wf_list Gstore store tbl row_ty H_store H_tbl) as [ l [ E_tbl H_l ] ].
@@ -464,8 +745,47 @@ Section WithMap.
         apply key_of_sound in E_k as (rt & r2 & t1 & t2 & -> & -> & H_ne & Hnd & HF).
         pose proof (typed_rows_are_records _ _ H_l) as H_rec.
         rewrite (unique_cond_holds_iff tbl attrs row r2 t1 t2 store l H_ne Hnd E_tbl H_rec) in H_inv.
-        destruct (classify_write tbl e) as [ r | r | x p | ] eqn:E_w; cbn [option_map] in H_c;
-          try discriminate; injection H_c as <-.
+        destruct (classify_write tbl e) as [ r | r | x p | x ka k new | ] eqn:E_w; cbn [option_map] in H_c;
+          try discriminate.
+        4:{ apply classify_write_update in E_w.
+            pose proof (update_of_spec _ _ _ _ _ _ E_w) as (? & _ & H_xk).
+            destruct (update_of_ty _ _ _ _ _ _ _ _ _ E_w H_e) as (rt' & kat & E_t & H_tl & H_new & H_ka & H_k).
+            injection E_t as <-.
+            set (g := fun v => interp_expr store (map.put env x v) new).
+            set (K := interp_expr store env k).
+            assert (H_nr : forall r, In r l -> exists rc, g r = VRecord rc).
+            { intros r H_r. apply type_of_value_record with (rt := rt).
+              eapply type_sound; [ exact H_new | exact H_Gs | | exact H_store | ].
+              1: apply tenv_wf_step; [ exact H_Ge | exact H_rt ].
+              apply locals_wf_step; [ exact H_env | exact (proj1 (Forall_forall _ _) H_l r H_r) ]. }
+            assert (E_u : interp_expr store env e
+                          = VList (List.map (fun v => if value_eqb (row_key ka v) K then g v else v) l)).
+            { rewrite (interp_update_of _ _ _ _ _ _ store env E_w), interp_ELoc. unfold get_local.
+              rewrite E_tbl. reflexivity. }
+            assert (H_urec : Forall (fun v => exists rc, v = VRecord rc)
+                               (List.map (fun v => if value_eqb (row_key ka v) K then g v else v) l)).
+            { apply Forall_map, Forall_forall. intros v H_v.
+              destruct (value_eqb _ _); [ destruct (H_nr v H_v) as [ rc E ]; eauto | ].
+              exact (proj1 (Forall_forall _ _) H_rec v H_v). }
+            rewrite E_u, (unique_cond_holds_iff tbl attrs row r2 t1 t2 _ _ H_ne Hnd (map.get_put_same _ _ _) H_urec).
+            destruct (preserves attrs x new) eqn:E_p.
+            1:{ injection H_c as <-. split; [ intros _ | reflexivity ].
+                replace (List.map (row_keys attrs) (List.map (fun v => if value_eqb (row_key ka v) K then g v else v) l))
+                  with (List.map (row_keys attrs) l); [ exact H_inv | ].
+                rewrite map_map. apply map_ext_in. intros v H_v.
+                destruct (value_eqb _ _); [ | reflexivity ].
+                destruct (proj1 (Forall_forall _ _) H_rec v H_v) as [ rc -> ].
+                destruct (H_nr (VRecord rc) H_v) as [ rcn E_n ]. rewrite E_n.
+                eapply preserves_sound; eassumption. }
+            destruct (is_key_on ictx (TRecord rt) tbl ka && _ && _ && _) eqn:E_f; try discriminate.
+            injection H_c as <-.
+            repeat (apply Bool.andb_true_iff in E_f as [ E_f ? ]).
+            repeat match goal with H : negb _ = true |- _ => apply Bool.negb_true_iff in H end.
+            match goal with H : String.eqb _ _ = false |- _ => apply String.eqb_neq in H end.
+            pose proof (is_key_on_sound _ _ _ _ store l E_f H_h E_tbl H_rec) as H_kk.
+            rewrite (update_guard_iff tbl attrs x ka k new store env l) by assumption.
+            apply update_keys_iff; assumption. }
+        all: injection H_c as <-.
         1:{ rewrite (E_cons r eq_refl).
             destruct (type_of_value_record _ _ (H_rv r (or_introl eq_refl))) as [ rv E_rv ].
             rewrite (unique_cond_holds_iff tbl attrs row r2 t1 t2 _ _ H_ne Hnd (map.get_put_same _ _ _)
@@ -492,7 +812,8 @@ Section WithMap.
             cbn [interp_expr interp_atom]. split; [ intros _ | reflexivity ].
             apply NoDup_map_filter; exact H_inv. } }
     (* a condition that does not read the table *)
-    destruct (classify_write tbl e) as [ r | r | x p | ] eqn:E_w; try discriminate; injection H_c as <-.
+    destruct (classify_write tbl e) as [ r | r | x p | x ka k new | ] eqn:E_w; try discriminate;
+      injection H_c as <-.
     all: rewrite (inv_holds_nil_iff tbl row cond store l E_tbl) in H_inv.
     1:{ rewrite (E_cons r eq_refl), row_only_holds_iff by exact E_loc.
         rewrite (interp_ELet_row Gstore row row_ty cond r store env H_Gs H_rt H_cond H_store
@@ -521,7 +842,7 @@ Section WithMap.
 
   Lemma find_cheap_correct : forall ictx (Gstore Genv : tenv) e x g2 g' t,
       tenv_wf Gstore -> tenv_wf Genv -> Forall (inv_wf Gstore) ictx ->
-      type_of Gstore Genv (ELet e x g2) t -> find_cheap Gstore e (ELet e x g2) ictx = Some g' ->
+      type_of Gstore Genv (ELet e x g2) t -> find_cheap ictx Gstore e (ELet e x g2) ictx = Some g' ->
       type_of Gstore Genv g' t /\
         forall store env : locals,
           locals_wf Gstore store -> locals_wf Genv env -> holds_all store ictx ->
@@ -542,7 +863,7 @@ Section WithMap.
     assert (te = TList row_ty)
       by (eapply classify_write_ty; [ exact H_tbl | eapply cheap_guard_not_other; eassumption | exact H_e ]).
     subst te.
-    pose proof (cheap_guard_ty Gstore Genv tbl row cond e g' row_ty H_Gs H_Ge H_tbl H_cond H_e H_c) as H_g'.
+    pose proof (cheap_guard_ty ictx Gstore Genv tbl row cond e g' row_ty H_Gs H_Ge H_tbl H_cond H_e H_c) as H_g'.
     split; [ exact H_g' | ].
     intros store env H_store H_env H_h.
     assert (H_holds : inv_holds store (ConstraintInv tbl nil row cond))
@@ -550,7 +871,7 @@ Section WithMap.
     apply bool_value_eq.
     1: exact (type_sound Gstore Genv g' TBool H_g' H_Gs H_Ge store env H_store H_env).
     1: exact (type_sound Gstore Genv _ TBool H_g H_Gs H_Ge store env H_store H_env).
-    rewrite (cheap_guard_iff Gstore Genv tbl row cond e g' row_ty store env); eauto.
+    rewrite (cheap_guard_iff ictx Gstore Genv tbl row cond e g' row_ty store env); eauto.
     rewrite <- (interp_erase_annot (ELet e x g2) store env), E_g, interp_erase_annot.
     rewrite (inv_guard_iff Gstore Genv tbl (TList row_ty) e _ store env); eauto.
     reflexivity.
@@ -562,14 +883,14 @@ Section WithMap.
     1:{ unfold preserve_ty; intros g t Genv _ H_Ge H_g. unfold guard_rule.
         destruct g; try exact H_g.
         lazymatch goal with
-        | |- context[find_cheap ?G ?e ?g ?ictx] => destruct (find_cheap G e g ictx) eqn:E
+        | |- context[find_cheap ?i ?G ?e ?g ?is] => destruct (find_cheap i G e g is) eqn:E
         end; [ | exact H_g ].
         exact (proj1 (find_cheap_correct ictx Gstore Genv _ _ _ _ t H_Gs H_Ge H_ictx H_g E)). }
     1:{ intros store H_h. unfold preserve_sem; intros g t Genv env _ H_Ge H_g H_store H_env.
         unfold guard_rule.
         destruct g; try reflexivity.
         lazymatch goal with
-        | |- context[find_cheap ?G ?e ?g ?ictx] => destruct (find_cheap G e g ictx) eqn:E
+        | |- context[find_cheap ?i ?G ?e ?g ?is] => destruct (find_cheap i G e g is) eqn:E
         end; [ | reflexivity ].
         exact (proj2 (find_cheap_correct ictx Gstore Genv _ _ _ _ t H_Gs H_Ge H_ictx H_g E)
                  store env H_store H_env H_h). }

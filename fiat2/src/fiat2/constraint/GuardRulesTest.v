@@ -95,3 +95,28 @@ Example rewritten_named :
             (CIf (EBinop OAnd (unique_guard_let "users" ["id"] new_row) (EAtom (ABool true)))
                (CAssign "users" insert) CSkip)).
 Proof. reflexivity. Qed.
+
+(* An update by the key id keeps id, so only the key on email is checked *)
+Definition keyed_ty := TRecord [("email", TInt); ("id", TInt)].
+
+Definition keyed_decls : list (string * expr) :=
+  [ ("_r", unique_cond "users" ["id"] keyed_ty); ("_r", unique_cond "users" ["email"] keyed_ty) ].
+
+Definition updated_row := ERecord [("email", EAtom (AInt 9)); ("id", EAccess (EVar "x") "id")].
+
+Definition update :=
+  EFlatmap LikeList (ELoc "users") "x"
+    (EBinop OCons (EIf (EBinop OEq (EAccess (EVar "x") "id") (EAtom (AInt 7))) updated_row (EVar "x"))
+       (EAtom (ANil None))).
+
+Definition prog_update : scommand :=
+  SLetConstrained "users" keyed_ty keyed_decls (SAssign "users" update SSkip).
+
+Example rewritten_update :
+  fold_command_with_ictx (tenv := tenv) guard_rule (fun _ _ c => c) nil map.empty (elab nil prog_update) =
+    CLetMut (EAtom (ANil (Some keyed_ty))) "users" (Some (TList keyed_ty)) (decl_invs "users" keyed_decls)
+      (CIf (EBinop OAnd (EAtom (ABool true))
+              (EBinop OAnd (update_guard "users" ["email"] "x" "id" (EAtom (AInt 7)) updated_row)
+                 (EAtom (ABool true))))
+         (CAssign "users" update) CSkip).
+Proof. reflexivity. Qed.

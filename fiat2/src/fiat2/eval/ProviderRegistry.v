@@ -11,8 +11,7 @@
      update by a unique attribute; delete by a unique attribute; several indexes on one table; table
      replaced by its indexes.
    Expected: every key check and lookup is an index probe, every write maintains both indexes
-     incrementally, and the list is erased. Currently the insert, removal and lookups are, but the rename
-     is checked by a full scan and rebuilds both indexes, so the list stays. *)
+     incrementally, and the list is erased. *)
 
 Require Import fiat2.Language fiat2.Invariant fiat2.constraint.Surface fiat2.constraint.KeyCheck
   fiat2.index.UniqueIndex fiat2.FlatmapForms fiat2.pipeline.Pipeline.
@@ -69,7 +68,7 @@ Definition source : scommand :=
 
 Definition rules : list rule :=
   [ Guard; AndTrue; IfConst; CreateIdxs "providers" [UniqIdx "id"; UniqIdx "alias"];
-    FoldCons; UniqDelete; UniqCrossDelete; AnnotateCollection; PushDownCollection; UniqLookup; UniqRead ].
+    UniqUpdate; FoldCons; UniqDelete; UniqCrossDelete; AnnotateCollection; PushDownCollection; UniqLookup; UniqRead ].
 
 Definition annotated := {| program := source; passes := rules; erasures := [("providers", "tbl")] |}.
 
@@ -87,27 +86,25 @@ Definition insert_into (tag attr : string) :=
 
 Definition row_tl := [("alias", TString); ("id", TString); ("name", TString)].
 
-Definition tbl := EAccess (ELoc "providers") "tbl".
+Definition renamed_row :=
+  ERecord [("alias", field "alias"); ("id", EAccess (EVar "p") "id"); ("name", EAccess (EVar "p") "name")].
 
-Definition key_cond (attr : string) :=
+Definition alias_free :=
   EBinop OEq
-    (EUnop OLength
-       (flatmap_filter_list tbl "_r2" (EBinop OEq (EAccess (EVar "_r2") attr) (EAccess (EVar "_r") attr)) "_r2" None None))
-    (EAtom (AInt 1%Z)).
+    (EFlatmap LikeBag (probe "idx0" (field "id")) "p"
+       (flatmap_filter_bag (probe "idx1" (EAccess renamed_row "alias")) "_pk_scan"
+          (EUnop ONot (EBinop OEq (EAccess (EVar "_pk_scan") "id") (field "id"))) "_pk_scan" None None))
+    (EAtom (AEmptyBag None)).
 
-Definition full_key_check (l : expr) (attr : string) :=
-  ELet l "_new"
-    (EFold (EVar "_new") (EAtom (ABool true)) "_r" "_acc"
-       (EIf (EBinop OEq
-               (EACFold AGCount
-                  (flatmap_filter_bag (EUnop OBagOfList (EVar "_new")) "_r2"
-                     (EBinop OEq (EAccess (EVar "_r2") attr) (EAccess (EVar "_r") attr)) "_r2" (Some row_ty) (Some row_ty)))
-               (EAtom (AInt 1%Z)))
-          (EVar "_acc") (EAtom (ABool false)))).
+Definition delete_id := EBinop ODelete (idx_at "idx0") (field "id").
 
-Definition renamed := rename tbl (Some row_ty) (field "id") (field "alias").
+Definition delete_alias :=
+  EOptMatch (EBinop OLookup (idx_at "idx0") (field "id")) (idx_at "idx1") "_r"
+    (EBinop ODelete (idx_at "idx1") (EAccess (EVar "_r") "alias")).
 
-Definition removed := remove tbl (Some row_ty) (field "id").
+Definition update_into (tag attr : string) (deleted : expr) :=
+  EOptMatch (EBinop OLookup (idx_at "idx0") (field "id")) (idx_at tag) "_r"
+    (ELet deleted "_acc" (ELet (ELet (EVar "_r") "p" renamed_row) "_tup" (uniq_body attr "_tup" "_acc"))).
 
 Definition dispatch (op : string) (c1 c2 : command) := CIf (op_is op) c1 c2.
 
@@ -117,39 +114,26 @@ Example compiled :
   compile_anno Gstore Genv annotated =
     Success
       (CLetMut
-         (ERecord [("tbl", EAtom (ANil (Some row_ty)));
-                   ("idx", ERecord [("idx0", uniq_fold "id" (EAtom (ANil (Some row_ty))));
+         (ERecord [("idx", ERecord [("idx0", uniq_fold "id" (EAtom (ANil (Some row_ty))));
                                     ("idx1", uniq_fold "alias" (EAtom (ANil (Some row_ty))))])])
          "providers"
-         (Some (TRecord [("idx", TRecord [("idx0", uniq_ty TString row_tl); ("idx1", uniq_ty TString row_tl)]);
-                         ("tbl", TList row_ty)]))
-         [IndexInv "providers" ["tbl"] ["idx"; "idx0"] "_h" (uniq_fold "id" (EVar "_h"));
-          IndexInv "providers" ["tbl"] ["idx"; "idx1"] "_h" (uniq_fold "alias" (EVar "_h"));
-          ConstraintInv "providers" ["tbl"] "_r" (key_cond "id");
-          ConstraintInv "providers" ["tbl"] "_r" (key_cond "alias")]
+         (Some (TRecord [("idx", TRecord [("idx0", uniq_ty TString row_tl); ("idx1", uniq_ty TString row_tl)])]))
+         nil
          (CForeach (EVar "queries") "q"
             (dispatch "add"
                (CIf (EBinop OAnd (key_guard "idx0" "id") (key_guard "idx1" "alias"))
                   (CAssign "providers"
-                     (ERecord [("tbl", EBinop OCons row_of_query tbl);
-                               ("idx", ERecord [("idx0", insert_into "idx0" "id");
+                     (ERecord [("idx", ERecord [("idx0", insert_into "idx0" "id");
                                                 ("idx1", insert_into "idx1" "alias")])]))
                   CSkip)
             (dispatch "rename"
-               (CIf (EBinop OAnd (full_key_check renamed "id") (full_key_check renamed "alias"))
+               (CIf alias_free
                   (CAssign "providers"
-                     (ERecord [("tbl", renamed);
-                               ("idx", ERecord [("idx0", uniq_fold "id" renamed);
-                                                ("idx1", uniq_fold "alias" renamed)])]))
+                     (ERecord [("idx", ERecord [("idx0", update_into "idx0" "id" delete_id);
+                                                ("idx1", update_into "idx1" "alias" delete_alias)])]))
                   CSkip)
             (dispatch "remove"
-               (CAssign "providers"
-                  (ERecord [("tbl", removed);
-                            ("idx", ERecord [("idx0", EBinop ODelete (idx_at "idx0") (field "id"));
-                                             ("idx1", EOptMatch (EBinop OLookup (idx_at "idx0") (field "id"))
-                                                        (idx_at "idx1") "_r"
-                                                        (EBinop ODelete (idx_at "idx1")
-                                                           (EAccess (EVar "_r") "alias")))])]))
+               (CAssign "providers" (ERecord [("idx", ERecord [("idx0", delete_id); ("idx1", delete_alias)])]))
             (dispatch "by_id" (emitted (probe "idx0" (field "id")))
             (dispatch "by_alias" (emitted (probe "idx1" (field "alias")))
                CSkip))))))).

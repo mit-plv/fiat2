@@ -342,16 +342,6 @@ Proof.
       apply IH; exact H_nd'. }
 Qed.
 
-Lemma NoDup_map_inj : forall A B (f : A -> B) l x y,
-    NoDup (List.map f l) -> In x l -> In y l -> f x = f y -> x = y.
-Proof.
-  induction l as [ | a l IH ]; cbn [List.map In]; intros * H_nd H_x H_y E; [ contradiction | ].
-  inversion H_nd as [ | ? ? H_nin H_nd' ]; subst.
-  destruct H_x as [ <- | H_x ], H_y as [ <- | H_y ]; auto.
-  1: exfalso; apply H_nin; rewrite E; apply in_map; exact H_y.
-  1: exfalso; apply H_nin; rewrite <- E; apply in_map; exact H_x.
-Qed.
-
 (* With keys on both attributes, removing the rows with key k on attr' removes
    the rows with r's key on attr, for the row r with key k on attr' *)
 Lemma filter_other_key : forall attr attr' k rows r,

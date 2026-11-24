@@ -55,3 +55,36 @@ Example compiled :
                      (EBinop OCons (EVar "_r") (EAtom (ANil None))))
                "found" CSkip)).
 Proof. reflexivity. Qed.
+
+(* An update by id that changes email, with keys on both: the index on email
+   is the updated row inserted into the index without the row *)
+Definition keyed_ty := TRecord [("email", TInt); ("id", TInt)].
+
+Definition keyed_decls : list (string * expr) :=
+  [ ("_r", erase_annot (unique_cond "users" ["id"] keyed_ty));
+    ("_r", erase_annot (unique_cond "users" ["email"] keyed_ty)) ].
+
+Definition updated_row := ERecord [("email", EAtom (AInt 9)); ("id", EAccess (EVar "x") "id")].
+
+Definition update :=
+  EFlatmap LikeList (ELoc "users") "x"
+    (EBinop OCons (EIf (EBinop OEq (EAccess (EVar "x") "id") (EAtom (AInt 7))) updated_row (EVar "x"))
+       (EAtom (ANil None))).
+
+Definition prog_update : scommand :=
+  SLetConstrained "users" keyed_ty keyed_decls (SAssign "users" update SSkip).
+
+Definition updated_idx (sc : scommand) : option expr :=
+  match typecheck (tenv := tenv) map.empty map.empty (elab nil sc) with
+  | Success c =>
+      let c := at_letmut "users" (fun _ c => create_idx (idx := uniq_idx "email") "tbl" "idx" c) (map.empty : tenv) c in
+      match fold_command_with_ictx (tenv := tenv) (fun _ _ e => e) (assign_rule uniq_update_rule) nil map.empty c with
+      | CLetMut _ _ _ _ (CIf _ (CAssign _ (ERecord [_; (_, i)])) _) => Some i
+      | _ => None
+      end
+  | Failure _ => None
+  end.
+
+Example updated :
+  updated_idx prog_update = Some (delete_insert "email" tbl "x" "id" (EAtom (AInt 7)) updated_row).
+Proof. reflexivity. Qed.
