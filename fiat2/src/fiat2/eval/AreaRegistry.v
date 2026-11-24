@@ -15,7 +15,7 @@
      incrementally, and the list is erased. Currently the floor index is rebuilt from the list on the
      delete and the update by id, and all three indexes on the update by floor, so the list stays. *)
 
-Require Import fiat2.Language fiat2.Invariant fiat2.constraint.Surface fiat2.constraint.KeyCheck
+Require Import fiat2.Language fiat2.Value fiat2.Interpret fiat2.TypeSystem fiat2.TypeSound fiat2.Utils fiat2.Invariant fiat2.constraint.Surface fiat2.constraint.KeyCheck
   fiat2.index.UniqueIndex fiat2.index.DictIndex fiat2.FlatmapForms fiat2.pipeline.Pipeline.
 Require Import coqutil.Map.Interface coqutil.Map.SortedListString coqutil.Datatypes.Result.
 From Stdlib Require Import String List ZArith.
@@ -136,46 +136,61 @@ Definition emitted (e : expr) := CAssign "out" (EBinop OCons e (ELoc "out")).
 Definition write (t i0 i1 i2 : expr) :=
   CAssign "areas" (ERecord [("tbl", t); ("idx", ERecord [("idx0", i0); ("idx1", i1); ("idx2", i2)])]).
 
-Example compiled :
-  compile_anno Gstore Genv annotated =
-    Success
-      (CLetMut
-         (ERecord [("tbl", EAtom (ANil row_t));
-                   ("idx", ERecord [("idx0", uniq_fold "id" (EAtom (ANil row_t)));
-                                    ("idx1", uniq_fold "name" (EAtom (ANil row_t)));
-                                    ("idx2", dict_fold "floor" (EAtom (ANil row_t)))])])
-         "areas"
-         (Some (TRecord [("idx", TRecord [("idx0", uniq_ty TString row_tl); ("idx1", uniq_ty TString row_tl);
-                                          ("idx2", dict_ty (TOption TString) row_tl)]);
-                         ("tbl", TList row_ty)]))
-         [IndexInv "areas" ["tbl"] ["idx"; "idx0"] "_h" (uniq_fold "id" (EVar "_h"));
-          IndexInv "areas" ["tbl"] ["idx"; "idx1"] "_h" (uniq_fold "name" (EVar "_h"));
-          IndexInv "areas" ["tbl"] ["idx"; "idx2"] "_h" (dict_fold "floor" (EVar "_h"));
-          ConstraintInv "areas" ["tbl"] "_r" (unique_on "id");
-          ConstraintInv "areas" ["tbl"] "_r" (unique_on "name")]
-         (CForeach (EVar "queries") "q"
-            (dispatch "create"
-               (CIf (EBinop OAnd (key_guard "idx0" "id") (key_guard "idx1" "name"))
-                  (write (EBinop OCons row_of_query tbl)
-                     (insert_into "idx0" (uniq_body "id" "_tup" "_acc"))
-                     (insert_into "idx1" (uniq_body "name" "_tup" "_acc"))
-                     (insert_into "idx2" (dict_body "floor" "_tup" "_acc" "_b" None)))
-                  CSkip)
-            (dispatch "delete"
-               (write (remove tbl row_t (field "id")) delete_id delete_name
-                  (dict_fold "floor" (remove tbl row_t (field "id"))))
-            (dispatch "update"
-               (CIf name_free
-                  (write renamed_tbl (update_into "idx0" "id" delete_id) (update_into "idx1" "name" delete_name)
-                     (dict_fold "floor" renamed_tbl))
-                  CSkip)
-            (dispatch "floor_removed"
-               (write cleared_tbl (uniq_fold "id" cleared_tbl) (uniq_fold "name" cleared_tbl)
-                  (dict_fold "floor" cleared_tbl))
-            (dispatch "by_id" (emitted (probe "idx0" (field "id")))
-            (dispatch "by_name" (emitted (probe "idx1" (field "name")))
-            (dispatch "by_floor"
-               (emitted (EOptMatch (EBinop OLookup (idx_at "idx2") (field "floor")) (EAtom (AEmptyBag None)) "_b"
-                           (EVar "_b")))
-               CSkip))))))))).
+Definition target : command :=
+  CLetMut
+    (ERecord [("tbl", EAtom (ANil row_t));
+              ("idx", ERecord [("idx0", uniq_fold "id" (EAtom (ANil row_t)));
+                               ("idx1", uniq_fold "name" (EAtom (ANil row_t)));
+                               ("idx2", dict_fold "floor" (EAtom (ANil row_t)))])])
+    "areas"
+    (Some (TRecord [("idx", TRecord [("idx0", uniq_ty TString row_tl); ("idx1", uniq_ty TString row_tl);
+                                     ("idx2", dict_ty (TOption TString) row_tl)]);
+                    ("tbl", TList row_ty)]))
+    [IndexInv "areas" ["tbl"] ["idx"; "idx0"] "_h" (uniq_fold "id" (EVar "_h"));
+     IndexInv "areas" ["tbl"] ["idx"; "idx1"] "_h" (uniq_fold "name" (EVar "_h"));
+     IndexInv "areas" ["tbl"] ["idx"; "idx2"] "_h" (dict_fold "floor" (EVar "_h"));
+     ConstraintInv "areas" ["tbl"] "_r" (unique_on "id");
+     ConstraintInv "areas" ["tbl"] "_r" (unique_on "name")]
+    (CForeach (EVar "queries") "q"
+       (dispatch "create"
+          (CIf (EBinop OAnd (key_guard "idx0" "id") (key_guard "idx1" "name"))
+             (write (EBinop OCons row_of_query tbl)
+                (insert_into "idx0" (uniq_body "id" "_tup" "_acc"))
+                (insert_into "idx1" (uniq_body "name" "_tup" "_acc"))
+                (insert_into "idx2" (dict_body "floor" "_tup" "_acc" "_b" None)))
+             CSkip)
+       (dispatch "delete"
+          (write (remove tbl row_t (field "id")) delete_id delete_name
+             (dict_fold "floor" (remove tbl row_t (field "id"))))
+       (dispatch "update"
+          (CIf name_free
+             (write renamed_tbl (update_into "idx0" "id" delete_id) (update_into "idx1" "name" delete_name)
+                (dict_fold "floor" renamed_tbl))
+             CSkip)
+       (dispatch "floor_removed"
+          (write cleared_tbl (uniq_fold "id" cleared_tbl) (uniq_fold "name" cleared_tbl)
+             (dict_fold "floor" cleared_tbl))
+       (dispatch "by_id" (emitted (probe "idx0" (field "id")))
+       (dispatch "by_name" (emitted (probe "idx1" (field "name")))
+       (dispatch "by_floor"
+          (emitted (EOptMatch (EBinop OLookup (idx_at "idx2") (field "floor")) (EAtom (AEmptyBag None)) "_b"
+                      (EVar "_b")))
+          CSkip)))))))).
+
+Example compiled : compile_anno Gstore Genv annotated = Success target.
 Proof. reflexivity. Qed.
+
+Definition locals := SortedListString.map value.
+
+#[local] Instance tenv_ok : map.ok tenv := SortedListString.ok type.
+
+#[local] Instance locals_ok : map.ok locals := SortedListString.ok value.
+
+Theorem target_sound :
+  well_typed Gstore Genv target /\
+    forall store env : locals, locals_wf Gstore store -> locals_wf Genv env ->
+      interp_command store env target = interp_command store env (elab nil source).
+Proof.
+  apply (compile_anno_sound Gstore Genv annotated); [ | | exact compiled ];
+    apply tenv_wf_step; try apply tenv_wf_empty; apply type_wf_comp_sound; reflexivity.
+Qed.

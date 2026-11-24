@@ -13,7 +13,7 @@
    Expected: every key check and lookup is an index probe, every write maintains both indexes
      incrementally, and the list is erased. *)
 
-Require Import fiat2.Language fiat2.Invariant fiat2.constraint.Surface fiat2.constraint.KeyCheck
+Require Import fiat2.Language fiat2.Value fiat2.Interpret fiat2.TypeSystem fiat2.TypeSound fiat2.Utils fiat2.Invariant fiat2.constraint.Surface fiat2.constraint.KeyCheck
   fiat2.index.UniqueIndex fiat2.FlatmapForms fiat2.pipeline.Pipeline.
 Require Import coqutil.Map.Interface coqutil.Map.SortedListString coqutil.Datatypes.Result.
 From Stdlib Require Import String List ZArith.
@@ -110,31 +110,46 @@ Definition dispatch (op : string) (c1 c2 : command) := CIf (op_is op) c1 c2.
 
 Definition emitted (e : expr) := CAssign "out" (EBinop OCons e (ELoc "out")).
 
-Example compiled :
-  compile_anno Gstore Genv annotated =
-    Success
-      (CLetMut
-         (ERecord [("idx", ERecord [("idx0", uniq_fold "id" (EAtom (ANil (Some row_ty))));
-                                    ("idx1", uniq_fold "alias" (EAtom (ANil (Some row_ty))))])])
-         "providers"
-         (Some (TRecord [("idx", TRecord [("idx0", uniq_ty TString row_tl); ("idx1", uniq_ty TString row_tl)])]))
-         nil
-         (CForeach (EVar "queries") "q"
-            (dispatch "add"
-               (CIf (EBinop OAnd (key_guard "idx0" "id") (key_guard "idx1" "alias"))
-                  (CAssign "providers"
-                     (ERecord [("idx", ERecord [("idx0", insert_into "idx0" "id");
-                                                ("idx1", insert_into "idx1" "alias")])]))
-                  CSkip)
-            (dispatch "rename"
-               (CIf alias_free
-                  (CAssign "providers"
-                     (ERecord [("idx", ERecord [("idx0", update_into "idx0" "id" delete_id);
-                                                ("idx1", update_into "idx1" "alias" delete_alias)])]))
-                  CSkip)
-            (dispatch "remove"
-               (CAssign "providers" (ERecord [("idx", ERecord [("idx0", delete_id); ("idx1", delete_alias)])]))
-            (dispatch "by_id" (emitted (probe "idx0" (field "id")))
-            (dispatch "by_alias" (emitted (probe "idx1" (field "alias")))
-               CSkip))))))).
+Definition target : command :=
+  CLetMut
+    (ERecord [("idx", ERecord [("idx0", uniq_fold "id" (EAtom (ANil (Some row_ty))));
+                               ("idx1", uniq_fold "alias" (EAtom (ANil (Some row_ty))))])])
+    "providers"
+    (Some (TRecord [("idx", TRecord [("idx0", uniq_ty TString row_tl); ("idx1", uniq_ty TString row_tl)])]))
+    nil
+    (CForeach (EVar "queries") "q"
+       (dispatch "add"
+          (CIf (EBinop OAnd (key_guard "idx0" "id") (key_guard "idx1" "alias"))
+             (CAssign "providers"
+                (ERecord [("idx", ERecord [("idx0", insert_into "idx0" "id");
+                                           ("idx1", insert_into "idx1" "alias")])]))
+             CSkip)
+       (dispatch "rename"
+          (CIf alias_free
+             (CAssign "providers"
+                (ERecord [("idx", ERecord [("idx0", update_into "idx0" "id" delete_id);
+                                           ("idx1", update_into "idx1" "alias" delete_alias)])]))
+             CSkip)
+       (dispatch "remove"
+          (CAssign "providers" (ERecord [("idx", ERecord [("idx0", delete_id); ("idx1", delete_alias)])]))
+       (dispatch "by_id" (emitted (probe "idx0" (field "id")))
+       (dispatch "by_alias" (emitted (probe "idx1" (field "alias")))
+          CSkip)))))).
+
+Example compiled : compile_anno Gstore Genv annotated = Success target.
 Proof. reflexivity. Qed.
+
+Definition locals := SortedListString.map value.
+
+#[local] Instance tenv_ok : map.ok tenv := SortedListString.ok type.
+
+#[local] Instance locals_ok : map.ok locals := SortedListString.ok value.
+
+Theorem target_sound :
+  well_typed Gstore Genv target /\
+    forall store env : locals, locals_wf Gstore store -> locals_wf Genv env ->
+      interp_command store env target = interp_command store env (elab nil source).
+Proof.
+  apply (compile_anno_sound Gstore Genv annotated); [ | | exact compiled ];
+    apply tenv_wf_step; try apply tenv_wf_empty; apply type_wf_comp_sound; reflexivity.
+Qed.
