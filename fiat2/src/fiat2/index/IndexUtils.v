@@ -8,13 +8,13 @@ Local Open Scope bool_scope.
 
 (* Definitions and lemmas shared by the index kinds *)
 
-Definition dict_is_tbl_ty (attr : string) (t : type) : bool :=
+Definition tbl_has_attr (attr : string) (t : type) : bool :=
   match t with
   | TList (TRecord rt) => inb String.eqb attr (List.map fst rt)
   | _ => false
   end.
 
-Definition dict_lookup_of (e : expr) : option (string * expr * expr) :=
+Definition eq_filter_of (e : expr) : option (string * expr * expr) :=
   match e with
   | flatmap_filter_bag (EUnop OBagOfList l) x (EBinop OEq (EAccess (EVar x1) attr) k) x2 _ _ =>
       if String.eqb x x1 && String.eqb x x2 && negb (free_immut_in x k) then Some (attr, l, k) else None
@@ -55,13 +55,13 @@ Ltac split_conds :=
     | H : expr_eqb _ _ = true |- _ => apply expr_eqb_true in H; subst
     end.
 
-Lemma dict_lookup_of_spec : forall e attr l k,
-    dict_lookup_of e = Some (attr, l, k) ->
+Lemma eq_filter_of_spec : forall e attr l k,
+    eq_filter_of e = Some (attr, l, k) ->
     exists x t1 t2,
       e = flatmap_filter_bag (EUnop OBagOfList l) x (EBinop OEq (EAccess (EVar x) attr) k) x t1 t2 /\
         free_immut_in x k = false.
 Proof.
-  unfold dict_lookup_of; intros * H.
+  unfold eq_filter_of; intros * H.
   repeat (destruct_match_hyp; try discriminate).
   injection H as <- <- <-. split_conds. eauto.
 Qed.
@@ -127,14 +127,14 @@ Section WithMap.
   Qed.
 
   Lemma interp_eq_filter : forall e attr l k (store env : locals),
-      dict_lookup_of e = Some (attr, l, k) ->
+      eq_filter_of e = Some (attr, l, k) ->
       interp_expr store env e =
         match interp_expr store env l with
         | VList vs => VBag (list_to_bag (filter (fun v => value_eqb (row_key attr v) (interp_expr store env k)) vs))
         | _ => VUnit
         end.
   Proof.
-    intros * H. apply dict_lookup_of_spec in H as (x & t1 & t2 & -> & H_free).
+    intros * H. apply eq_filter_of_spec in H as (x & t1 & t2 & -> & H_free).
     apply interp_filter_bag. intros; apply interp_eq_key; exact H_free.
   Qed.
 
@@ -179,11 +179,11 @@ Section WithMap.
   Qed.
 
   Lemma eq_filter_ty_inv : forall (Gstore Genv : tenv) e attr l k t,
-      dict_lookup_of e = Some (attr, l, k) -> type_of Gstore Genv e t ->
+      eq_filter_of e = Some (attr, l, k) -> type_of Gstore Genv e t ->
       exists rt kt, t = TBag (TRecord rt) /\ type_of Gstore Genv l (TList (TRecord rt)) /\
                       access_record rt attr = Success kt /\ type_of Gstore Genv k kt.
   Proof.
-    intros * H H_e. apply dict_lookup_of_spec in H as (x & t1 & t2 & -> & H_free).
+    intros * H H_e. apply eq_filter_of_spec in H as (x & t1 & t2 & -> & H_free).
     apply filter_bag_ty_inv in H_e as (tr & -> & H_l & H_p).
     destruct (key_cond_ty_inv _ _ _ _ _ _ H_p H_free) as (rt & kt & -> & H_a & H_k).
     eauto 7.

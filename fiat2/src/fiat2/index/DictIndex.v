@@ -31,7 +31,7 @@ Definition dict_idx_ty (attr : string) (t : type) : type :=
   end.
 
 Definition dict_idx (attr : string) : IndexInterface.index :=
-  IndexInterface.mk "_h" (dict_fold attr (EVar "_h")) (dict_idx_ty attr) (dict_is_tbl_ty attr).
+  IndexInterface.mk "_h" (dict_fold attr (EVar "_h")) (dict_idx_ty attr) (tbl_has_attr attr).
 
 (* The attribute of an index built from scratch, from the start and step of
    its fold, with any binder names *)
@@ -100,7 +100,7 @@ Definition dict_delete_head (e : expr) : expr :=
   end.
 
 Definition eq_filter_to_lookup (e : expr) : expr :=
-  match dict_lookup_of e with
+  match eq_filter_of e with
   | Some (attr, l, k) => EOptMatch (EBinop OLookup (dict_fold attr l) k) (EAtom (AEmptyBag None)) "_b" (EVar "_b")
   | None => e
   end.
@@ -137,7 +137,7 @@ Definition dict_read_head (ictx : list invariant) (e : expr) : expr :=
   end.
 
 Definition has_dict_for (ictx : list invariant) (e : expr) : bool :=
-  match dict_lookup_of e with
+  match eq_filter_of e with
   | Some (attr, l, _) => match dict_aux ictx attr l with
                          | Some _ => true
                          | None => false
@@ -255,7 +255,7 @@ Section WithMap.
   #[global] Instance dict_idx_ok (attr : string) : ok (dict_idx attr).
   Proof.
     constructor. cbn [IndexInterface.hole IndexInterface.to_idx IndexInterface.idx_ty IndexInterface.is_tbl_ty dict_idx].
-    intros t H_wf H_is. unfold dict_is_tbl_ty in H_is.
+    intros t H_wf H_is. unfold tbl_has_attr in H_is.
     destruct t as [ | | | | | t | | | | ]; try discriminate.
     destruct t as [ | | | | | | rt | | | ]; try discriminate.
     rewrite inb_true_iff in H_is. apply In_access_record in H_is as [ kt H_a ].
@@ -480,7 +480,7 @@ Section WithMap.
   Theorem eq_filter_to_lookup_sound : expr_transf_sound (locals := locals) eq_filter_to_lookup.
   Proof.
     unfold expr_transf_sound, eq_filter_to_lookup; intros Gstore Genv e t H_Gs H_Ge H_e.
-    destruct (dict_lookup_of e) as [ [ [ attr l ] k ] | ] eqn:E_lk;
+    destruct (eq_filter_of e) as [ [ [ attr l ] k ] | ] eqn:E_lk;
       [ | split; [ exact H_e | intros; reflexivity ] ].
     destruct (eq_filter_ty_inv _ _ _ _ _ _ _ E_lk H_e) as (rt & kt & -> & H_l & H_a & H_k).
     pose proof (type_of__type_wf _ _ _ _ H_Gs H_Ge H_l) as H_wf. inversion H_wf; subst.

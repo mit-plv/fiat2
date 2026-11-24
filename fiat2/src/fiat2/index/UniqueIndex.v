@@ -27,7 +27,7 @@ Definition uniq_idx_ty (attr : string) (t : type) : type :=
   end.
 
 Definition uniq_idx (attr : string) : IndexInterface.index :=
-  IndexInterface.mk "_h" (uniq_fold attr (EVar "_h")) (uniq_idx_ty attr) (dict_is_tbl_ty attr).
+  IndexInterface.mk "_h" (uniq_fold attr (EVar "_h")) (uniq_idx_ty attr) (tbl_has_attr attr).
 
 (* The attribute and the rows of an index built from scratch, with any binder names *)
 Definition uniq_fold_of (e : expr) : option (string * expr) :=
@@ -120,7 +120,7 @@ Definition cross_delete_ok (ictx : list invariant) (e : expr) : bool :=
   end.
 
 Definition uniq_lookup_head (e : expr) : expr :=
-  match dict_lookup_of e with
+  match eq_filter_of e with
   | Some (attr, l, k) =>
       EOptMatch (EBinop OLookup (uniq_fold attr l) k) (EAtom (AEmptyBag None)) "_r"
         (EBinop OBagInsert (EAtom (AEmptyBag None)) (EVar "_r"))
@@ -128,7 +128,7 @@ Definition uniq_lookup_head (e : expr) : expr :=
   end.
 
 Definition lookup_ok (ictx : list invariant) (e : expr) : bool :=
-  match dict_lookup_of e with
+  match eq_filter_of e with
   | Some (attr, l, _) => has_key ictx attr l && match uniq_aux ictx attr l with
                                                  | Some _ => true
                                                  | None => false
@@ -331,7 +331,7 @@ Section WithMap.
   #[global] Instance uniq_idx_ok (attr : string) : ok (uniq_idx attr).
   Proof.
     constructor. cbn [IndexInterface.hole IndexInterface.to_idx IndexInterface.idx_ty IndexInterface.is_tbl_ty uniq_idx].
-    intros t H_wf H_is. unfold dict_is_tbl_ty in H_is.
+    intros t H_wf H_is. unfold tbl_has_attr in H_is.
     destruct t as [ | | | | | t | | | | ]; try discriminate.
     destruct t as [ | | | | | | rt | | | ]; try discriminate.
     rewrite inb_true_iff in H_is. apply In_access_record in H_is as [ kt H_a ].
@@ -541,7 +541,7 @@ Section WithMap.
   Proof.
     apply (ictx_gated_rule_sound (fun ictx _ => lookup_ok ictx)).
     unfold lookup_ok, uniq_lookup_head; intros * H_Gs H_Ge _ H_ok H_e.
-    destruct (dict_lookup_of e) as [ [ [ attr l ] k ] | ] eqn:E_lk; [ | discriminate ].
+    destruct (eq_filter_of e) as [ [ [ attr l ] k ] | ] eqn:E_lk; [ | discriminate ].
     apply Bool.andb_true_iff in H_ok as [ H_key _ ].
     destruct (eq_filter_ty_inv _ _ _ _ _ _ _ E_lk H_e) as (rt & kt & -> & H_l & H_a & H_k).
     pose proof (type_of__type_wf _ _ _ _ H_Gs H_Ge H_l) as H_wf. inversion H_wf; subst.
