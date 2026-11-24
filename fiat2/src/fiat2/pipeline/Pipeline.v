@@ -26,7 +26,7 @@ Fixpoint idxs_from (n : nat) (ics : list index_choice) : list (string * IndexInt
 
 Variant rule :=
   | Guard | AndTrue | IfConst | AnnotateCollection | PushDownCollection
-  | DictSnoc | FoldCons | DictDelete | DictLookup | DictRead
+  | DictSnoc | FoldCons | DictDelete | DictRemove | DictLookup | DictRead
   | UniqUpdate | UniqDelete | UniqCrossDelete | UniqLookup | UniqRead
   | CreateIdxs (tbl : string) (ics : list index_choice).
 
@@ -158,6 +158,7 @@ Section WithMap.
     | DictSnoc => fun _ _ => dict_snoc_head
     | FoldCons => fun _ _ => fold_cons_head
     | DictDelete => fun _ _ => dict_delete_head
+    | DictRemove => fun _ _ => dict_remove_head
     | DictLookup => dict_lookup_rule
     | DictRead => dict_read_rule
     | UniqDelete => fun _ _ => uniq_delete_head
@@ -205,6 +206,7 @@ Section WithMap.
     1: apply dict_snoc_head_sound.
     1: apply fold_cons_head_sound.
     1: apply dict_delete_head_sound.
+    1: apply dict_remove_head_sound.
     1: apply uniq_delete_head_sound.
   Qed.
 

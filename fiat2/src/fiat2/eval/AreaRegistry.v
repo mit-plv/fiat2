@@ -13,7 +13,7 @@
      attribute; several indexes on one table; table replaced by its indexes.
    Expected: every key check and lookup is an index probe, every write maintains all three indexes
      incrementally, and the list is erased. Currently the floor index is rebuilt from the list on the
-     delete and the update by id, and all three indexes on the update by floor, so the list stays. *)
+     update by id, and all three indexes on the update by floor, so the list stays. *)
 
 Require Import fiat2.Language fiat2.Value fiat2.Interpret fiat2.TypeSystem fiat2.TypeSound fiat2.Utils fiat2.Invariant fiat2.constraint.Surface fiat2.constraint.KeyCheck
   fiat2.index.UniqueIndex fiat2.index.DictIndex fiat2.FlatmapForms fiat2.pipeline.Pipeline.
@@ -76,7 +76,7 @@ Definition source : scommand :=
 
 Definition rules : list rule :=
   [ Guard; AndTrue; IfConst; CreateIdxs "areas" [UniqIdx "id"; UniqIdx "name"; DictIdx "floor"];
-    UniqUpdate; FoldCons; UniqDelete; UniqCrossDelete; DictDelete; AnnotateCollection; PushDownCollection;
+    UniqUpdate; FoldCons; UniqDelete; UniqCrossDelete; DictDelete; DictRemove; AnnotateCollection; PushDownCollection;
     UniqLookup; DictLookup; UniqRead; DictRead ].
 
 Definition annotated := {| program := source; passes := rules; erasures := [("areas", "tbl")] |}.
@@ -161,7 +161,9 @@ Definition target : command :=
              CSkip)
        (dispatch "delete"
           (write (remove tbl row_t (field "id")) delete_id delete_name
-             (dict_fold "floor" (remove tbl row_t (field "id"))))
+             (EFold (EOptMatch (EBinop OLookup (idx_at "idx0") (field "id")) (EAtom (ANil None)) "_r"
+                       (EBinop OCons (EVar "_r") (EAtom (ANil None))))
+                (idx_at "idx2") "_tup" "_acc" (dict_remove_body "floor" "_tup" "_acc" "_b")))
        (dispatch "update"
           (CIf name_free
              (write renamed_tbl (update_into "idx0" "id" delete_id) (update_into "idx1" "name" delete_name)
