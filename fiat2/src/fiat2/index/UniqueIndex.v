@@ -1,5 +1,5 @@
 Require Import fiat2.Language fiat2.Interpret fiat2.Value fiat2.TypeSystem fiat2.TypeSound fiat2.Utils
-  fiat2.TransfSound fiat2.Invariant fiat2.index.IndexInterface fiat2.index.DictIndex fiat2.FlatmapForms
+  fiat2.TransfSound fiat2.Invariant fiat2.index.IndexInterface fiat2.index.IndexUtils fiat2.FlatmapForms
   fiat2.constraint.KeyCheck.
 Require Import coqutil.Map.Interface coqutil.Datatypes.Result.
 From Stdlib Require Import String List Sorted ZArith Lia.
@@ -491,7 +491,7 @@ Section WithMap.
 
   Theorem uniq_cross_delete_rule_sound : ictx_rule_sound (locals := locals) uniq_cross_delete_rule.
   Proof.
-    apply (ictx_gated_rule_sound cross_delete_ok).
+    apply (ictx_gated_rule_sound (fun ictx _ => cross_delete_ok ictx)).
     unfold cross_delete_ok, uniq_cross_delete_head; intros * H_Gs H_Ge _ H_ok H_e.
     destruct (uniq_delete_of e) as [ [ [ [ attr attr' ] l ] k ] | ] eqn:E; [ | discriminate ].
     apply Bool.andb_true_iff in H_ok as [ H_ok H_free ]. apply Bool.andb_true_iff in H_ok as [ H_key H_key' ].
@@ -539,7 +539,7 @@ Section WithMap.
 
   Theorem uniq_lookup_rule_sound : ictx_rule_sound (locals := locals) uniq_lookup_rule.
   Proof.
-    apply (ictx_gated_rule_sound lookup_ok).
+    apply (ictx_gated_rule_sound (fun ictx _ => lookup_ok ictx)).
     unfold lookup_ok, uniq_lookup_head; intros * H_Gs H_Ge _ H_ok H_e.
     destruct (dict_lookup_of e) as [ [ [ attr l ] k ] | ] eqn:E_lk; [ | discriminate ].
     apply Bool.andb_true_iff in H_ok as [ H_key _ ].
