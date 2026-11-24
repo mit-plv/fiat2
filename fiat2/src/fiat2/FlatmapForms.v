@@ -65,6 +65,42 @@ Proof.
   eauto.
 Qed.
 
+Lemma filter_all : forall A (g : A -> bool) l, (forall x, In x l -> g x = true) -> filter g l = l.
+Proof.
+  induction l as [ | a l IH ]; cbn [filter In]; intros H; [ reflexivity | ].
+  rewrite H by auto. f_equal. apply IH; auto.
+Qed.
+
+Lemma update_no_match : forall ka (K : value) (g : value -> value) rows,
+    (forall v, In v rows -> row_key ka v <> K) ->
+    List.map (fun v => if value_eqb (row_key ka v) K then g v else v) rows = rows.
+Proof.
+  induction rows as [ | v rows IH ]; cbn [List.map In]; intros H; [ reflexivity | ].
+  rewrite IH by auto. destruct (value_eqb (row_key ka v) K) eqn:E; [ | reflexivity ].
+  apply value_eqb_eq in E. exfalso; eapply H; [ left; reflexivity | exact E ].
+Qed.
+
+(* Updating the one row with key K is deleting it and inserting the update *)
+Lemma update_perm : forall ka (K : value) (g : value -> value) rows r,
+    NoDup (List.map (row_key ka) rows) -> In r rows -> row_key ka r = K ->
+    Permutation (List.map (fun v => if value_eqb (row_key ka v) K then g v else v) rows)
+      (g r :: filter (fun v => negb (value_eqb (row_key ka v) K)) rows).
+Proof.
+  induction rows as [ | v rows IH ]; cbn [List.map In filter]; intros * H_nd H_r E_r; [ contradiction | ].
+  inversion H_nd as [ | ? ? H_nin H_nd' ]; subst K.
+  destruct (value_eqb (row_key ka v) (row_key ka r)) eqn:E.
+  1:{ apply value_eqb_eq in E.
+      assert (H_none : forall w, In w rows -> row_key ka w <> row_key ka r)
+        by (intros w H_w E_w; apply H_nin; rewrite E, <- E_w; apply in_map; exact H_w).
+      destruct H_r as [ <- | H_r ]; [ | exfalso; exact (H_none r H_r eq_refl) ].
+      cbn [negb]. rewrite update_no_match by exact H_none.
+      rewrite filter_all; [ reflexivity | ]. intros w H_w.
+      apply Bool.negb_true_iff, Bool.not_true_iff_false. intro E_w. apply value_eqb_eq in E_w.
+      exact (H_none w H_w E_w). }
+  1:{ destruct H_r as [ <- | H_r ]; [ rewrite value_eqb_refl in E; discriminate | ].
+      cbn [negb]. eapply perm_trans; [ apply perm_skip, (IH r); auto | apply perm_swap ]. }
+Qed.
+
 Lemma flat_map_singleton : forall A B (f : A -> B) l,
     flat_map (fun v => [f v]) l = map f l.
 Proof.
@@ -210,6 +246,29 @@ Section WithWord.
       intros. cbn [interp_expr]. case_match; auto.
     Qed.
 
+    Lemma interp_filter_list : forall (store env : locals) l x p t1 t2 g,
+        (forall v, interp_expr store (map.put env x v) p = VBool (g v)) ->
+        interp_expr store env (flatmap_filter_list l x p x t1 t2) =
+          match interp_expr store env l with
+          | VList vs => VList (filter g vs)
+          | _ => VUnit
+          end.
+    Proof.
+      intros * H. cbn [interp_expr]. destruct (interp_expr store env l); try reflexivity.
+      f_equal. induction l0 as [ | v vs IH ]; cbn [flat_map filter]; [ reflexivity | ].
+      rewrite H, IH. destruct (g v); cbn [interp_binop interp_atom]; unfold get_local;
+        rewrite ?map.get_put_same; reflexivity.
+    Qed.
+
+    Lemma interp_eq_key : forall (store env : locals) x attr k v,
+        free_immut_in x k = false ->
+        interp_expr store (map.put env x v) (EBinop OEq (EAccess (EVar x) attr) k)
+        = VBool (value_eqb (row_key attr v) (interp_expr store env k)).
+    Proof.
+      intros * H. cbn [interp_expr interp_binop]. unfold get_local; rewrite map.get_put_same.
+      rewrite <- (not_free_immut_put_sem k x store env v H). reflexivity.
+    Qed.
+
     Lemma interp_update_of : forall e l x ka k new (store env : locals),
         update_of e = Some (l, x, ka, k, new) ->
         interp_expr store env e =
@@ -312,6 +371,34 @@ Section WithWord.
       reflexivity.
     Qed.
   End WithMap.
+
+  Section WithTenv.
+    Context {tenv : map.map string type} {tenv_ok : map.ok tenv}.
+
+    Lemma update_of_ty : forall (Gstore Genv : tenv) u l x ka k new t,
+        update_of u = Some (l, x, ka, k, new) -> type_of Gstore Genv u t ->
+        exists rt kt, t = TList (TRecord rt) /\ type_of Gstore Genv l (TList (TRecord rt)) /\
+                        type_of Gstore (map.put Genv x (TRecord rt)) new (TRecord rt) /\
+                        access_record rt ka = Success kt /\ type_of Gstore Genv k kt.
+    Proof.
+      intros * E H. apply update_of_spec in E as (t0 & -> & H_free).
+      inversion H; subst.
+      lazymatch goal with Hb : type_of _ _ (EBinop OCons _ _) _ |- _ => inversion Hb; subst; clear Hb end.
+      lazymatch goal with Hb : type_of_binop OCons _ _ _ |- _ => inversion Hb; subst; clear Hb end.
+      lazymatch goal with Hb : type_of _ _ (EIf _ _ _) _ |- _ => inversion Hb; subst; clear Hb end.
+      lazymatch goal with Hb : type_of _ _ (EVar _) _ |- _ => inversion Hb; subst; clear Hb end.
+      rewrite map.get_put_same in *.
+      lazymatch goal with Hb : Some _ = Some _ |- _ => injection Hb as Hb; subst end.
+      lazymatch goal with Hb : type_of _ _ (EBinop OEq _ _) TBool |- _ => inversion Hb; subst; clear Hb end.
+      lazymatch goal with Hb : type_of_binop OEq _ _ _ |- _ => inversion Hb; subst; clear Hb end.
+      lazymatch goal with Hb : type_of _ _ (EAccess _ _) _ |- _ => inversion Hb; subst; clear Hb end.
+      lazymatch goal with Hb : type_of _ _ (EVar _) _ |- _ => inversion Hb; subst; clear Hb end.
+      rewrite map.get_put_same in *.
+      lazymatch goal with Hb : Some _ = Some _ |- _ => injection Hb as Hb; subst end.
+      do 2 eexists; split; [ reflexivity | ]. repeat split; try eassumption.
+      eapply not_free_immut_put_ty; eassumption.
+    Qed.
+  End WithTenv.
 
   Lemma list_to_bag_filter_list_to_bag : forall P (l : list value),
       list_to_bag (filter P (bag_to_list (list_to_bag l))) = list_to_bag (filter P l).

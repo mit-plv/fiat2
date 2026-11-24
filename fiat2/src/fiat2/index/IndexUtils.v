@@ -99,20 +99,6 @@ Section WithMap.
         end.
   Proof. reflexivity. Qed.
 
-  Lemma interp_filter_list : forall (store env : locals) l x p t1 t2 g,
-      (forall v, interp_expr store (map.put env x v) p = VBool (g v)) ->
-      interp_expr store env (flatmap_filter_list l x p x t1 t2) =
-        match interp_expr store env l with
-        | VList vs => VList (filter g vs)
-        | _ => VUnit
-        end.
-  Proof.
-    intros * H. cbn [interp_expr]. destruct (interp_expr store env l); try reflexivity.
-    f_equal. induction l0 as [ | v vs IH ]; cbn [flat_map filter]; [ reflexivity | ].
-    rewrite H, IH. destruct (g v); cbn [interp_binop interp_atom]; unfold get_local;
-      rewrite ?map.get_put_same; reflexivity.
-  Qed.
-
   Lemma interp_filter_bag : forall (store env : locals) l x p t1 t2 g,
       (forall v, interp_expr store (map.put env x v) p = VBool (g v)) ->
       interp_expr store env (flatmap_filter_bag (EUnop OBagOfList l) x p x t1 t2) =
@@ -127,15 +113,6 @@ Section WithMap.
     induction l1 as [ | v vs IH ]; cbn [flat_map filter]; [ reflexivity | ].
     rewrite H, IH. destruct (g v); cbn [interp_binop interp_atom]; unfold get_local;
       rewrite ?map.get_put_same; reflexivity.
-  Qed.
-
-  Lemma interp_eq_key : forall (store env : locals) x attr k v,
-      free_immut_in x k = false ->
-      interp_expr store (map.put env x v) (EBinop OEq (EAccess (EVar x) attr) k)
-      = VBool (value_eqb (row_key attr v) (interp_expr store env k)).
-  Proof.
-    intros * H. cbn [interp_expr interp_binop]. unfold get_local; rewrite map.get_put_same.
-    rewrite <- (not_free_immut_put_sem k x store env v H). reflexivity.
   Qed.
 
   Lemma interp_eq_filter : forall e attr l k (store env : locals),

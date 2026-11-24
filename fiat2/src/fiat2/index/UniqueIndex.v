@@ -352,12 +352,6 @@ Proof.
   1: exfalso; apply H_nin; rewrite <- E; apply in_map; exact H_x.
 Qed.
 
-Lemma filter_all : forall A (g : A -> bool) l, (forall x, In x l -> g x = true) -> filter g l = l.
-Proof.
-  induction l as [ | a l IH ]; cbn [filter In]; intros H; [ reflexivity | ].
-  rewrite H by auto. f_equal. apply IH; auto.
-Qed.
-
 (* With keys on both attributes, removing the rows with key k on attr' removes
    the rows with r's key on attr, for the row r with key k on attr' *)
 Lemma filter_other_key : forall attr attr' k rows r,
@@ -405,36 +399,6 @@ Proof.
       intro E. apply H_nin. rewrite E. left; reflexivity. }
   1:{ rewrite IH1 by assumption. apply IH2.
       eapply Permutation_NoDup; [ apply Permutation_map; exact H_p1 | exact H_nd ]. }
-Qed.
-
-Lemma update_no_match : forall ka (K : value) (g : value -> value) rows,
-    (forall v, In v rows -> row_key ka v <> K) ->
-    List.map (fun v => if value_eqb (row_key ka v) K then g v else v) rows = rows.
-Proof.
-  induction rows as [ | v rows IH ]; cbn [List.map In]; intros H; [ reflexivity | ].
-  rewrite IH by auto. destruct (value_eqb (row_key ka v) K) eqn:E; [ | reflexivity ].
-  apply value_eqb_eq in E. exfalso; eapply H; [ left; reflexivity | exact E ].
-Qed.
-
-(* Updating the one row with key K is deleting it and inserting the update *)
-Lemma update_perm : forall ka (K : value) (g : value -> value) rows r,
-    NoDup (List.map (row_key ka) rows) -> In r rows -> row_key ka r = K ->
-    Permutation (List.map (fun v => if value_eqb (row_key ka v) K then g v else v) rows)
-      (g r :: filter (fun v => negb (value_eqb (row_key ka v) K)) rows).
-Proof.
-  induction rows as [ | v rows IH ]; cbn [List.map In filter]; intros * H_nd H_r E_r; [ contradiction | ].
-  inversion H_nd as [ | ? ? H_nin H_nd' ]; subst K.
-  destruct (value_eqb (row_key ka v) (row_key ka r)) eqn:E.
-  1:{ apply value_eqb_eq in E.
-      assert (H_none : forall w, In w rows -> row_key ka w <> row_key ka r)
-        by (intros w H_w E_w; apply H_nin; rewrite E, <- E_w; apply in_map; exact H_w).
-      destruct H_r as [ <- | H_r ]; [ | exfalso; exact (H_none r H_r eq_refl) ].
-      cbn [negb]. rewrite update_no_match by exact H_none.
-      rewrite filter_all; [ reflexivity | ]. intros w H_w.
-      apply Bool.negb_true_iff, Bool.not_true_iff_false. intro E_w. apply value_eqb_eq in E_w.
-      exact (H_none w H_w E_w). }
-  1:{ destruct H_r as [ <- | H_r ]; [ rewrite value_eqb_refl in E; discriminate | ].
-      cbn [negb]. eapply perm_trans; [ apply perm_skip, (IH r); auto | apply perm_swap ]. }
 Qed.
 
 Section WithMap.
@@ -733,27 +697,6 @@ Section WithMap.
     rewrite <- E_rows. symmetry. apply interp_access_path.
     cbn [interp_expr]. unfold get_local. rewrite map.get_put_same.
     eapply field_at_sound; eassumption.
-  Qed.
-
-  Lemma update_of_ty : forall (Gstore Genv : tenv) u l x ka k new t,
-      update_of u = Some (l, x, ka, k, new) -> type_of Gstore Genv u t ->
-      exists rt kt, t = TList (TRecord rt) /\ type_of Gstore Genv l (TList (TRecord rt)) /\
-                      type_of Gstore (map.put Genv x (TRecord rt)) new (TRecord rt) /\
-                      access_record rt ka = Success kt /\ type_of Gstore Genv k kt.
-  Proof.
-    intros * E H. apply update_of_spec in E as (t0 & -> & H_free).
-    inversion H; subst.
-    lazymatch goal with Hb : type_of _ _ (EBinop OCons _ _) _ |- _ => inversion Hb; subst; clear Hb end.
-    lazymatch goal with Hb : type_of_binop OCons _ _ _ |- _ => inversion Hb; subst; clear Hb end.
-    lazymatch goal with Hb : type_of _ _ (EIf _ _ _) _ |- _ => inversion Hb; subst; clear Hb end.
-    lazymatch goal with Hb : type_of _ _ (EVar _) _ |- _ => inversion Hb; subst; clear Hb end.
-    rewrite map.get_put_same in *.
-    lazymatch goal with Hb : Some _ = Some _ |- _ => injection Hb as -> end.
-    lazymatch goal with
-    | Hc : type_of _ _ (EBinop OEq _ _) TBool |- _ =>
-        destruct (key_cond_ty_inv _ _ _ _ _ _ Hc H_free) as (rt & kt & -> & H_a & H_k)
-    end.
-    eauto 8.
   Qed.
 
   Lemma delete_insert_ty : forall (Gstore Genv : tenv) attr l x ka k new rt kt kat,
