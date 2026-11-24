@@ -11,11 +11,11 @@
      update by a unique attribute; delete by a unique attribute; several indexes on one table; table
      replaced by its indexes.
    Expected: every key check and lookup is an index probe, every write maintains both indexes
-     incrementally, and the list is erased. Currently the insert and lookups are, but the rename is checked
-     by a full scan and rebuilds both indexes, and the removal rebuilds the alias index, so the list stays. *)
+     incrementally, and the list is erased. Currently the insert, removal and lookups are, but the rename
+     is checked by a full scan and rebuilds both indexes, so the list stays. *)
 
 Require Import fiat2.Language fiat2.Invariant fiat2.constraint.Surface fiat2.constraint.KeyCheck
-  fiat2.index.DictIndex fiat2.FlatmapForms fiat2.pipeline.Pipeline.
+  fiat2.index.UniqueIndex fiat2.FlatmapForms fiat2.pipeline.Pipeline.
 Require Import coqutil.Map.Interface coqutil.Map.SortedListString coqutil.Datatypes.Result.
 From Stdlib Require Import String List ZArith.
 Import ListNotations.
@@ -68,21 +68,22 @@ Definition source : scommand :=
           SSkip)))))).
 
 Definition rules : list rule :=
-  [ Guard; AndTrue; IfConst; CreateIdxs "providers" [DictIdx "id"; DictIdx "alias"];
-    DictSnoc; FoldCons; DictDelete; AnnotateCollection; PushDownCollection; DictLookup; DictRead ].
+  [ Guard; AndTrue; IfConst; CreateIdxs "providers" [UniqIdx "id"; UniqIdx "alias"];
+    FoldCons; UniqDelete; UniqCrossDelete; AnnotateCollection; PushDownCollection; UniqLookup; UniqRead ].
 
 Definition annotated := {| program := source; passes := rules; erasures := [("providers", "tbl")] |}.
 
 Definition idx_at (tag : string) := EAccess (EAccess (ELoc "providers") "idx") tag.
 
 Definition probe (tag : string) (k : expr) :=
-  EOptMatch (EBinop OLookup (idx_at tag) k) (EAtom (AEmptyBag None)) "_b" (EVar "_b").
+  EOptMatch (EBinop OLookup (idx_at tag) k) (EAtom (AEmptyBag None)) "_r"
+    (EBinop OBagInsert (EAtom (AEmptyBag None)) (EVar "_r")).
 
 Definition key_guard (tag attr : string) :=
   ELet row_of_query "_pk_row" (EBinop OEq (probe tag (EAccess (EVar "_pk_row") attr)) (EAtom (AEmptyBag None))).
 
 Definition insert_into (tag attr : string) :=
-  ELet (idx_at tag) "_acc" (ELet row_of_query "_tup" (dict_body attr "_tup" "_acc" "_b" None)).
+  ELet (idx_at tag) "_acc" (ELet row_of_query "_tup" (uniq_body attr "_tup" "_acc")).
 
 Definition row_tl := [("alias", TString); ("id", TString); ("name", TString)].
 
@@ -117,13 +118,13 @@ Example compiled :
     Success
       (CLetMut
          (ERecord [("tbl", EAtom (ANil (Some row_ty)));
-                   ("idx", ERecord [("idx0", dict_fold "id" (EAtom (ANil (Some row_ty))));
-                                    ("idx1", dict_fold "alias" (EAtom (ANil (Some row_ty))))])])
+                   ("idx", ERecord [("idx0", uniq_fold "id" (EAtom (ANil (Some row_ty))));
+                                    ("idx1", uniq_fold "alias" (EAtom (ANil (Some row_ty))))])])
          "providers"
-         (Some (TRecord [("idx", TRecord [("idx0", dict_ty TString row_tl); ("idx1", dict_ty TString row_tl)]);
+         (Some (TRecord [("idx", TRecord [("idx0", uniq_ty TString row_tl); ("idx1", uniq_ty TString row_tl)]);
                          ("tbl", TList row_ty)]))
-         [IndexInv "providers" ["tbl"] ["idx"; "idx0"] "_h" (dict_fold "id" (EVar "_h"));
-          IndexInv "providers" ["tbl"] ["idx"; "idx1"] "_h" (dict_fold "alias" (EVar "_h"));
+         [IndexInv "providers" ["tbl"] ["idx"; "idx0"] "_h" (uniq_fold "id" (EVar "_h"));
+          IndexInv "providers" ["tbl"] ["idx"; "idx1"] "_h" (uniq_fold "alias" (EVar "_h"));
           ConstraintInv "providers" ["tbl"] "_r" (key_cond "id");
           ConstraintInv "providers" ["tbl"] "_r" (key_cond "alias")]
          (CForeach (EVar "queries") "q"
@@ -138,14 +139,17 @@ Example compiled :
                (CIf (EBinop OAnd (full_key_check renamed "id") (full_key_check renamed "alias"))
                   (CAssign "providers"
                      (ERecord [("tbl", renamed);
-                               ("idx", ERecord [("idx0", dict_fold "id" renamed);
-                                                ("idx1", dict_fold "alias" renamed)])]))
+                               ("idx", ERecord [("idx0", uniq_fold "id" renamed);
+                                                ("idx1", uniq_fold "alias" renamed)])]))
                   CSkip)
             (dispatch "remove"
                (CAssign "providers"
                   (ERecord [("tbl", removed);
                             ("idx", ERecord [("idx0", EBinop ODelete (idx_at "idx0") (field "id"));
-                                             ("idx1", dict_fold "alias" removed)])]))
+                                             ("idx1", EOptMatch (EBinop OLookup (idx_at "idx0") (field "id"))
+                                                        (idx_at "idx1") "_r"
+                                                        (EBinop ODelete (idx_at "idx1")
+                                                           (EAccess (EVar "_r") "alias")))])]))
             (dispatch "by_id" (emitted (probe "idx0" (field "id")))
             (dispatch "by_alias" (emitted (probe "idx1" (field "alias")))
                CSkip))))))).

@@ -1,6 +1,6 @@
 Require Import fiat2.Language fiat2.Interpret fiat2.Value fiat2.TypeSystem fiat2.TypeSound fiat2.Utils
   fiat2.TransfSound fiat2.Invariant fiat2.constraint.Surface fiat2.constraint.GuardRules
-  fiat2.index.IndexInterface fiat2.index.CompoIndex fiat2.index.DictIndex
+  fiat2.index.IndexInterface fiat2.index.CompoIndex fiat2.index.DictIndex fiat2.index.UniqueIndex
   fiat2.rules.CollectionTransf fiat2.rules.BoolTransf fiat2.rules.EraseField.
 Require Import coqutil.Map.Interface coqutil.Datatypes.Result.
 From Stdlib Require Import List String DecimalString DecimalNat FinFun.
@@ -8,11 +8,12 @@ From Stdlib Require Import List String DecimalString DecimalNat FinFun.
 (* The compiler: typecheck the elaborated program, run the passes that keep the
    invariant context, then the passes that only keep well-typedness. *)
 
-Variant index_choice := DictIdx (attr : string).
+Variant index_choice := DictIdx (attr : string) | UniqIdx (attr : string).
 
 Definition index_of (ic : index_choice) : IndexInterface.index :=
   match ic with
   | DictIdx attr => dict_idx attr
+  | UniqIdx attr => uniq_idx attr
   end.
 
 Definition tag_of (n : nat) : string := String.append "idx" (NilEmpty.string_of_uint (Nat.to_uint n)).
@@ -26,6 +27,7 @@ Fixpoint idxs_from (n : nat) (ics : list index_choice) : list (string * IndexInt
 Variant rule :=
   | Guard | AndTrue | IfConst | AnnotateCollection | PushDownCollection
   | DictSnoc | FoldCons | DictDelete | DictLookup | DictRead
+  | UniqDelete | UniqCrossDelete | UniqLookup | UniqRead
   | CreateIdxs (tbl : string) (ics : list index_choice).
 
 Record anno_program := { program : scommand; passes : list rule; erasures : list (string * string) }.
@@ -130,12 +132,14 @@ Section WithMap.
 
   Lemma idxs_from_ok : forall ics n, Forall (fun '(_, idx) => IndexInterface.ok idx) (idxs_from n ics).
   Proof.
-    induction ics as [ | [ attr ] ics IH ]; intros; constructor; [ apply dict_idx_ok | apply IH ].
+    induction ics as [ | [ attr | attr ] ics IH ]; intros; constructor; try apply IH.
+    1: apply dict_idx_ok.
+    1: apply uniq_idx_ok.
   Qed.
 
   Lemma idxs_from_holes : forall ics n, Forall (fun '(_, idx) => @hole idx = "_h") (idxs_from n ics).
   Proof.
-    induction ics as [ | [ attr ] ics IH ]; intros; constructor; [ reflexivity | apply IH ].
+    induction ics as [ | ic ics IH ]; intros; constructor; [ destruct ic; reflexivity | apply IH ].
   Qed.
 
   Definition create_at (tbl : string) (ics : list index_choice) (c : command) : command :=
@@ -156,6 +160,10 @@ Section WithMap.
     | DictDelete => fun _ _ => dict_delete_head
     | DictLookup => dict_lookup_rule
     | DictRead => dict_read_rule
+    | UniqDelete => fun _ _ => uniq_delete_head
+    | UniqCrossDelete => uniq_cross_delete_rule
+    | UniqLookup => uniq_lookup_rule
+    | UniqRead => uniq_read_rule
     | IfConst | CreateIdxs _ _ => fun _ _ e => e
     end.
 
@@ -188,13 +196,15 @@ Section WithMap.
   Proof.
     destruct r; cbn [expr_rule_of];
       try apply id_rule_sound; try apply guard_rule_sound; try apply dict_lookup_rule_sound;
-      try apply dict_read_rule_sound; apply expr_transf__ictx_rule_sound.
+      try apply dict_read_rule_sound; try apply uniq_cross_delete_rule_sound; try apply uniq_lookup_rule_sound;
+      try apply uniq_read_rule_sound; apply expr_transf__ictx_rule_sound.
     1: apply and_true_head_sound.
     1: apply annotate_collection_sound.
     1: apply push_down_collection_sound.
     1: apply dict_snoc_head_sound.
     1: apply fold_cons_head_sound.
     1: apply dict_delete_head_sound.
+    1: apply uniq_delete_head_sound.
   Qed.
 
   Lemma cmd_rule_of_sound : forall r, ictx_cmd_rule_sound (locals := locals) (cmd_rule_of r).
