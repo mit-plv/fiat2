@@ -122,6 +122,27 @@ Definition dict_remove_head (e : expr) : expr :=
   | None => e
   end.
 
+Definition dict_update_of (e : expr) : option (string * expr * string * expr * expr * option type) :=
+  match dict_fold_of e with
+  | Some (attr, EFlatmap LikeList l x (EBinop OCons (EIf p new (EVar x')) (EAtom (ANil t)))) =>
+      if String.eqb x x' && negb (String.eqb x "_tup") && negb (String.eqb x "_acc")
+         && negb (free_immut_in "_tup" new) && negb (free_immut_in "_acc" new)
+      then Some (attr, l, x, p, new, t) else None
+  | _ => None
+  end.
+
+Definition dict_update_body (attr x : string) (new : expr) : expr :=
+  ELet (dict_remove_body attr "_tup" "_acc" "_b") "_acc"
+    (ELet (ELet (EVar "_tup") x new) "_tup" (dict_body attr "_tup" "_acc" "_b" None)).
+
+(* Each row the update changes is taken out of its bucket, and its new version put into its own *)
+Definition dict_update_head (e : expr) : expr :=
+  match dict_update_of e with
+  | Some (attr, l, x, p, new, t) =>
+      EFold (flatmap_filter_list l x p x t t) (dict_fold attr l) "_tup" "_acc" (dict_update_body attr x new)
+  | None => e
+  end.
+
 Definition eq_filter_to_lookup (e : expr) : expr :=
   match eq_filter_of e with
   | Some (attr, l, k) => EOptMatch (EBinop OLookup (dict_fold attr l) k) (EAtom (AEmptyBag None)) "_b" (EVar "_b")
@@ -259,6 +280,16 @@ Proof.
   unfold dict_remove_of; intros * H.
   repeat (destruct_match_hyp; try discriminate).
   rewrite String.eqb_eq in *. injection H as <- <- <- <- <- <-. subst. reflexivity.
+Qed.
+
+Lemma dict_update_of_spec : forall e attr l x p new t,
+    dict_update_of e = Some (attr, l, x, p, new, t) ->
+    dict_fold_of e = Some (attr, EFlatmap LikeList l x (EBinop OCons (EIf p new (EVar x)) (EAtom (ANil t)))) /\
+      x <> "_tup" /\ x <> "_acc" /\ free_immut_in "_tup" new = false /\ free_immut_in "_acc" new = false.
+Proof.
+  unfold dict_update_of; intros * H.
+  repeat (destruct_match_hyp; try discriminate).
+  injection H as <- <- <- <- <- <-. split_conds. auto 6.
 Qed.
 
 Lemma dict_aux_spec : forall ictx attr l aux,
@@ -578,6 +609,95 @@ Section WithMap.
          [ constructor | constructor; exact H_acc1 | apply H_key; exact H_tup1 | constructor; apply map.get_put_same ].
   Qed.
 
+  Lemma dict_body_ty : forall (Gstore Genv : tenv) attr tup acc b rt kt,
+      type_wf (TRecord rt) -> access_record rt attr = Success kt ->
+      map.get Genv tup = Some (TRecord rt) -> map.get Genv acc = Some (dict_ty kt rt) ->
+      type_of Gstore Genv (dict_body attr tup acc b None) (dict_ty kt rt).
+  Proof.
+    unfold dict_body, dict_ty; intros * H_wf H_a H_tup H_acc.
+    assert (H_key : type_of Gstore Genv (EAccess (EVar tup) attr) kt)
+      by (apply TyEAccess with (tl := rt); [ constructor; assumption | exact H_a ]).
+    apply TyETernop with (t1 := TDict Unranged kt (TBag (TRecord rt))) (t2 := kt) (t3 := TBag (TRecord rt));
+      [ constructor | constructor; exact H_acc | exact H_key | ].
+    apply TyEBinop with (t1 := TBag (TRecord rt)) (t2 := TRecord rt); [ constructor | | constructor; exact H_tup ].
+    apply TyEOptMatch with (t1 := TBag (TRecord rt)).
+    1: apply TyEBinop with (t1 := TDict Unranged kt (TBag (TRecord rt))) (t2 := kt);
+         [ constructor | constructor; exact H_acc | exact H_key ].
+    1: constructor; constructor; exact H_wf.
+    1: constructor; apply map.get_put_same.
+  Qed.
+
+  Lemma dict_step_spec : forall attr w l d,
+      dict_wf d ->
+      (forall k, dict_lookup k d = opt_bag (filter (fun v => value_eqb (row_key attr v) k) l)) ->
+      exists d', dict_step attr w (VDict d) = VDict d' /\ dict_wf d' /\
+                   forall k, dict_lookup k d' = opt_bag (filter (fun v => value_eqb (row_key attr v) k) (w :: l)).
+  Proof.
+    intros * H_wf H_lk. cbn [dict_step].
+    eexists; split; [ reflexivity | split; [ apply dict_insert_preserve_dict_wf; exact H_wf | ] ].
+    intros k. cbn [filter]. destruct (value_eqb (row_key attr w) k) eqn:E_k.
+    1:{ apply value_eqb_eq in E_k; subst k. rewrite dict_lookup_insert_same. unfold bucket. rewrite H_lk.
+        destruct (filter _ l); reflexivity. }
+    1:{ rewrite dict_lookup_insert_diff; [ exact (H_lk k) | ].
+        intros ->. rewrite value_eqb_refl in E_k; discriminate. }
+  Qed.
+
+  Lemma fold_dict_update_step : forall attr (f : value -> value) r l d,
+      dict_wf d ->
+      (forall k, dict_lookup k d = opt_bag (filter (fun w => value_eqb (row_key attr w) k) (r ++ l))) ->
+      exists d', fold_right (fun v a => dict_step attr (f v) (dict_remove_step attr v a)) (VDict d) r = VDict d' /\
+                   dict_wf d' /\
+                   forall k, dict_lookup k d' = opt_bag (filter (fun w => value_eqb (row_key attr w) k) (List.map f r ++ l)).
+  Proof.
+    induction r as [ | v r IH ]; intros l d H_wf H_lk; cbn [fold_right].
+    1: exists d; auto.
+    destruct (IH (v :: l) d H_wf) as (d1 & -> & H_wf1 & H_lk1).
+    1:{ intros k. rewrite H_lk. apply opt_bag_Permutation, Permutation_filter; [ intros; reflexivity | ].
+        cbn [app]. apply Permutation_middle. }
+    destruct (dict_remove_step_spec attr v (List.map f r ++ l) d1 H_wf1) as (d2 & -> & H_wf2 & H_lk2).
+    1:{ intros k. rewrite H_lk1. apply opt_bag_Permutation, Permutation_filter; [ intros; reflexivity | ].
+        apply Permutation_sym, Permutation_middle. }
+    apply dict_step_spec; assumption.
+  Qed.
+
+  Lemma map_if_partition : forall (g : value -> bool) (f : value -> value) l,
+      Permutation (List.map (fun v => if g v then f v else v) l)
+        (List.map f (filter g l) ++ filter (fun v => negb (g v)) l).
+  Proof.
+    induction l as [ | v l IH ]; cbn [List.map filter]; [ constructor | ].
+    destruct (g v); cbn [negb List.map app]; [ apply perm_skip, IH | ].
+    eapply perm_trans; [ apply perm_skip, IH | apply Permutation_middle ].
+  Qed.
+
+  Lemma fold_dict_update_filter : forall attr (g : value -> bool) (f : value -> value) l,
+      fold_right (fun v a => dict_step attr (f v) (dict_remove_step attr v a)) (dict_of attr (VList l)) (filter g l)
+      = dict_of attr (VList (List.map (fun v => if g v then f v else v) l)).
+  Proof.
+    intros. cbn [dict_of].
+    destruct (fold_dict_step_wf attr l) as (d & E & H_wf). rewrite E.
+    destruct (fold_dict_update_step attr f (filter g l) (filter (fun v => negb (g v)) l) d H_wf)
+      as (d' & -> & H_wf' & H_lk').
+    1:{ intros k. rewrite (fold_dict_step_lookup _ _ _ _ E).
+        apply opt_bag_Permutation, Permutation_filter; [ intros; reflexivity | apply filter_partition ]. }
+    destruct (fold_dict_step_wf attr (List.map (fun v => if g v then f v else v) l)) as (d2 & E2 & H_wf2).
+    rewrite E2. f_equal. apply dict_wf_lookup_ext; [ exact H_wf' | exact H_wf2 | ].
+    intros k. rewrite H_lk', (fold_dict_step_lookup _ _ _ _ E2).
+    apply opt_bag_Permutation, Permutation_filter; [ intros; reflexivity | ].
+    apply Permutation_sym, map_if_partition.
+  Qed.
+
+  Lemma interp_map_if_in : forall (store env : locals) l x p new t g vs,
+      interp_expr store env l = VList vs ->
+      (forall v, In v vs -> interp_expr store (map.put env x v) p = VBool (g v)) ->
+      interp_expr store env (EFlatmap LikeList l x (EBinop OCons (EIf p new (EVar x)) (EAtom (ANil t)))) =
+        VList (List.map (fun v => if g v then interp_expr store (map.put env x v) new else v) vs).
+  Proof.
+    intros * E H. cbn [interp_expr]. rewrite E. f_equal. clear E.
+    induction vs as [ | v vs IH ]; cbn [flat_map List.map]; [ reflexivity | ].
+    rewrite H by (left; reflexivity). rewrite IH by (intros; apply H; right; assumption).
+    destruct (g v); cbn [interp_binop interp_atom]; unfold get_local; rewrite ?map.get_put_same; reflexivity.
+  Qed.
+
   Lemma interp_filter_list_in : forall (store env : locals) l x p t1 t2 g vs,
       interp_expr store env l = VList vs ->
       (forall v, In v vs -> interp_expr store (map.put env x v) p = VBool (g v)) ->
@@ -739,6 +859,84 @@ Section WithMap.
         apply interp_dict_remove_body; try discriminate.
         1: rewrite map.get_put_diff by discriminate; apply map.get_put_same.
         1: apply map.get_put_same. }
+  Qed.
+
+  Lemma interp_dict_update_body : forall attr x new (store env : locals) v a,
+      x <> "_tup" -> x <> "_acc" -> free_immut_in "_tup" new = false -> free_immut_in "_acc" new = false ->
+      interp_expr store (map.put (map.put env "_tup" v) "_acc" a) (dict_update_body attr x new)
+      = dict_step attr (interp_expr store (map.put env x v) new) (dict_remove_step attr v a).
+  Proof.
+    intros * H_xt H_xa H_ft H_fa. unfold dict_update_body.
+    change (interp_expr store ?env' (ELet ?e1 ?y ?e2)) with (interp_expr store (map.put env' y (interp_expr store env' e1)) e2).
+    rewrite (interp_dict_remove_body _ _ _ _ _ _ v a); try discriminate.
+    2: rewrite map.get_put_diff by discriminate; apply map.get_put_same.
+    2: apply map.get_put_same.
+    rewrite Properties.map.put_put_same.
+    change (interp_expr store ?env' (ELet ?e1 ?y ?e2)) with (interp_expr store (map.put env' y (interp_expr store env' e1)) e2).
+    change (interp_expr store ?env' (ELet ?e1 ?y ?e2)) with (interp_expr store (map.put env' y (interp_expr store env' e1)) e2).
+    cbn [interp_expr]. unfold get_local.
+    rewrite map.get_put_diff, map.get_put_same by discriminate.
+    rewrite (Properties.map.put_put_diff _ "_acc" x) by congruence.
+    rewrite (Properties.map.put_put_diff _ "_tup" x) by congruence.
+    rewrite <- (not_free_immut_put_sem new "_acc" store _ _ H_fa), <- (not_free_immut_put_sem new "_tup" store _ _ H_ft).
+    apply interp_dict_body; [ apply map.get_put_same | rewrite map.get_put_diff by discriminate; apply map.get_put_same ].
+  Qed.
+
+  Theorem dict_update_head_sound : expr_transf_sound (locals := locals) dict_update_head.
+  Proof.
+    unfold expr_transf_sound, dict_update_head; intros Gstore Genv e t H_Gs H_Ge H_e.
+    destruct (dict_update_of e) as [ [ [ [ [ [ attr l ] x ] p ] new ] t0 ] | ] eqn:E;
+      [ | split; [ exact H_e | intros; reflexivity ] ].
+    apply dict_update_of_spec in E as (E_f & H_xt & H_xa & H_ft & H_fa).
+    destruct (dict_fold_of_ty _ _ _ _ _ _ E_f H_e) as (rt & kt & H_F & H_a & ->).
+    inversion H_F; subst.
+    lazymatch goal with H : type_of _ _ (EBinop OCons _ _) _ |- _ => inversion H; subst; clear H end.
+    lazymatch goal with H : type_of_binop OCons _ _ _ |- _ => inversion H; subst; clear H end.
+    lazymatch goal with H : type_of _ _ (EIf _ _ _) _ |- _ => inversion H; subst; clear H end.
+    lazymatch goal with H : type_of _ _ (EVar x) _ |- _ => inversion H; subst; clear H end.
+    lazymatch goal with H : map.get (map.put _ x _) x = _ |- _ => rewrite map.get_put_same in H; injection H as -> end.
+    lazymatch goal with H : type_of _ _ l _ |- _ => rename H into H_l end.
+    lazymatch goal with H : type_of _ _ p _ |- _ => rename H into H_p end.
+    lazymatch goal with H : type_of _ _ new _ |- _ => rename H into H_new end.
+    lazymatch goal with H : type_of _ _ (EAtom (ANil t0)) _ |- _ => rename H into H_nil end.
+    pose proof (type_of__type_wf _ _ _ _ H_Gs H_Ge H_l) as H_wf. inversion H_wf; subst.
+    split.
+    1:{ apply TyEFold with (t1 := TRecord rt).
+        1:{ apply TyEFlatmap_List with (t1 := TRecord rt); [ exact H_l | ].
+            apply TyEIf; [ exact H_p | | exact H_nil ].
+            apply TyEBinop with (t1 := TRecord rt) (t2 := TList (TRecord rt));
+              [ constructor | constructor; apply map.get_put_same | exact H_nil ]. }
+        1: apply dict_fold_ty; assumption.
+        unfold dict_update_body. set (G2 := map.put (map.put Genv "_tup" (TRecord rt)) "_acc" (dict_ty kt rt)).
+        assert (H_tup2 : map.get G2 "_tup" = Some (TRecord rt))
+          by (unfold G2; rewrite map.get_put_diff by discriminate; apply map.get_put_same).
+        apply TyELet with (t1 := dict_ty kt rt).
+        1: apply dict_remove_body_ty; try assumption; try discriminate; apply map.get_put_same.
+        unfold G2 at 1; rewrite Properties.map.put_put_same; fold G2.
+        apply TyELet with (t1 := TRecord rt).
+        1:{ apply TyELet with (t1 := TRecord rt); [ constructor; exact H_tup2 | ].
+            unfold G2. rewrite (Properties.map.put_put_diff _ "_acc" x) by congruence.
+            rewrite (Properties.map.put_put_diff _ "_tup" x) by congruence.
+            apply not_free_immut_put_ty2; [ exact H_fa | ]. apply not_free_immut_put_ty2; [ exact H_ft | ].
+            exact H_new. }
+        apply dict_body_ty; try assumption; [ apply map.get_put_same | ].
+        rewrite map.get_put_diff by discriminate. unfold G2. apply map.get_put_same. }
+    1:{ intros store env H_str H_env.
+        pose proof (type_sound _ _ _ _ H_l H_Gs H_Ge _ _ H_str H_env) as H_v.
+        destruct (interp_expr store env l) as [ | | | | vs | | | | | ] eqn:E_l; inversion H_v; subst.
+        set (g := fun v => match interp_expr store (map.put env x v) p with VBool b => b | _ => false end).
+        assert (H_g : forall v, In v vs -> interp_expr store (map.put env x v) p = VBool (g v)).
+        1:{ intros v H_in. unfold g.
+            lazymatch goal with H : Forall _ vs |- _ => rewrite Forall_forall in H; specialize (H v H_in) end.
+            assert (H_t : type_of_value (interp_expr store (map.put env x v) p) TBool).
+            1:{ eapply type_sound; [ exact H_p | exact H_Gs | apply tenv_wf_step; assumption | exact H_str | ].
+                apply locals_wf_step; assumption. }
+            destruct (interp_expr store (map.put env x v) p); inversion H_t; reflexivity. }
+        rewrite (interp_dict_fold_of _ _ _ _ _ E_f), (interp_map_if_in _ _ _ _ _ _ _ g vs E_l H_g).
+        rewrite interp_EFold, (interp_filter_list_in _ _ _ _ _ _ _ g vs E_l H_g).
+        rewrite (interp_dict_fold_of _ _ _ _ _ (dict_fold_of_dict_fold attr l)), E_l.
+        rewrite <- (fold_dict_update_filter attr g (fun v => interp_expr store (map.put env x v) new)).
+        apply fold_right_ext; intros v a. apply interp_dict_update_body; assumption. }
   Qed.
 
   Theorem eq_filter_to_lookup_sound : expr_transf_sound (locals := locals) eq_filter_to_lookup.

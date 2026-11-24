@@ -12,8 +12,8 @@
      group lookup by an attribute; update by a unique attribute; update by an attribute; delete by a unique
      attribute; several indexes on one table; table replaced by its indexes.
    Expected: every key check and lookup is an index probe, every write maintains all three indexes
-     incrementally, and the list is erased. Currently the floor index is rebuilt from the list on the
-     update by id, and all three indexes on the update by floor, so the list stays. *)
+     incrementally, and the list is erased. Currently the update by floor finds its rows by a scan of
+     the list and rebuilds the id and name indexes from it, so the list stays. *)
 
 Require Import fiat2.Language fiat2.Value fiat2.Interpret fiat2.TypeSystem fiat2.TypeSound fiat2.Utils fiat2.Invariant fiat2.constraint.Surface fiat2.constraint.KeyCheck
   fiat2.index.UniqueIndex fiat2.index.DictIndex fiat2.FlatmapForms fiat2.pipeline.Pipeline.
@@ -76,7 +76,7 @@ Definition source : scommand :=
 
 Definition rules : list rule :=
   [ Guard; AndTrue; IfConst; CreateIdxs "areas" [UniqIdx "id"; UniqIdx "name"; DictIdx "floor"];
-    UniqUpdate; FoldCons; UniqDelete; UniqCrossDelete; DictDelete; DictRemove; AnnotateCollection; PushDownCollection;
+    UniqUpdate; FoldCons; UniqDelete; UniqCrossDelete; DictDelete; DictRemove; DictUpdate; AnnotateCollection; PushDownCollection;
     UniqLookup; DictLookup; UniqRead; DictRead ].
 
 Definition annotated := {| program := source; passes := rules; erasures := [("areas", "tbl")] |}.
@@ -116,6 +116,9 @@ Definition delete_name :=
 Definition update_into (tag attr : string) (deleted : expr) :=
   EOptMatch (EBinop OLookup (idx_at "idx0") (field "id")) (idx_at tag) "_r"
     (ELet deleted "_acc" (ELet (ELet (EVar "_r") "a" renamed) "_tup" (uniq_body attr "_tup" "_acc"))).
+
+Definition by_id :=
+  EOptMatch (EBinop OLookup (idx_at "idx0") (field "id")) (EAtom (ANil None)) "_r" (EBinop OCons (EVar "_r") (EAtom (ANil None))).
 
 Definition renamed_tbl := update_where tbl row_t "id" (field "id") (field "floor") (field "name").
 
@@ -161,17 +164,16 @@ Definition target : command :=
              CSkip)
        (dispatch "delete"
           (write (remove tbl row_t (field "id")) delete_id delete_name
-             (EFold (EOptMatch (EBinop OLookup (idx_at "idx0") (field "id")) (EAtom (ANil None)) "_r"
-                       (EBinop OCons (EVar "_r") (EAtom (ANil None))))
-                (idx_at "idx2") "_tup" "_acc" (dict_remove_body "floor" "_tup" "_acc" "_b")))
+             (EFold by_id (idx_at "idx2") "_tup" "_acc" (dict_remove_body "floor" "_tup" "_acc" "_b")))
        (dispatch "update"
           (CIf name_free
              (write renamed_tbl (update_into "idx0" "id" delete_id) (update_into "idx1" "name" delete_name)
-                (dict_fold "floor" renamed_tbl))
+                (EFold by_id (idx_at "idx2") "_tup" "_acc" (dict_update_body "floor" "a" renamed)))
              CSkip)
        (dispatch "floor_removed"
           (write cleared_tbl (uniq_fold "id" cleared_tbl) (uniq_fold "name" cleared_tbl)
-             (dict_fold "floor" cleared_tbl))
+             (EFold (flatmap_filter_list tbl "a" (attr_is "floor" (field "floor")) "a" row_t row_t) (idx_at "idx2")
+                "_tup" "_acc" (dict_update_body "floor" "a" (updated (EAtom (ANone (Some TString))) (EAccess (EVar "a") "name")))))
        (dispatch "by_id" (emitted (probe "idx0" (field "id")))
        (dispatch "by_name" (emitted (probe "idx1" (field "name")))
        (dispatch "by_floor"
