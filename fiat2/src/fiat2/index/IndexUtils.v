@@ -1,7 +1,7 @@
 Require Import fiat2.Language fiat2.Interpret fiat2.Value fiat2.TypeSystem fiat2.TypeSound fiat2.Utils
   fiat2.FlatmapForms.
 Require Import coqutil.Map.Interface coqutil.Datatypes.Result.
-From Stdlib Require Import String List.
+From Stdlib Require Import String List Permutation.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope bool_scope.
@@ -76,6 +76,60 @@ Proof.
   unfold eq_filter_list_of; intros * H.
   repeat (destruct_match_hyp; try discriminate).
   injection H as <- <- <-. split_conds. eauto.
+Qed.
+
+Definition is_eq_cond (p : expr) : bool :=
+  match p with
+  | EBinop OEq (EAccess (EVar _) _) _ => true
+  | _ => false
+  end.
+
+(* The rows of l satisfying p, for a fold that does not see their order: as a bag
+   when p is an equality on an attribute, so that an index may serve them *)
+Definition rows_where (l : expr) (x : string) (p : expr) (t1 t2 : option type) : expr :=
+  if is_eq_cond p then ESort LikeBag (flatmap_filter_bag (EUnop OBagOfList l) x p x t1 t2)
+  else flatmap_filter_list l x p x t1 t2.
+
+(* The rows of l satisfying p replaced by new, which reads the row as x, with x
+   and new clear of the binders of the index bodies *)
+Definition map_if_of (e : expr) : option (expr * string * expr * expr * option type) :=
+  match e with
+  | EFlatmap LikeList l x (EBinop OCons (EIf p new (EVar x')) (EAtom (ANil t))) =>
+      if String.eqb x x' && negb (String.eqb x "_tup") && negb (String.eqb x "_acc")
+         && negb (free_immut_in "_tup" new) && negb (free_immut_in "_acc" new)
+      then Some (l, x, p, new, t) else None
+  | _ => None
+  end.
+
+Lemma map_if_of_spec : forall e l x p new t,
+    map_if_of e = Some (l, x, p, new, t) ->
+    e = EFlatmap LikeList l x (EBinop OCons (EIf p new (EVar x)) (EAtom (ANil t))) /\
+      x <> "_tup" /\ x <> "_acc" /\ free_immut_in "_tup" new = false /\ free_immut_in "_acc" new = false.
+Proof.
+  unfold map_if_of; intros * H.
+  repeat (destruct_match_hyp; try discriminate).
+  injection H as <- <- <- <- <-. split_conds. auto 6.
+Qed.
+
+Lemma filter_partition : forall (g : value -> bool) l, Permutation l (filter g l ++ filter (fun v => negb (g v)) l).
+Proof.
+  induction l as [ | v l IH ]; cbn [filter]; [ constructor | ].
+  destruct (g v); cbn [negb app]; [ apply perm_skip, IH | ].
+  eapply perm_trans; [ apply perm_skip, IH | apply Permutation_middle ].
+Qed.
+
+Lemma map_if_partition : forall (g : value -> bool) (f : value -> value) l,
+    Permutation (List.map (fun v => if g v then f v else v) l)
+      (List.map f (filter g l) ++ filter (fun v => negb (g v)) l).
+Proof.
+  induction l as [ | v l IH ]; cbn [List.map filter]; [ constructor | ].
+  destruct (g v); cbn [negb List.map app]; [ apply perm_skip, IH | ].
+  eapply perm_trans; [ apply perm_skip, IH | apply Permutation_middle ].
+Qed.
+
+Lemma empty_bag_ty : forall t tr, type_of_atom (ANil t) (TList tr) -> type_of_atom (AEmptyBag t) (TBag tr).
+Proof.
+  intros * H. inversion H; subst; constructor; assumption.
 Qed.
 
 Section WithMap.
@@ -198,5 +252,100 @@ Section WithMap.
     apply filter_ty_inv in H_e as (tr & -> & H_l & H_p).
     destruct (key_cond_ty_inv _ _ _ _ _ _ H_p H_free) as (rt & kt & -> & H_a & H_k).
     eauto 7.
+  Qed.
+
+  Lemma interp_cond_in : forall (Gstore Genv : tenv) (store env : locals) x p tr vs,
+      tenv_wf Gstore -> tenv_wf Genv -> type_wf tr -> locals_wf Gstore store -> locals_wf Genv env ->
+      type_of Gstore (map.put Genv x tr) p TBool -> Forall (fun v => type_of_value v tr) vs ->
+      exists g, forall v, In v vs -> interp_expr store (map.put env x v) p = VBool (g v).
+  Proof.
+    intros * H_Gs H_Ge H_tr H_str H_env H_p H_vs.
+    exists (fun v => match interp_expr store (map.put env x v) p with VBool b => b | _ => false end).
+    intros v H_in. rewrite Forall_forall in H_vs.
+    assert (H_t : type_of_value (interp_expr store (map.put env x v) p) TBool).
+    1:{ eapply type_sound; [ exact H_p | exact H_Gs | apply tenv_wf_step; assumption | exact H_str | ].
+        apply locals_wf_step; auto. }
+    destruct (interp_expr store (map.put env x v) p); inversion H_t; reflexivity.
+  Qed.
+
+  Lemma interp_map_if_in : forall (store env : locals) l x p new t g vs,
+      interp_expr store env l = VList vs ->
+      (forall v, In v vs -> interp_expr store (map.put env x v) p = VBool (g v)) ->
+      interp_expr store env (EFlatmap LikeList l x (EBinop OCons (EIf p new (EVar x)) (EAtom (ANil t)))) =
+        VList (List.map (fun v => if g v then interp_expr store (map.put env x v) new else v) vs).
+  Proof.
+    intros * E H. cbn [interp_expr]. rewrite E. f_equal. clear E.
+    induction vs as [ | v vs IH ]; cbn [flat_map List.map]; [ reflexivity | ].
+    rewrite H by (left; reflexivity). rewrite IH by (intros; apply H; right; assumption).
+    destruct (g v); cbn [interp_binop interp_atom]; unfold get_local; rewrite ?map.get_put_same; reflexivity.
+  Qed.
+
+  Lemma interp_filter_list_in : forall (store env : locals) l x p t1 t2 g vs,
+      interp_expr store env l = VList vs ->
+      (forall v, In v vs -> interp_expr store (map.put env x v) p = VBool (g v)) ->
+      interp_expr store env (flatmap_filter_list l x p x t1 t2) = VList (filter g vs).
+  Proof.
+    intros * E H. cbn [interp_expr]. rewrite E. f_equal. clear E.
+    induction vs as [ | v vs IH ]; cbn [flat_map filter]; [ reflexivity | ].
+    rewrite H by (left; reflexivity). rewrite IH by (intros; apply H; right; assumption).
+    destruct (g v); cbn [interp_binop interp_atom]; unfold get_local; rewrite ?map.get_put_same; reflexivity.
+  Qed.
+
+  Lemma interp_filter_bag_in : forall (store env : locals) l x p t1 t2 g vs,
+      interp_expr store env l = VList vs ->
+      (forall v, In v vs -> interp_expr store (map.put env x v) p = VBool (g v)) ->
+      interp_expr store env (flatmap_filter_bag (EUnop OBagOfList l) x p x t1 t2) = VBag (list_to_bag (filter g vs)).
+  Proof.
+    intros * E H. cbn [interp_expr]. rewrite E. cbn [interp_unop].
+    rewrite <- list_to_bag_filter_list_to_bag. do 2 f_equal.
+    assert (H' : forall v, In v (bag_to_list (list_to_bag vs)) -> interp_expr store (map.put env x v) p = VBool (g v)).
+    1:{ intros v H_in. apply H. eapply Permutation_in; [ apply list_to_bag_to_list_Permutation | exact H_in ]. }
+    clear E H. revert H'. generalize (bag_to_list (list_to_bag vs)). intros ws H'.
+    induction ws as [ | v ws IH ]; cbn [flat_map filter]; [ reflexivity | ].
+    rewrite H' by (left; reflexivity). rewrite IH by (intros; apply H'; right; assumption).
+    destruct (g v); cbn [interp_binop interp_atom]; unfold get_local; rewrite ?map.get_put_same; reflexivity.
+  Qed.
+
+  Lemma interp_rows_where : forall (store env : locals) l x p t1 t2 g vs,
+      interp_expr store env l = VList vs ->
+      (forall v, In v vs -> interp_expr store (map.put env x v) p = VBool (g v)) ->
+      exists rs, interp_expr store env (rows_where l x p t1 t2) = VList rs /\ Permutation rs (filter g vs).
+  Proof.
+    intros * E H. unfold rows_where. destruct (is_eq_cond p).
+    1:{ eexists; split; [ | apply list_to_bag_to_list_Permutation ].
+        change (interp_expr store env (ESort LikeBag ?e))
+          with (match interp_expr store env e with VBag b => VList (bag_to_list b) | _ => VUnit end).
+        rewrite (interp_filter_bag_in _ _ _ _ _ _ _ g vs E H). reflexivity. }
+    1: eexists; split; [ apply interp_filter_list_in; eassumption | reflexivity ].
+  Qed.
+
+  Lemma rows_where_ty : forall (Gstore Genv : tenv) l x p t1 t2 tr,
+      type_of Gstore Genv (flatmap_filter_list l x p x t1 t2) (TList tr) ->
+      type_of Gstore Genv (rows_where l x p t1 t2) (TList tr).
+  Proof.
+    intros * H. unfold rows_where. destruct (is_eq_cond p); [ | exact H ].
+    inversion H; subst.
+    lazymatch goal with H : type_of _ _ (EIf _ _ _) _ |- _ => inversion H; subst; clear H end.
+    lazymatch goal with H : type_of _ _ (EBinop OCons _ _) _ |- _ => inversion H; subst; clear H end.
+    lazymatch goal with H : type_of_binop OCons _ _ _ |- _ => inversion H; subst; clear H end.
+    repeat lazymatch goal with H : type_of _ _ (EAtom _) _ |- _ => inversion H; subst; clear H end.
+    lazymatch goal with H : type_of _ _ (EVar _) _ |- _ => inversion H; subst; clear H end.
+    rewrite map.get_put_same in *.
+    lazymatch goal with H : Some _ = Some _ |- _ => inversion H; subst; clear H end.
+    apply TyESort_Bag. apply TyEFlatmap_Bag with (t1 := tr).
+    1: econstructor; [ constructor | eassumption ].
+    apply TyEIf; [ assumption | | constructor; apply empty_bag_ty; assumption ].
+    apply TyEBinop with (t1 := TBag tr) (t2 := tr);
+      [ constructor | constructor; apply empty_bag_ty; assumption | constructor; apply map.get_put_same ].
+  Qed.
+
+  Lemma filter_cond_ty : forall (Gstore Genv : tenv) l x p p' t1 t2 t,
+      type_of Gstore Genv (flatmap_filter_list l x p x t1 t2) t ->
+      (forall tr, type_of Gstore (map.put Genv x tr) p TBool -> type_of Gstore (map.put Genv x tr) p' TBool) ->
+      type_of Gstore Genv (flatmap_filter_list l x p' x t1 t2) t.
+  Proof.
+    intros * H H_p. inversion H; subst.
+    lazymatch goal with H : type_of _ _ (EIf _ _ _) _ |- _ => inversion H; subst; clear H end.
+    econstructor; [ eassumption | constructor; auto ].
   Qed.
 End WithMap.

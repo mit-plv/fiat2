@@ -12,8 +12,7 @@
      group lookup by an attribute; update by a unique attribute; update by an attribute; delete by a unique
      attribute; several indexes on one table; table replaced by its indexes.
    Expected: every key check and lookup is an index probe, every write maintains all three indexes
-     incrementally, and the list is erased. Currently the update by floor finds its rows by a scan of
-     the list and rebuilds the id and name indexes from it, so the list stays. *)
+     incrementally, and the list is erased. *)
 
 Require Import fiat2.Language fiat2.Value fiat2.Interpret fiat2.TypeSystem fiat2.TypeSound fiat2.Utils fiat2.Invariant fiat2.constraint.Surface fiat2.constraint.KeyCheck
   fiat2.index.UniqueIndex fiat2.index.DictIndex fiat2.FlatmapForms fiat2.pipeline.Pipeline.
@@ -76,18 +75,19 @@ Definition source : scommand :=
 
 Definition rules : list rule :=
   [ Guard; AndTrue; IfConst; CreateIdxs "areas" [UniqIdx "id"; UniqIdx "name"; DictIdx "floor"];
-    UniqUpdate; FoldCons; UniqDelete; UniqCrossDelete; DictDelete; DictRemove; DictUpdate; AnnotateCollection; PushDownCollection;
+    UniqUpdate; UniqUpdateWhere; FoldCons; UniqDelete; UniqCrossDelete; DictDelete; DictRemove; DictUpdate; AnnotateCollection;
+    PushDownCollection;
     UniqLookup; DictLookup; UniqRead; DictRead ].
 
 Definition annotated := {| program := source; passes := rules; erasures := [("areas", "tbl")] |}.
-
-Definition tbl := EAccess (ELoc "areas") "tbl".
 
 Definition idx_at (tag : string) := EAccess (EAccess (ELoc "areas") "idx") tag.
 
 Definition probe (tag : string) (k : expr) :=
   EOptMatch (EBinop OLookup (idx_at tag) k) (EAtom (AEmptyBag None)) "_r"
     (EBinop OBagInsert (EAtom (AEmptyBag None)) (EVar "_r")).
+
+Definition on_floor := EOptMatch (EBinop OLookup (idx_at "idx2") (field "floor")) (EAtom (AEmptyBag None)) "_b" (EVar "_b").
 
 Definition key_guard (tag attr : string) :=
   ELet row_of_query "_pk_row" (EBinop OEq (probe tag (EAccess (EVar "_pk_row") attr)) (EAtom (AEmptyBag None))).
@@ -99,6 +99,8 @@ Definition row_t := Some row_ty.
 Definition row_tl := [("floor", TOption TString); ("id", TString); ("name", TString)].
 
 Definition renamed := updated (field "floor") (field "name").
+
+Definition cleared := updated (EAtom (ANone (Some TString))) (EAccess (EVar "a") "name").
 
 Definition name_free :=
   EBinop OEq
@@ -117,68 +119,50 @@ Definition update_into (tag attr : string) (deleted : expr) :=
   EOptMatch (EBinop OLookup (idx_at "idx0") (field "id")) (idx_at tag) "_r"
     (ELet deleted "_acc" (ELet (ELet (EVar "_r") "a" renamed) "_tup" (uniq_body attr "_tup" "_acc"))).
 
-Definition by_id :=
-  EOptMatch (EBinop OLookup (idx_at "idx0") (field "id")) (EAtom (ANil None)) "_r" (EBinop OCons (EVar "_r") (EAtom (ANil None))).
-
-Definition renamed_tbl := update_where tbl row_t "id" (field "id") (field "floor") (field "name").
-
-Definition cleared_tbl :=
-  update_where tbl row_t "floor" (field "floor") (EAtom (ANone (Some TString))) (EAccess (EVar "a") "name").
-
-Definition unique_on (attr : string) :=
-  EBinop OEq
-    (EUnop OLength
-       (flatmap_filter_list tbl "_r2" (EBinop OEq (EAccess (EVar "_r2") attr) (EAccess (EVar "_r") attr)) "_r2"
-          None None))
-    (EAtom (AInt 1)).
+Definition clear_floor (tag attr : string) :=
+  EFold (ESort LikeBag on_floor)
+    (EFold (ESort LikeBag on_floor) (idx_at tag) "_tup" "_acc" (uniq_remove_body attr))
+    "_tup" "_acc" (uniq_insert_body attr "a" cleared).
 
 Definition dispatch (op : string) (c1 c2 : command) := CIf (op_is op) c1 c2.
 
 Definition emitted (e : expr) := CAssign "out" (EBinop OCons e (ELoc "out")).
 
-Definition write (t i0 i1 i2 : expr) :=
-  CAssign "areas" (ERecord [("tbl", t); ("idx", ERecord [("idx0", i0); ("idx1", i1); ("idx2", i2)])]).
+Definition write (i0 i1 i2 : expr) :=
+  CAssign "areas" (ERecord [("idx", ERecord [("idx0", i0); ("idx1", i1); ("idx2", i2)])]).
 
 Definition target : command :=
   CLetMut
-    (ERecord [("tbl", EAtom (ANil row_t));
-              ("idx", ERecord [("idx0", uniq_fold "id" (EAtom (ANil row_t)));
+    (ERecord [("idx", ERecord [("idx0", uniq_fold "id" (EAtom (ANil row_t)));
                                ("idx1", uniq_fold "name" (EAtom (ANil row_t)));
                                ("idx2", dict_fold "floor" (EAtom (ANil row_t)))])])
     "areas"
     (Some (TRecord [("idx", TRecord [("idx0", uniq_ty TString row_tl); ("idx1", uniq_ty TString row_tl);
-                                     ("idx2", dict_ty (TOption TString) row_tl)]);
-                    ("tbl", TList row_ty)]))
-    [IndexInv "areas" ["tbl"] ["idx"; "idx0"] "_h" (uniq_fold "id" (EVar "_h"));
-     IndexInv "areas" ["tbl"] ["idx"; "idx1"] "_h" (uniq_fold "name" (EVar "_h"));
-     IndexInv "areas" ["tbl"] ["idx"; "idx2"] "_h" (dict_fold "floor" (EVar "_h"));
-     ConstraintInv "areas" ["tbl"] "_r" (unique_on "id");
-     ConstraintInv "areas" ["tbl"] "_r" (unique_on "name")]
+                                     ("idx2", dict_ty (TOption TString) row_tl)])]))
+    nil
     (CForeach (EVar "queries") "q"
        (dispatch "create"
           (CIf (EBinop OAnd (key_guard "idx0" "id") (key_guard "idx1" "name"))
-             (write (EBinop OCons row_of_query tbl)
-                (insert_into "idx0" (uniq_body "id" "_tup" "_acc"))
+             (write (insert_into "idx0" (uniq_body "id" "_tup" "_acc"))
                 (insert_into "idx1" (uniq_body "name" "_tup" "_acc"))
                 (insert_into "idx2" (dict_body "floor" "_tup" "_acc" "_b" None)))
              CSkip)
        (dispatch "delete"
-          (write (remove tbl row_t (field "id")) delete_id delete_name
-             (EFold by_id (idx_at "idx2") "_tup" "_acc" (dict_remove_body "floor" "_tup" "_acc" "_b")))
+          (write delete_id delete_name
+             (EFold (ESort LikeBag (probe "idx0" (field "id"))) (idx_at "idx2") "_tup" "_acc"
+                (dict_remove_body "floor" "_tup" "_acc" "_b")))
        (dispatch "update"
           (CIf name_free
-             (write renamed_tbl (update_into "idx0" "id" delete_id) (update_into "idx1" "name" delete_name)
-                (EFold by_id (idx_at "idx2") "_tup" "_acc" (dict_update_body "floor" "a" renamed)))
+             (write (update_into "idx0" "id" delete_id) (update_into "idx1" "name" delete_name)
+                (EFold (ESort LikeBag (probe "idx0" (field "id"))) (idx_at "idx2") "_tup" "_acc"
+                   (dict_update_body "floor" "a" renamed)))
              CSkip)
        (dispatch "floor_removed"
-          (write cleared_tbl (uniq_fold "id" cleared_tbl) (uniq_fold "name" cleared_tbl)
-             (EFold (flatmap_filter_list tbl "a" (attr_is "floor" (field "floor")) "a" row_t row_t) (idx_at "idx2")
-                "_tup" "_acc" (dict_update_body "floor" "a" (updated (EAtom (ANone (Some TString))) (EAccess (EVar "a") "name")))))
+          (write (clear_floor "idx0" "id") (clear_floor "idx1" "name")
+             (EFold (ESort LikeBag on_floor) (idx_at "idx2") "_tup" "_acc" (dict_update_body "floor" "a" cleared)))
        (dispatch "by_id" (emitted (probe "idx0" (field "id")))
        (dispatch "by_name" (emitted (probe "idx1" (field "name")))
-       (dispatch "by_floor"
-          (emitted (EOptMatch (EBinop OLookup (idx_at "idx2") (field "floor")) (EAtom (AEmptyBag None)) "_b"
-                      (EVar "_b")))
+       (dispatch "by_floor" (emitted on_floor)
           CSkip)))))))).
 
 Example compiled : compile_anno Gstore Genv annotated = Success target.

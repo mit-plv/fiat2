@@ -202,6 +202,36 @@ Definition uniq_update_head (ictx : list invariant) (keys : list (string * expr)
   | None => e
   end.
 
+Definition uniq_remove_body (attr : string) : expr :=
+  EBinop ODelete (EVar "_acc") (EAccess (EVar "_tup") attr).
+
+Definition uniq_insert_body (attr x : string) (new : expr) : expr :=
+  ELet (ELet (EVar "_tup") x new) "_tup" (uniq_body attr "_tup" "_acc").
+
+(* An index of rows updated on any condition, with a key on the index's attribute
+   before and after the update *)
+Definition uniq_update_where_of (ictx : list invariant) (keys : list (string * expr)) (e : expr)
+  : option (string * expr * string * expr * expr * option type) :=
+  match uniq_fold_of e with
+  | Some (attr, u) =>
+      match map_if_of u with
+      | Some (l, x, p, new, t) =>
+          if has_key ictx attr l && has_post_key keys attr u then Some (attr, l, x, p, new, t) else None
+      | None => None
+      end
+  | None => None
+  end.
+
+(* The rows the update changes all taken out of the index, then their new versions put in *)
+Definition uniq_update_where_head (ictx : list invariant) (keys : list (string * expr)) (e : expr) : expr :=
+  match uniq_update_where_of ictx keys e with
+  | Some (attr, l, x, p, new, t) =>
+      EFold (rows_where l x p t t)
+        (EFold (rows_where l x p t t) (uniq_fold attr l) "_tup" "_acc" (uniq_remove_body attr))
+        "_tup" "_acc" (uniq_insert_body attr x new)
+  | None => e
+  end.
+
 Fixpoint uniq_entries (attr : string) (rows : list value) : list (value * value) :=
   match rows with
   | nil => nil
@@ -389,6 +419,87 @@ Proof.
       intro E. apply H_nin. rewrite E. left; reflexivity. }
   1:{ rewrite IH1 by assumption. apply IH2.
       eapply Permutation_NoDup; [ apply Permutation_map; exact H_p1 | exact H_nd ]. }
+Qed.
+
+Lemma uniq_update_where_of_spec : forall ictx keys e attr l x p new t,
+    uniq_update_where_of ictx keys e = Some (attr, l, x, p, new, t) ->
+    uniq_fold_of e = Some (attr, EFlatmap LikeList l x (EBinop OCons (EIf p new (EVar x)) (EAtom (ANil t)))) /\
+      has_key ictx attr l = true /\
+      has_post_key keys attr (EFlatmap LikeList l x (EBinop OCons (EIf p new (EVar x)) (EAtom (ANil t)))) = true /\
+      x <> "_tup" /\ x <> "_acc" /\ free_immut_in "_tup" new = false /\ free_immut_in "_acc" new = false.
+Proof.
+  unfold uniq_update_where_of; intros * H.
+  destruct (uniq_fold_of e) as [ [ attr' u ] | ] eqn:E_f; [ | discriminate ].
+  destruct (map_if_of u) as [ [ [ [ [ l' x' ] p' ] new' ] t' ] | ] eqn:E; [ | discriminate ].
+  destruct (has_key ictx attr' l' && has_post_key keys attr' u) eqn:E_k; [ | discriminate ].
+  injection H as <- <- <- <- <- <-. apply Bool.andb_true_iff in E_k as [ ? ? ].
+  apply map_if_of_spec in E as (-> & ?). auto 7.
+Qed.
+
+Lemma uniq_entries_delete_rows : forall attr rows L,
+    fold_right (fun v d => dict_delete (row_key attr v) d) (uniq_entries attr rows) L
+    = uniq_entries attr (filter (fun w => negb (existsb (fun v => value_eqb (row_key attr v) (row_key attr w)) L)) rows).
+Proof.
+  induction L as [ | v L IH ]; cbn [fold_right existsb].
+  1: rewrite filter_all; [ reflexivity | intros; reflexivity ].
+  rewrite IH, <- uniq_entries_delete. f_equal. clear IH.
+  induction rows as [ | w rows IHr ]; [ reflexivity | ].
+  cbn [filter]. rewrite (value_eqb_sym (row_key attr v) (row_key attr w)).
+  destruct (existsb (fun v0 => value_eqb (row_key attr v0) (row_key attr w)) L); cbn [negb filter];
+    destruct (value_eqb (row_key attr w) (row_key attr v)); cbn [negb orb filter]; rewrite IHr; reflexivity.
+Qed.
+
+Lemma filter_rows_in : forall attr (g : value -> bool) rows L,
+    NoDup (List.map (row_key attr) rows) -> Permutation L (filter g rows) ->
+    filter (fun w => negb (existsb (fun v => value_eqb (row_key attr v) (row_key attr w)) L)) rows
+    = filter (fun w => negb (g w)) rows.
+Proof.
+  intros * H_nd H_p. apply filter_ext_in. intros w H_w. f_equal.
+  destruct (g w) eqn:E_g.
+  1:{ apply existsb_exists. exists w. split; [ | apply value_eqb_refl ].
+      eapply Permutation_in; [ apply Permutation_sym, H_p | apply filter_In; auto ]. }
+  1:{ apply Bool.not_true_iff_false. intro H. apply existsb_exists in H as (v & H_v & E_v).
+      apply value_eqb_eq in E_v. apply (Permutation_in _ H_p), filter_In in H_v as [ H_v E_gv ].
+      rewrite (NoDup_map_inj _ _ _ _ _ _ H_nd H_v H_w E_v), E_g in E_gv. discriminate. }
+Qed.
+
+Lemma uniq_entries_insert_rows : forall attr (f : value -> value) rows L,
+    fold_right (fun v d => dict_insert (row_key attr (f v)) (f v) d) (uniq_entries attr rows) L
+    = uniq_entries attr (List.map f L ++ rows).
+Proof.
+  induction L as [ | v L IH ]; cbn [fold_right List.map app uniq_entries]; [ reflexivity | rewrite IH; reflexivity ].
+Qed.
+
+Lemma uniq_update_rows : forall attr (g : value -> bool) (f : value -> value) rows L,
+    NoDup (List.map (row_key attr) rows) ->
+    NoDup (List.map (row_key attr) (List.map (fun v => if g v then f v else v) rows)) ->
+    Permutation L (filter g rows) ->
+    fold_right (fun v d => dict_insert (row_key attr (f v)) (f v) d)
+      (fold_right (fun v d => dict_delete (row_key attr v) d) (uniq_entries attr rows) L) L
+    = uniq_entries attr (List.map (fun v => if g v then f v else v) rows).
+Proof.
+  intros * H_nd H_nd' H_p.
+  rewrite uniq_entries_delete_rows, (filter_rows_in _ _ _ _ H_nd H_p), uniq_entries_insert_rows.
+  assert (H_m : Permutation (List.map f L ++ filter (fun v => negb (g v)) rows)
+                  (List.map (fun v => if g v then f v else v) rows)).
+  1:{ eapply perm_trans; [ apply Permutation_app_tail, Permutation_map, H_p | ].
+      apply Permutation_sym, map_if_partition. }
+  apply uniq_entries_perm; [ | exact H_m ].
+  eapply Permutation_NoDup; [ apply Permutation_map, Permutation_sym, H_m | exact H_nd' ].
+Qed.
+
+Lemma fold_delete_dict : forall attr d L,
+    fold_right (fun v a => interp_binop ODelete a (row_key attr v)) (VDict d) L
+    = VDict (fold_right (fun v d => dict_delete (row_key attr v) d) d L).
+Proof.
+  induction L as [ | v L IH ]; cbn [fold_right]; [ reflexivity | rewrite IH; reflexivity ].
+Qed.
+
+Lemma fold_insert_dict : forall attr (f : value -> value) d L,
+    fold_right (fun v a => interp_ternop OInsert a (row_key attr (f v)) (f v)) (VDict d) L
+    = VDict (fold_right (fun v d => dict_insert (row_key attr (f v)) (f v) d) d L).
+Proof.
+  induction L as [ | v L IH ]; cbn [fold_right]; [ reflexivity | rewrite IH; reflexivity ].
 Qed.
 
 Section WithMap.
@@ -792,5 +903,127 @@ Section WithMap.
     1:{ intros store env H_store H_env H_h H_post. eapply map_fields_sem; [ | exact H_e ].
         intros e' t' _. apply uniq_update_head_sem; [ exact H_h | ].
         intros attr u H_k. eapply post_keys_sound; eassumption. }
+  Qed.
+
+  Lemma map_if_ty_inv : forall (Gstore Genv : tenv) l x p new t tu,
+      type_of Gstore Genv (EFlatmap LikeList l x (EBinop OCons (EIf p new (EVar x)) (EAtom (ANil t)))) tu ->
+      exists tr, tu = TList tr /\ type_of Gstore Genv l (TList tr) /\ type_of Gstore (map.put Genv x tr) p TBool /\
+                   type_of Gstore (map.put Genv x tr) new tr /\ type_of Gstore (map.put Genv x tr) (EAtom (ANil t)) (TList tr).
+  Proof.
+    intros * H. inversion H; subst.
+    lazymatch goal with H : type_of _ _ (EBinop OCons _ _) _ |- _ => inversion H; subst; clear H end.
+    lazymatch goal with H : type_of_binop OCons _ _ _ |- _ => inversion H; subst; clear H end.
+    lazymatch goal with H : type_of _ _ (EIf _ _ _) _ |- _ => inversion H; subst; clear H end.
+    lazymatch goal with H : type_of _ _ (EVar x) _ |- _ => inversion H; subst; clear H end.
+    lazymatch goal with H : map.get (map.put _ x _) x = _ |- _ => rewrite map.get_put_same in H; injection H as -> end.
+    eexists; eauto 6.
+  Qed.
+
+  Lemma uniq_update_where_head_ty : forall ictx keys (Gstore Genv : tenv) e t,
+      tenv_wf Gstore -> tenv_wf Genv -> type_of Gstore Genv e t ->
+      type_of Gstore Genv (uniq_update_where_head ictx keys e) t.
+  Proof.
+    unfold uniq_update_where_head; intros * H_Gs H_Ge H_e.
+    destruct (uniq_update_where_of ictx keys e) as [ [ [ [ [ [ attr l ] x ] p ] new ] t0 ] | ] eqn:E; [ | exact H_e ].
+    apply uniq_update_where_of_spec in E as (E_f & _ & _ & H_xt & H_xa & H_ft & H_fa).
+    destruct (uniq_fold_of_ty _ _ _ _ _ _ E_f H_e) as (rt & kt & H_u & H_a & ->).
+    apply map_if_ty_inv in H_u as (tr & E_tr & H_l & H_p & H_new & H_nil). injection E_tr as <-.
+    pose proof (type_of__type_wf _ _ _ _ H_Gs H_Ge H_l) as H_wf. inversion H_wf; subst.
+    assert (H_rows : type_of Gstore Genv (rows_where l x p t0 t0) (TList (TRecord rt))).
+    1:{ apply rows_where_ty. apply TyEFlatmap_List with (t1 := TRecord rt); [ exact H_l | ].
+        apply TyEIf; [ exact H_p | | exact H_nil ].
+        apply TyEBinop with (t1 := TRecord rt) (t2 := TList (TRecord rt));
+          [ constructor | constructor; apply map.get_put_same | exact H_nil ]. }
+    set (G2 := map.put (map.put Genv "_tup" (TRecord rt)) "_acc" (uniq_ty kt rt)).
+    assert (H_tup2 : map.get G2 "_tup" = Some (TRecord rt))
+      by (unfold G2; rewrite map.get_put_diff by discriminate; apply map.get_put_same).
+    apply TyEFold with (t1 := TRecord rt); [ exact H_rows | | ].
+    1:{ apply TyEFold with (t1 := TRecord rt); [ exact H_rows | apply uniq_fold_ty; assumption | ].
+        fold G2. unfold uniq_remove_body, uniq_ty.
+        apply TyEBinop with (t1 := TDict Unranged kt (TRecord rt)) (t2 := kt);
+          [ constructor | constructor; apply map.get_put_same | ].
+        apply TyEAccess with (tl := rt); [ constructor; exact H_tup2 | exact H_a ]. }
+    fold G2. unfold uniq_insert_body.
+    apply TyELet with (t1 := TRecord rt).
+    1:{ apply TyELet with (t1 := TRecord rt); [ constructor; exact H_tup2 | ].
+        unfold G2. rewrite (Properties.map.put_put_diff _ "_acc" x) by congruence.
+        rewrite (Properties.map.put_put_diff _ "_tup" x) by congruence.
+        apply not_free_immut_put_ty2; [ exact H_fa | ]. apply not_free_immut_put_ty2; [ exact H_ft | ].
+        exact H_new. }
+    set (G3 := map.put G2 "_tup" (TRecord rt)).
+    assert (H_tup3 : map.get G3 "_tup" = Some (TRecord rt)) by apply map.get_put_same.
+    assert (H_acc3 : map.get G3 "_acc" = Some (uniq_ty kt rt))
+      by (unfold G3; rewrite map.get_put_diff by discriminate; unfold G2; apply map.get_put_same).
+    unfold uniq_body, uniq_ty in *.
+    apply TyETernop with (t1 := TDict Unranged kt (TRecord rt)) (t2 := kt) (t3 := TRecord rt).
+    1: constructor.
+    1: constructor; exact H_acc3.
+    1: apply TyEAccess with (tl := rt); [ constructor; exact H_tup3 | exact H_a ].
+    1: constructor; exact H_tup3.
+  Qed.
+
+  Lemma interp_uniq_insert_body : forall attr x new (store env : locals) v a,
+      x <> "_tup" -> x <> "_acc" -> free_immut_in "_tup" new = false -> free_immut_in "_acc" new = false ->
+      interp_expr store (map.put (map.put env "_tup" v) "_acc" a) (uniq_insert_body attr x new)
+      = interp_ternop OInsert a (row_key attr (interp_expr store (map.put env x v) new))
+          (interp_expr store (map.put env x v) new).
+  Proof.
+    intros * H_xt H_xa H_ft H_fa. unfold uniq_insert_body, uniq_body.
+    change (interp_expr store ?env' (ELet ?e1 ?y ?e2)) with (interp_expr store (map.put env' y (interp_expr store env' e1)) e2).
+    change (interp_expr store ?env' (ELet ?e1 ?y ?e2)) with (interp_expr store (map.put env' y (interp_expr store env' e1)) e2).
+    cbn [interp_expr]. unfold get_local.
+    rewrite map.get_put_same, map.get_put_diff, map.get_put_same, map.get_put_diff, map.get_put_same by discriminate.
+    rewrite (Properties.map.put_put_diff _ "_acc" x) by congruence.
+    rewrite (Properties.map.put_put_diff _ "_tup" x) by congruence.
+    rewrite <- (not_free_immut_put_sem new "_acc" store _ _ H_fa), <- (not_free_immut_put_sem new "_tup" store _ _ H_ft).
+    reflexivity.
+  Qed.
+
+  Lemma uniq_update_where_head_sem : forall ictx keys (Gstore Genv : tenv) (store env : locals) e t,
+      tenv_wf Gstore -> tenv_wf Genv -> type_of Gstore Genv e t ->
+      locals_wf Gstore store -> locals_wf Genv env -> holds_all store ictx ->
+      (forall attr u, has_post_key keys attr u = true ->
+                      exists rows, interp_expr store env u = VList rows /\ NoDup (List.map (row_key attr) rows)) ->
+      interp_expr store env (uniq_update_where_head ictx keys e) = interp_expr store env e.
+  Proof.
+    unfold uniq_update_where_head; intros * H_Gs H_Ge H_e H_str H_env H_h H_keys.
+    destruct (uniq_update_where_of ictx keys e) as [ [ [ [ [ [ attr l ] x ] p ] new ] t0 ] | ] eqn:E; [ | reflexivity ].
+    apply uniq_update_where_of_spec in E as (E_f & H_key & H_post & H_xt & H_xa & H_ft & H_fa).
+    destruct (uniq_fold_of_ty _ _ _ _ _ _ E_f H_e) as (rt & kt & H_u & H_a & ->).
+    apply map_if_ty_inv in H_u as (tr & E_tr & H_l & H_p & _ & _). injection E_tr as <-.
+    pose proof (type_of__type_wf _ _ _ _ H_Gs H_Ge H_l) as H_wf. inversion H_wf; subst.
+    destruct (has_key_sound _ _ _ store env H_key H_h) as (rows & E_l & H_nd).
+    destruct (H_keys _ _ H_post) as (urows & E_ur & H_nd').
+    pose proof (type_sound _ _ _ _ H_l H_Gs H_Ge _ _ H_str H_env) as H_v. rewrite E_l in H_v. inversion H_v; subst.
+    destruct (interp_cond_in _ _ store env x p (TRecord rt) rows H_Gs H_Ge ltac:(assumption) H_str H_env H_p
+                ltac:(assumption)) as (g & H_g).
+    rewrite (interp_map_if_in _ _ _ _ _ _ _ g rows E_l H_g) in E_ur. injection E_ur as <-.
+    destruct (interp_rows_where _ _ _ _ _ t0 t0 _ _ E_l H_g) as (rs & E_rs & H_rs).
+    rewrite (interp_uniq_fold_of _ _ _ _ _ E_f), (interp_map_if_in _ _ _ _ _ _ _ g rows E_l H_g).
+    rewrite !interp_EFold, E_rs, (interp_uniq_fold_of _ _ _ _ _ (uniq_fold_of_uniq_fold attr l)), E_l.
+    cbn [uniq_of].
+    rewrite <- (uniq_update_rows attr g (fun v => interp_expr store (map.put env x v) new) rows rs H_nd H_nd' H_rs).
+    rewrite (fold_right_ext _ _ (fun w a => interp_expr store (map.put (map.put env "_tup" w) "_acc" a) (uniq_remove_body attr))
+               (fun w a => interp_binop ODelete a (row_key attr w))).
+    2:{ intros w a. unfold uniq_remove_body. cbn [interp_expr]. unfold get_local.
+        rewrite map.get_put_same, map.get_put_diff, map.get_put_same by discriminate. reflexivity. }
+    rewrite fold_delete_dict.
+    rewrite (fold_right_ext _ _ (fun w a => interp_expr store (map.put (map.put env "_tup" w) "_acc" a) (uniq_insert_body attr x new))
+               (fun w a => interp_ternop OInsert a (row_key attr (interp_expr store (map.put env x w) new))
+                             (interp_expr store (map.put env x w) new))).
+    2:{ intros w a. apply interp_uniq_insert_body; assumption. }
+    apply (fold_insert_dict attr (fun w => interp_expr store (map.put env x w) new)).
+  Qed.
+
+  Definition uniq_update_where_rule (ictx : list invariant) (x : string) (e : expr) : expr :=
+    map_fields (uniq_update_where_head ictx (post_keys ictx x e)) e.
+
+  Theorem uniq_update_where_rule_sound : assign_rule_sound (locals := locals) uniq_update_where_rule.
+  Proof.
+    unfold assign_rule_sound, uniq_update_where_rule; intros * H_Gs H_Ge H_ictx H_x H_e. split.
+    1:{ eapply map_fields_ty; [ | exact H_e ]. intros; apply uniq_update_where_head_ty; assumption. }
+    1:{ intros store env H_store H_env H_h H_post. eapply map_fields_sem; [ | exact H_e ].
+        intros e' t' H_e'. apply (uniq_update_where_head_sem ictx _ Gstore Genv store env e' t'); try assumption.
+        intros attr u H_k. eapply post_keys_sound; [ exact H_e | exact H_k | exact H_post ]. }
   Qed.
 End WithMap.

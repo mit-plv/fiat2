@@ -27,7 +27,7 @@ Fixpoint idxs_from (n : nat) (ics : list index_choice) : list (string * IndexInt
 Variant rule :=
   | Guard | AndTrue | IfConst | AnnotateCollection | PushDownCollection
   | DictSnoc | FoldCons | DictDelete | DictRemove | DictUpdate | DictLookup | DictRead
-  | UniqUpdate | UniqDelete | UniqCrossDelete | UniqLookup | UniqRead
+  | UniqUpdate | UniqUpdateWhere | UniqDelete | UniqCrossDelete | UniqLookup | UniqRead
   | CreateIdxs (tbl : string) (ics : list index_choice).
 
 Record anno_program := { program : scommand; passes : list rule; erasures : list (string * string) }.
@@ -166,7 +166,7 @@ Section WithMap.
     | UniqCrossDelete => uniq_cross_delete_rule
     | UniqLookup => uniq_lookup_rule
     | UniqRead => uniq_read_rule
-    | IfConst | CreateIdxs _ _ | UniqUpdate => fun _ _ e => e
+    | IfConst | CreateIdxs _ _ | UniqUpdate | UniqUpdateWhere => fun _ _ e => e
     end.
 
   Definition cmd_rule_of (r : rule) : list invariant -> tenv -> command -> command :=
@@ -174,6 +174,7 @@ Section WithMap.
     | IfConst => fun _ _ => if_const_head
     | CreateIdxs tbl ics => fun _ _ => create_at tbl ics
     | UniqUpdate => assign_rule uniq_update_rule
+    | UniqUpdateWhere => assign_rule uniq_update_where_rule
     | _ => fun _ _ c => c
     end.
 
@@ -217,6 +218,7 @@ Section WithMap.
     destruct r; cbn [cmd_rule_of]; try apply id_cmd_rule_sound.
     1: apply inv_transf__ictx_cmd_rule_sound, if_const_head_sound.
     1: apply assign_rule_sound__ictx_cmd_rule_sound, uniq_update_rule_sound.
+    1: apply assign_rule_sound__ictx_cmd_rule_sound, uniq_update_where_rule_sound.
     1: apply inv_transf__ictx_cmd_rule_sound, create_at_sound.
   Qed.
 

@@ -1,5 +1,5 @@
 Require Import fiat2.Language fiat2.TypeSystem fiat2.Invariant fiat2.constraint.Surface
-  fiat2.constraint.KeyCheck fiat2.constraint.GuardRules fiat2.index.IndexTransf fiat2.index.UniqueIndex
+  fiat2.constraint.KeyCheck fiat2.constraint.GuardRules fiat2.index.IndexTransf fiat2.index.IndexUtils fiat2.index.UniqueIndex
   fiat2.FlatmapForms.
 Require Import coqutil.Map.Interface coqutil.Map.SortedListString coqutil.Datatypes.Result.
 From Stdlib Require Import String List ZArith.
@@ -87,4 +87,37 @@ Definition updated_idx (sc : scommand) : option expr :=
 
 Example updated :
   updated_idx prog_update = Some (delete_insert "email" tbl "x" "id" (EAtom (AInt 7)) updated_row).
+Proof. reflexivity. Qed.
+
+(* An update by team, with a key on id: every changed row is taken out of the index on id, then its
+   new version put in *)
+Definition team_ty := TRecord [("id", TInt); ("team", TInt)].
+
+Definition in_team_3 := EBinop OEq (EAccess (EVar "x") "team") (EAtom (AInt 3)).
+
+Definition moved_row := ERecord [("id", EAccess (EVar "x") "id"); ("team", EAtom (AInt 4))].
+
+Definition move :=
+  EFlatmap LikeList (ELoc "users") "x" (EBinop OCons (EIf in_team_3 moved_row (EVar "x")) (EAtom (ANil None))).
+
+Definition prog_move : scommand :=
+  SLetConstrained "users" team_ty [("_r", erase_annot (unique_cond "users" ["id"] team_ty))] (SAssign "users" move SSkip).
+
+Definition moved_idx (sc : scommand) : option expr :=
+  match typecheck (tenv := tenv) map.empty map.empty (elab nil sc) with
+  | Success c =>
+      let c := at_letmut "users" (fun _ c => create_idx (idx := uniq_idx "id") "tbl" "idx" c) (map.empty : tenv) c in
+      match fold_command_with_ictx (tenv := tenv) (fun _ _ e => e) (assign_rule uniq_update_where_rule) nil map.empty c with
+      | CLetMut _ _ _ _ (CIf _ (CAssign _ (ERecord [_; (_, i)])) _) => Some i
+      | _ => None
+      end
+  | Failure _ => None
+  end.
+
+Example moved :
+  moved_idx prog_move =
+    Some (EFold (rows_where tbl "x" in_team_3 (Some team_ty) (Some team_ty))
+            (EFold (rows_where tbl "x" in_team_3 (Some team_ty) (Some team_ty)) (uniq_fold "id" tbl) "_tup" "_acc"
+               (uniq_remove_body "id"))
+            "_tup" "_acc" (uniq_insert_body "id" "x" moved_row)).
 Proof. reflexivity. Qed.
