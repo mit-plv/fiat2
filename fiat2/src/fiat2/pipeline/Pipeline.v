@@ -1,6 +1,6 @@
 Require Import fiat2.Language fiat2.Interpret fiat2.Value fiat2.TypeSystem fiat2.TypeSound fiat2.Utils
   fiat2.TransfSound fiat2.Invariant fiat2.constraint.Surface fiat2.constraint.GuardRules
-  fiat2.index.IndexInterface fiat2.index.CompoIndex fiat2.index.DictIndex fiat2.index.UniqueIndex fiat2.index.Cleanup
+  fiat2.index.IndexInterface fiat2.index.CompoIndex fiat2.index.DictIndex fiat2.index.RangeIndex fiat2.index.UniqueIndex fiat2.index.Cleanup
   fiat2.rules.CollectionTransf fiat2.rules.BoolTransf fiat2.rules.EraseField.
 Require Import coqutil.Map.Interface coqutil.Datatypes.Result.
 From Stdlib Require Import List String DecimalString DecimalNat FinFun.
@@ -8,11 +8,12 @@ From Stdlib Require Import List String DecimalString DecimalNat FinFun.
 (* The compiler: typecheck the elaborated program, run the passes that keep the
    invariant context, then the passes that only keep well-typedness. *)
 
-Variant index_choice := DictIdx (attr : string) | UniqIdx (attr : string).
+Variant index_choice := DictIdx (attr : string) | RangeIdx (attr : string) | UniqIdx (attr : string).
 
 Definition index_of (ic : index_choice) : IndexInterface.index :=
   match ic with
   | DictIdx attr => dict_idx Unranged attr
+  | RangeIdx attr => dict_idx Ranged attr
   | UniqIdx attr => uniq_idx attr
   end.
 
@@ -27,7 +28,7 @@ Fixpoint idxs_from (n : nat) (ics : list index_choice) : list (string * IndexInt
 (* The rules a selector chooses among *)
 Variant rule :=
   | Guard | AnnotateCollection | PushDownCollection
-  | DictSnoc | FoldCons | DictDelete | DictRemove | DictUpdate | DictLookup | DictRead
+  | DictSnoc | FoldCons | DictDelete | DictRemove | DictUpdate | DictLookup | DictRead | RangeLookup | RangeWrite
   | UniqUpdate | UniqUpdateWhere | UniqDelete | UniqCrossDelete | UniqDeleteWhere | UniqLookup | UniqRead
   | CreateIdxs (tbl : string) (ics : list index_choice).
 
@@ -140,8 +141,8 @@ Section WithMap.
 
   Lemma idxs_from_ok : forall ics n, Forall (fun '(_, idx) => IndexInterface.ok idx) (idxs_from n ics).
   Proof.
-    induction ics as [ | [ attr | attr ] ics IH ]; intros; constructor; try apply IH.
-    1: apply dict_idx_ok.
+    induction ics as [ | [ attr | attr | attr ] ics IH ]; intros; constructor; try apply IH.
+    1,2: apply dict_idx_ok.
     1: apply uniq_idx_ok.
   Qed.
 
@@ -169,6 +170,8 @@ Section WithMap.
     | DictUpdate => fun _ _ => dict_update_head
     | DictLookup => dict_lookup_rule
     | DictRead => dict_read_rule
+    | RangeLookup => range_lookup_rule
+    | RangeWrite => fun _ _ => range_write_head
     | UniqDelete => fun _ _ => uniq_delete_head
     | UniqCrossDelete => uniq_cross_delete_rule
     | UniqDeleteWhere => uniq_delete_where_rule
@@ -229,7 +232,7 @@ Section WithMap.
   Proof.
     destruct r; cbn [expr_rule_of];
       try apply id_rule_sound; try apply guard_rule_sound; try apply dict_lookup_rule_sound;
-      try apply dict_read_rule_sound; try apply uniq_cross_delete_rule_sound; try apply uniq_delete_where_rule_sound;
+      try apply dict_read_rule_sound; try apply range_lookup_rule_sound; try apply uniq_cross_delete_rule_sound; try apply uniq_delete_where_rule_sound;
       try apply uniq_lookup_rule_sound;
       try apply uniq_read_rule_sound; apply expr_transf__ictx_rule_sound.
     1: apply annotate_collection_sound.
@@ -239,6 +242,7 @@ Section WithMap.
     1: apply dict_delete_head_sound.
     1: apply dict_remove_head_sound.
     1: apply dict_update_head_sound.
+    1: apply range_write_head_sound.
     1: apply uniq_delete_head_sound.
   Qed.
 

@@ -1,0 +1,101 @@
+(* Inspired by: apache/kafka streams/src/main/java/org/apache/kafka/streams/state/internals/InMemoryWindowStore.java:78
+     @ 995cfcf9
+   Motivation: a window store keeps the records of a stream by the start time of their window, in a sorted map
+     from start time to the records of that window (:78), because every read of it is a range of start times
+     (fetchAll :398, by subMap :434) and retention drops a range too: the windows that start before the
+     oldest live time (removeExpiredSegments :637, by headMap(minLiveTime, false).clear() :642). With duplicates
+     retained (:76), as for stream-stream joins, a put adds a record (:224-226). Kafka's time ranges are
+     closed; here the upper bound is exclusive.
+   Patterns: range lookup by an attribute; delete by a range of an attribute; table replaced by its indexes.
+   Expected: the range lookup reads the buckets of a ranged index in the range, retention restricts the index to
+     the live start times, a put inserts into the index, and the list is erased. *)
+
+Require Import fiat2.Language fiat2.Value fiat2.Interpret fiat2.TypeSystem fiat2.TypeSound fiat2.Utils fiat2.Invariant fiat2.constraint.Surface
+  fiat2.index.DictIndex fiat2.FlatmapForms fiat2.pipeline.Pipeline.
+Require Import coqutil.Map.Interface coqutil.Map.SortedListString coqutil.Datatypes.Result.
+From Stdlib Require Import String List ZArith.
+Import ListNotations.
+Open Scope string_scope.
+
+Definition tenv := SortedListString.map type.
+
+Definition row_ty := TRecord [("key", TString); ("start", TInt); ("value", TString)].
+
+Definition query_ty :=
+  TRecord [("from", TInt); ("key", TString); ("min_live", TInt); ("op", TString); ("start", TInt); ("until", TInt);
+           ("value", TString)].
+
+Definition Gstore : tenv := map.put map.empty "out" (TList (TBag row_ty)).
+
+Definition Genv : tenv := map.put map.empty "queries" (TList query_ty).
+
+Definition field (f : string) := EAccess (EVar "q") f.
+
+Definition op_is (op : string) := EBinop OEq (field "op") (EAtom (AString op)).
+
+Definition row_of_query := ERecord [("key", field "key"); ("start", field "start"); ("value", field "value")].
+
+Definition start_before (t : expr) := EBinop OLess (EAccess (EVar "w") "start") t.
+
+Definition in_window := EBinop OAnd (EUnop ONot (start_before (field "from"))) (start_before (field "until")).
+
+Definition live := flatmap_filter_list (ELoc "windows") "w" (EUnop ONot (start_before (field "min_live"))) "w" None None.
+
+Definition emit (e : expr) := SAssign "out" (EBinop OCons e (ELoc "out")) SSkip.
+
+Definition source : scommand :=
+  SLetConstrained "windows" row_ty nil
+    (SForeach (EVar "queries") "q"
+       (SIf (op_is "put") (SAssign "windows" (EBinop OCons row_of_query (ELoc "windows")) SSkip)
+       (SIf (op_is "fetch_all")
+          (emit (EUnop OBagOfList (flatmap_filter_list (ELoc "windows") "w" in_window "w" None None)))
+       (SIf (op_is "expire") (SAssign "windows" live SSkip)
+          SSkip)))).
+
+Definition rules : list rule :=
+  [ CreateIdxs "windows" [RangeIdx "start"]; FoldCons; RangeWrite; AnnotateCollection; PushDownCollection;
+    RangeLookup; DictRead ].
+
+Definition annotated := {| program := source; passes := rules; erasures := [("windows", "tbl")] |}.
+
+Definition idx := EAccess (EAccess (ELoc "windows") "idx") "idx0".
+
+Definition row_t := Some row_ty.
+
+Definition write (i : expr) := CAssign "windows" (ERecord [("idx", ERecord [("idx0", i)])]).
+
+Definition dispatch (op : string) (c1 c2 : command) := CIf (op_is op) c1 c2.
+
+Definition target : command :=
+  CLetMut (ERecord [("idx", ERecord [("idx0", dict_fold Ranged "start" (EAtom (ANil row_t)))])]) "windows"
+    (Some (TRecord [("idx", TRecord [("idx0", dict_ty Ranged TInt [("key", TString); ("start", TInt); ("value", TString)])])]))
+    nil
+    (CForeach (EVar "queries") "q"
+       (dispatch "put" (write (ELet idx "_acc" (ELet row_of_query "_tup" (dict_body "start" "_tup" "_acc" "_b" None))))
+       (dispatch "fetch_all"
+          (CAssign "out"
+             (EBinop OCons
+                (EFlatmap LikeBag
+                   (EUnop ODictValues (ETernop ODictRange idx (EUnop OSome (field "from")) (EUnop OSome (field "until"))))
+                   "_b" (EVar "_b"))
+                (ELoc "out")))
+       (dispatch "expire" (write (ETernop ODictRange idx (EUnop OSome (field "min_live")) (EAtom (ANone (Some TInt)))))
+          CSkip)))).
+
+Example compiled : compile_anno Gstore Genv annotated = Success target.
+Proof. reflexivity. Qed.
+
+Definition locals := SortedListString.map value.
+
+#[local] Instance tenv_ok : map.ok tenv := SortedListString.ok type.
+
+#[local] Instance locals_ok : map.ok locals := SortedListString.ok value.
+
+Theorem target_sound :
+  well_typed Gstore Genv target /\
+    forall store env : locals, locals_wf Gstore store -> locals_wf Genv env ->
+      interp_command store env target = interp_command store env (elab nil source).
+Proof.
+  apply (compile_anno_sound Gstore Genv annotated); [ | | exact compiled ];
+    apply tenv_wf_step; try apply tenv_wf_empty; apply type_wf_comp_sound; reflexivity.
+Qed.

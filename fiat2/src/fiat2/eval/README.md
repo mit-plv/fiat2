@@ -38,10 +38,12 @@ output location `out`. Experiments scale by the generated queries: the initial a
 | foreign-key check on insert | an insert is guarded by a constraint that an attribute, if set, is the key of a row of another table |
 | point lookup by a unique attribute | a read selects the rows whose unique attribute equals a given value |
 | group lookup by an attribute | a read selects the rows whose attribute, not unique, equals a given value |
+| range lookup by an attribute | a read selects the rows whose attribute lies between given bounds |
 | update by a unique attribute | a write changes the row whose unique attribute equals a given value |
 | update by an attribute | a write changes the rows whose attribute, not unique, equals a given value |
 | delete by a unique attribute | a write removes the row whose unique attribute equals a given value |
 | delete by an attribute | a write removes the rows whose attribute, not unique, equals a given value |
+| delete by a range of an attribute | a write removes the rows whose attribute lies outside, or inside, given bounds |
 | delete with cascade | a delete from a table first deletes the rows of another table that refer to the deleted rows |
 | upsert by a unique attribute | a write removes the row whose unique attribute equals a given value, if any, then inserts a new row with that value |
 | several indexes on one table | one table is read through more than one index |
@@ -55,3 +57,4 @@ output location `out`. Experiments scale by the generated queries: the initial a
 | `AreaRegistry.v` | Home Assistant `area_registry.py` | unique-key check on insert; unique-key check on update; point lookup by a unique attribute; group lookup by an attribute; update by a unique attribute; update by an attribute; delete by a unique attribute; several indexes on one table; table replaced by its indexes |
 | `InformerCache.v` | Kubernetes client-go `thread_safe_store.go` | upsert by a unique attribute; point lookup by a unique attribute; group lookup by an attribute; delete by a unique attribute; several indexes on one table; table replaced by its indexes |
 | `EntityRegistry.v` | Home Assistant `entity_registry.py` | unique-key check on insert; foreign-key check on insert; key on several attributes; point lookup by a unique attribute; group lookup by an attribute; update by a unique attribute; update by an attribute; delete by a unique attribute; delete by an attribute; delete with cascade; several indexes on one table; table replaced by its indexes |
+| `WindowStore.v` | Kafka Streams `InMemoryWindowStore.java` | range lookup by an attribute; delete by a range of an attribute; table replaced by its indexes |
