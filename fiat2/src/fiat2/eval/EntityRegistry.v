@@ -89,7 +89,7 @@ Definition source : scommand :=
           SSkip))))))))))).
 
 Definition rules : list rule :=
-  [ Guard; AndTrue; IfConst;
+  [ Guard;
     CreateIdxs "entities"
       [UniqIdx "entity_id"; UniqIdx "uid"; DictIdx "config_entry_id"; DictIdx "device_id"; DictIdx "area_id"];
     UniqUpdate; UniqUpdateWhere; FoldCons; UniqDelete; UniqCrossDelete; UniqDeleteWhere; DictDelete; DictRemove;

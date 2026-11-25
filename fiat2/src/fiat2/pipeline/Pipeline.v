@@ -24,11 +24,17 @@ Fixpoint idxs_from (n : nat) (ics : list index_choice) : list (string * IndexInt
   | ic :: ics => (tag_of n, index_of ic) :: idxs_from (S n) ics
   end.
 
+(* The rules a selector chooses among *)
 Variant rule :=
-  | Guard | AndTrue | IfConst | AnnotateCollection | PushDownCollection
+  | Guard | AnnotateCollection | PushDownCollection
   | DictSnoc | FoldCons | DictDelete | DictRemove | DictUpdate | DictLookup | DictRead
   | UniqUpdate | UniqUpdateWhere | UniqDelete | UniqCrossDelete | UniqDeleteWhere | UniqLookup | UniqRead
   | CreateIdxs (tbl : string) (ics : list index_choice).
+
+(* Rewrites that never slow a program down, all run in this order after the chosen rules *)
+Variant cleanup := AndTrue | IfConst.
+
+Definition cleanups : list cleanup := AndTrue :: IfConst :: nil.
 
 Record anno_program := { program : scommand; passes : list rule; erasures : list (string * string) }.
 
@@ -152,7 +158,6 @@ Section WithMap.
   Definition expr_rule_of (r : rule) : list invariant -> tenv -> expr -> expr :=
     match r with
     | Guard => guard_rule
-    | AndTrue => fun _ _ => and_true_head
     | AnnotateCollection => fun _ _ => annotate_collection
     | PushDownCollection => fun _ _ => push_down_collection
     | DictSnoc => fun _ _ => dict_snoc_head
@@ -167,12 +172,11 @@ Section WithMap.
     | UniqDeleteWhere => uniq_delete_where_rule
     | UniqLookup => uniq_lookup_rule
     | UniqRead => uniq_read_rule
-    | IfConst | CreateIdxs _ _ | UniqUpdate | UniqUpdateWhere => fun _ _ e => e
+    | CreateIdxs _ _ | UniqUpdate | UniqUpdateWhere => fun _ _ e => e
     end.
 
   Definition cmd_rule_of (r : rule) : list invariant -> tenv -> command -> command :=
     match r with
-    | IfConst => fun _ _ => if_const_head
     | CreateIdxs tbl ics => fun _ _ => create_at tbl ics
     | UniqUpdate => assign_rule uniq_update_rule
     | UniqUpdateWhere => assign_rule uniq_update_where_rule
@@ -182,11 +186,27 @@ Section WithMap.
   Definition pass_of (r : rule) : tenv -> tenv -> command -> command :=
     fun Gstore _ c => fold_command_with_ictx (expr_rule_of r) (cmd_rule_of r) nil Gstore c.
 
+  Definition cleanup_expr_of (r : cleanup) : list invariant -> tenv -> expr -> expr :=
+    match r with
+    | AndTrue => fun _ _ => and_true_head
+    | IfConst => fun _ _ e => e
+    end.
+
+  Definition cleanup_cmd_of (r : cleanup) : list invariant -> tenv -> command -> command :=
+    match r with
+    | IfConst => fun _ _ => if_const_head
+    | _ => fun _ _ c => c
+    end.
+
+  Definition cleanup_pass (r : cleanup) : tenv -> tenv -> command -> command :=
+    fun Gstore _ c => fold_command_with_ictx (cleanup_expr_of r) (cleanup_cmd_of r) nil Gstore c.
+
   Definition erase_pass (tf : string * string) : tenv -> tenv -> command -> command :=
     fun Gstore _ c => at_letmut (fst tf) (fun Gstore c => erase_dead_field (snd tf) Gstore Gstore c) Gstore c.
 
   Definition compile_anno (Gstore Genv : tenv) (ap : anno_program) : result command :=
-    compile Gstore Genv (List.map pass_of (passes ap)) (List.map erase_pass (erasures ap)) (program ap).
+    compile Gstore Genv (List.map pass_of (passes ap) ++ List.map cleanup_pass cleanups)
+      (List.map erase_pass (erasures ap)) (program ap).
 
   Lemma create_at_sound : forall tbl ics, inv_transf_sound (locals := locals) (fun _ _ => create_at tbl ics).
   Proof.
@@ -204,7 +224,6 @@ Section WithMap.
       try apply dict_read_rule_sound; try apply uniq_cross_delete_rule_sound; try apply uniq_delete_where_rule_sound;
       try apply uniq_lookup_rule_sound;
       try apply uniq_read_rule_sound; apply expr_transf__ictx_rule_sound.
-    1: apply and_true_head_sound.
     1: apply annotate_collection_sound.
     1: apply push_down_collection_sound.
     1: apply dict_snoc_head_sound.
@@ -218,7 +237,6 @@ Section WithMap.
   Lemma cmd_rule_of_sound : forall r, ictx_cmd_rule_sound (locals := locals) (cmd_rule_of r).
   Proof.
     destruct r; cbn [cmd_rule_of]; try apply id_cmd_rule_sound.
-    1: apply inv_transf__ictx_cmd_rule_sound, if_const_head_sound.
     1: apply assign_rule_sound__ictx_cmd_rule_sound, uniq_update_rule_sound.
     1: apply assign_rule_sound__ictx_cmd_rule_sound, uniq_update_where_rule_sound.
     1: apply inv_transf__ictx_cmd_rule_sound, create_at_sound.
@@ -229,6 +247,13 @@ Section WithMap.
     intros. apply fold_command_with_ictx_sound; [ apply expr_rule_of_sound | apply cmd_rule_of_sound ].
   Qed.
 
+  Lemma cleanup_pass_sound : forall r, inv_transf_sound (locals := locals) (cleanup_pass r).
+  Proof.
+    intros. apply fold_command_with_ictx_sound.
+    1: destruct r; cbn [cleanup_expr_of]; [ apply expr_transf__ictx_rule_sound, and_true_head_sound | apply id_rule_sound ].
+    1: destruct r; cbn [cleanup_cmd_of]; [ apply id_cmd_rule_sound | apply inv_transf__ictx_cmd_rule_sound, if_const_head_sound ].
+  Qed.
+
   Theorem compile_anno_sound : forall (Gstore Genv : tenv) ap c,
       tenv_wf Gstore -> tenv_wf Genv ->
       compile_anno Gstore Genv ap = Success c ->
@@ -236,9 +261,8 @@ Section WithMap.
         forall store env : locals, locals_wf Gstore store -> locals_wf Genv env ->
           interp_command store env c = interp_command store env (elab nil (program ap)).
   Proof.
-    intros * H_Gs H_Ge H. eapply compile_sound; [ exact H_Gs | exact H_Ge | | | exact H ];
-      apply Forall_map, Forall_forall; intros.
-    1: apply pass_of_sound.
-    1: apply erase_dead_field_at_sound.
+    intros * H_Gs H_Ge H. eapply compile_sound; [ exact H_Gs | exact H_Ge | | | exact H ].
+    1: apply Forall_app; split; apply Forall_map, Forall_forall; intros; [ apply pass_of_sound | apply cleanup_pass_sound ].
+    1: apply Forall_map, Forall_forall; intros; apply erase_dead_field_at_sound.
   Qed.
 End WithMap.

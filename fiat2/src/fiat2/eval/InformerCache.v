@@ -57,7 +57,7 @@ Definition source : scommand :=
           SSkip))))).
 
 Definition rules : list rule :=
-  [ Guard; AndTrue; IfConst; CreateIdxs "items" [UniqIdx "key"; DictIdx "namespace"];
+  [ Guard; CreateIdxs "items" [UniqIdx "key"; DictIdx "namespace"];
     FoldCons; UniqDelete; UniqCrossDelete; DictDelete; DictRemove; AnnotateCollection; PushDownCollection;
     UniqLookup; DictLookup; UniqRead; DictRead ].
 
