@@ -127,8 +127,9 @@ Definition target : command :=
        (dispatch "rename"
           (CIf alias_free
              (CAssign "providers"
-                (ERecord [("idx", ERecord [("idx0", update_into "idx0" "id" delete_id);
-                                           ("idx1", update_into "idx1" "alias" delete_alias)])]))
+                (ERecord [("idx", ERecord [("idx0", update_into "idx0" "id" (idx_at "idx0"));
+                                           ("idx1", update_into "idx1" "alias"
+                                                      (EBinop ODelete (idx_at "idx1") (EAccess (EVar "_r") "alias")))])]))
              CSkip)
        (dispatch "remove"
           (CAssign "providers" (ERecord [("idx", ERecord [("idx0", delete_id); ("idx1", delete_alias)])]))

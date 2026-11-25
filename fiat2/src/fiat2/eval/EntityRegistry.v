@@ -17,7 +17,7 @@
      incrementally, and the list is erased. *)
 
 Require Import fiat2.Language fiat2.Value fiat2.Interpret fiat2.TypeSystem fiat2.TypeSound fiat2.Utils fiat2.Invariant fiat2.constraint.Surface fiat2.constraint.KeyCheck
-  fiat2.index.UniqueIndex fiat2.index.DictIndex fiat2.FlatmapForms fiat2.pipeline.Pipeline.
+  fiat2.index.UniqueIndex fiat2.index.DictIndex fiat2.index.Cleanup fiat2.FlatmapForms fiat2.pipeline.Pipeline.
 Require Import coqutil.Map.Interface coqutil.Map.SortedListString coqutil.Datatypes.Result.
 From Stdlib Require Import String List ZArith.
 Import ListNotations.
@@ -113,8 +113,6 @@ Definition insert_into (tag : string) (body : expr) := ELet (idx_at tag) "_acc" 
 
 Definition row_t := Some row_ty.
 
-Definition by_id := ESort LikeBag (probe "idx0" (field "entity_id")).
-
 Definition of_config_entry := ESort LikeBag (bucket "idx2" (field "config_entry_id")).
 
 Definition in_area := ESort LikeBag (bucket "idx4" (field "area_id")).
@@ -140,8 +138,10 @@ Definition update_rows (rows : expr) (tag attr : string) (new : expr) :=
   EFold rows (idx_at tag) "_tup" "_acc" (dict_update_body attr "e" new).
 
 Definition clear_area (tag attr : string) :=
-  EFold in_area (EFold in_area (idx_at tag) "_tup" "_acc" (uniq_remove_body attr)) "_tup" "_acc"
-    (uniq_insert_body attr "e" cleared).
+  EFold in_area (idx_at tag) "_tup" "_acc" (uniq_insert_body attr "e" cleared).
+
+Definition by_id_row (tag : string) (body : expr) :=
+  EOptMatch (EBinop OLookup (idx_at "idx0") (field "entity_id")) (idx_at tag) "_tup" (ELet (idx_at tag) "_acc" body).
 
 Definition dispatch (op : string) (c1 c2 : command) := CIf (op_is op) c1 c2.
 
@@ -173,12 +173,14 @@ Definition target : command :=
                 (insert_into "idx4" (dict_body "area_id" "_tup" "_acc" "_b" None)))
              CSkip)
        (dispatch "update"
-          (write (update_into "idx0" "entity_id" delete_id) (update_into "idx1" "uid" delete_uid)
-             (update_rows by_id "idx2" "config_entry_id" moved) (update_rows by_id "idx3" "device_id" moved)
-             (update_rows by_id "idx4" "area_id" moved))
+          (write (update_into "idx0" "entity_id" (idx_at "idx0")) (update_into "idx1" "uid" (idx_at "idx1"))
+             (by_id_row "idx2" (same_bucket_body "config_entry_id" "e" moved))
+             (by_id_row "idx3" (same_bucket_body "device_id" "e" moved))
+             (by_id_row "idx4" (dict_update_body "area_id" "e" moved)))
        (dispatch "remove"
-          (write delete_id delete_uid (remove_rows by_id "idx2" "config_entry_id")
-             (remove_rows by_id "idx3" "device_id") (remove_rows by_id "idx4" "area_id"))
+          (write delete_id delete_uid (by_id_row "idx2" (dict_remove_body "config_entry_id" "_tup" "_acc" "_b"))
+             (by_id_row "idx3" (dict_remove_body "device_id" "_tup" "_acc" "_b"))
+             (by_id_row "idx4" (dict_remove_body "area_id" "_tup" "_acc" "_b")))
        (dispatch "config_entry_removed"
           (write (EFold of_config_entry (idx_at "idx0") "_tup" "_acc" (uniq_remove_body "entity_id"))
              (EFold of_config_entry (idx_at "idx1") "_tup" "_acc" (uniq_remove_body "uid"))
@@ -186,7 +188,8 @@ Definition target : command :=
              (remove_rows of_config_entry "idx3" "device_id") (remove_rows of_config_entry "idx4" "area_id"))
        (dispatch "area_removed"
           (write (clear_area "idx0" "entity_id") (clear_area "idx1" "uid")
-             (update_rows in_area "idx2" "config_entry_id" cleared) (update_rows in_area "idx3" "device_id" cleared)
+             (EFold in_area (idx_at "idx2") "_tup" "_acc" (same_bucket_body "config_entry_id" "e" cleared))
+             (EFold in_area (idx_at "idx3") "_tup" "_acc" (same_bucket_body "device_id" "e" cleared))
              (update_rows in_area "idx4" "area_id" cleared))
        (dispatch "by_entity_id" (emitted (probe "idx0" (field "entity_id")))
        (dispatch "by_uid" (emitted (probe "idx1" (field "uid")))

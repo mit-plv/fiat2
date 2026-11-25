@@ -1,6 +1,6 @@
 Require Import fiat2.Language fiat2.Interpret fiat2.Value fiat2.TypeSystem fiat2.TypeSound fiat2.Utils
   fiat2.TransfSound fiat2.Invariant fiat2.constraint.Surface fiat2.constraint.GuardRules
-  fiat2.index.IndexInterface fiat2.index.CompoIndex fiat2.index.DictIndex fiat2.index.UniqueIndex
+  fiat2.index.IndexInterface fiat2.index.CompoIndex fiat2.index.DictIndex fiat2.index.UniqueIndex fiat2.index.Cleanup
   fiat2.rules.CollectionTransf fiat2.rules.BoolTransf fiat2.rules.EraseField.
 Require Import coqutil.Map.Interface coqutil.Datatypes.Result.
 From Stdlib Require Import List String DecimalString DecimalNat FinFun.
@@ -32,9 +32,11 @@ Variant rule :=
   | CreateIdxs (tbl : string) (ics : list index_choice).
 
 (* Rewrites that never slow a program down, all run in this order after the chosen rules *)
-Variant cleanup := AndTrue | IfConst.
+Variant cleanup :=
+  | ReuseLookup | KeepProbedKey | KeepKey | KeepKeyRows | SameBucket | SingleRow | AndTrue | IfConst.
 
-Definition cleanups : list cleanup := AndTrue :: IfConst :: nil.
+Definition cleanups : list cleanup :=
+  ReuseLookup :: KeepProbedKey :: KeepKey :: KeepKeyRows :: SameBucket :: SingleRow :: AndTrue :: IfConst :: nil.
 
 Record anno_program := { program : scommand; passes : list rule; erasures : list (string * string) }.
 
@@ -188,6 +190,12 @@ Section WithMap.
 
   Definition cleanup_expr_of (r : cleanup) : list invariant -> tenv -> expr -> expr :=
     match r with
+    | ReuseLookup => fun _ _ => reuse_lookup_head
+    | KeepProbedKey => keep_probed_key_rule
+    | KeepKey => fun _ _ => keep_key_head
+    | KeepKeyRows => fun _ _ => keep_key_rows_head
+    | SameBucket => fun _ _ => same_bucket_head
+    | SingleRow => fun _ _ => single_row_head
     | AndTrue => fun _ _ => and_true_head
     | IfConst => fun _ _ e => e
     end.
@@ -250,8 +258,16 @@ Section WithMap.
   Lemma cleanup_pass_sound : forall r, inv_transf_sound (locals := locals) (cleanup_pass r).
   Proof.
     intros. apply fold_command_with_ictx_sound.
-    1: destruct r; cbn [cleanup_expr_of]; [ apply expr_transf__ictx_rule_sound, and_true_head_sound | apply id_rule_sound ].
-    1: destruct r; cbn [cleanup_cmd_of]; [ apply id_cmd_rule_sound | apply inv_transf__ictx_cmd_rule_sound, if_const_head_sound ].
+    1: destruct r; cbn [cleanup_expr_of]; try apply id_rule_sound; try apply keep_probed_key_rule_sound;
+       apply expr_transf__ictx_rule_sound.
+    1: apply reuse_lookup_head_sound.
+    1: apply keep_key_head_sound.
+    1: apply keep_key_rows_head_sound.
+    1: apply same_bucket_head_sound.
+    1: apply single_row_head_sound.
+    1: apply and_true_head_sound.
+    1: destruct r; cbn [cleanup_cmd_of]; try apply id_cmd_rule_sound.
+       apply inv_transf__ictx_cmd_rule_sound, if_const_head_sound.
   Qed.
 
   Theorem compile_anno_sound : forall (Gstore Genv : tenv) ap c,

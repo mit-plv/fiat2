@@ -120,9 +120,10 @@ Definition update_into (tag attr : string) (deleted : expr) :=
     (ELet deleted "_acc" (ELet (ELet (EVar "_r") "a" renamed) "_tup" (uniq_body attr "_tup" "_acc"))).
 
 Definition clear_floor (tag attr : string) :=
-  EFold (ESort LikeBag on_floor)
-    (EFold (ESort LikeBag on_floor) (idx_at tag) "_tup" "_acc" (uniq_remove_body attr))
-    "_tup" "_acc" (uniq_insert_body attr "a" cleared).
+  EFold (ESort LikeBag on_floor) (idx_at tag) "_tup" "_acc" (uniq_insert_body attr "a" cleared).
+
+Definition by_id_row (body : expr) :=
+  EOptMatch (EBinop OLookup (idx_at "idx0") (field "id")) (idx_at "idx2") "_tup" (ELet (idx_at "idx2") "_acc" body).
 
 Definition dispatch (op : string) (c1 c2 : command) := CIf (op_is op) c1 c2.
 
@@ -148,14 +149,12 @@ Definition target : command :=
                 (insert_into "idx2" (dict_body "floor" "_tup" "_acc" "_b" None)))
              CSkip)
        (dispatch "delete"
-          (write delete_id delete_name
-             (EFold (ESort LikeBag (probe "idx0" (field "id"))) (idx_at "idx2") "_tup" "_acc"
-                (dict_remove_body "floor" "_tup" "_acc" "_b")))
+          (write delete_id delete_name (by_id_row (dict_remove_body "floor" "_tup" "_acc" "_b")))
        (dispatch "update"
           (CIf name_free
-             (write (update_into "idx0" "id" delete_id) (update_into "idx1" "name" delete_name)
-                (EFold (ESort LikeBag (probe "idx0" (field "id"))) (idx_at "idx2") "_tup" "_acc"
-                   (dict_update_body "floor" "a" renamed)))
+             (write (update_into "idx0" "id" (idx_at "idx0"))
+                (update_into "idx1" "name" (EBinop ODelete (idx_at "idx1") (EAccess (EVar "_r") "name")))
+                (by_id_row (dict_update_body "floor" "a" renamed)))
              CSkip)
        (dispatch "floor_removed"
           (write (clear_floor "idx0" "id") (clear_floor "idx1" "name")

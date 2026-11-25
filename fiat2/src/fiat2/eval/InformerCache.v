@@ -86,8 +86,8 @@ Definition write (i0 i1 : expr) := CAssign "items" (ERecord [("idx", ERecord [("
 
 Definition delete_key :=
   write (EBinop ODelete (idx_at "idx0") (field "key"))
-    (EFold (ESort LikeBag (probe "idx0" (field "key"))) (idx_at "idx1") "_tup" "_acc"
-       (dict_remove_body "namespace" "_tup" "_acc" "_b")).
+    (EOptMatch (EBinop OLookup (idx_at "idx0") (field "key")) (idx_at "idx1") "_tup"
+       (ELet (idx_at "idx1") "_acc" (dict_remove_body "namespace" "_tup" "_acc" "_b"))).
 
 Definition target : command :=
   CLetMut
