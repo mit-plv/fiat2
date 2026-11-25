@@ -1,0 +1,129 @@
+(* Inspired by: kubernetes/client-go tools/cache/thread_safe_store.go:257 @ 96596e7a; the namespace index at
+     tools/cache/index.go:85
+   Motivation: an informer keeps a local copy of every object of one kind in a cluster, up to 150,000 pods
+     (kubernetes/website docs/setup/best-practices/cluster-large.md), in a map by key plus named indexes from
+     an indexed value to the set of keys, maintained by hand on every write (updateSingleIndex :175,
+     deleteKeyFromIndex :242). Writes are add or update by key (:309, :313), which replaces the object with
+     that key if any, and delete by key (:333). Reads are by key (:363) and by namespace (:466). The key is
+     unique since it keys the map. Its hand-written maintenance has left a deleted object in an index when an
+     index function failed (kubernetes/kubernetes#43566), and kept emptied sets forever
+     (kubernetes/kubernetes#84959); here the indexes are proved to be those of the table.
+   Patterns: upsert by a unique attribute; point lookup by a unique attribute; group lookup by an attribute;
+     delete by a unique attribute; several indexes on one table; table replaced by its indexes.
+   Expected: every lookup is an index probe, every write maintains both indexes incrementally, dropping a
+     bucket when it empties, and the list is erased. *)
+
+Require Import fiat2.Language fiat2.Value fiat2.Interpret fiat2.TypeSystem fiat2.TypeSound fiat2.Utils fiat2.Invariant fiat2.constraint.Surface fiat2.constraint.KeyCheck
+  fiat2.index.UniqueIndex fiat2.index.DictIndex fiat2.FlatmapForms fiat2.pipeline.Pipeline.
+Require Import coqutil.Map.Interface coqutil.Map.SortedListString coqutil.Datatypes.Result.
+From Stdlib Require Import String List ZArith.
+Import ListNotations.
+Open Scope string_scope.
+
+Definition tenv := SortedListString.map type.
+
+Definition row_ty := TRecord [("key", TString); ("namespace", TString); ("object", TString)].
+
+Definition query_ty := TRecord [("key", TString); ("namespace", TString); ("object", TString); ("op", TString)].
+
+Definition Gstore : tenv := map.put map.empty "out" (TList (TBag row_ty)).
+
+Definition Genv : tenv := map.put map.empty "queries" (TList query_ty).
+
+Definition field (f : string) := EAccess (EVar "q") f.
+
+Definition op_is (op : string) := EBinop OEq (field "op") (EAtom (AString op)).
+
+Definition row_of_query := ERecord [("key", field "key"); ("namespace", field "namespace"); ("object", field "object")].
+
+Definition attr_is (attr : string) (k : expr) := EBinop OEq (EAccess (EVar "o") attr) k.
+
+Definition by_attr (attr : string) (k : expr) :=
+  EUnop OBagOfList (flatmap_filter_list (ELoc "items") "o" (attr_is attr k) "o" None None).
+
+Definition remove (k : expr) := flatmap_filter_list (ELoc "items") "o" (EUnop ONot (attr_is "key" k)) "o" None None.
+
+Definition emit (e : expr) := SAssign "out" (EBinop OCons e (ELoc "out")) SSkip.
+
+Definition source : scommand :=
+  SLetConstrained "items" row_ty [("_r", erase_annot (unique_cond "items" ["key"] row_ty))]
+    (SForeach (EVar "queries") "q"
+       (SIf (op_is "update")
+          (SSeq (SAssign "items" (remove (field "key")) SSkip)
+             (SAssign "items" (EBinop OCons row_of_query (ELoc "items")) SSkip))
+       (SIf (op_is "delete") (SAssign "items" (remove (field "key")) SSkip)
+       (SIf (op_is "get") (emit (by_attr "key" (field "key")))
+       (SIf (op_is "by_namespace") (emit (by_attr "namespace" (field "namespace")))
+          SSkip))))).
+
+Definition rules : list rule :=
+  [ Guard; AndTrue; IfConst; CreateIdxs "items" [UniqIdx "key"; DictIdx "namespace"];
+    FoldCons; UniqDelete; UniqCrossDelete; DictDelete; DictRemove; AnnotateCollection; PushDownCollection;
+    UniqLookup; DictLookup; UniqRead; DictRead ].
+
+Definition annotated := {| program := source; passes := rules; erasures := [("items", "tbl")] |}.
+
+Definition idx_at (tag : string) := EAccess (EAccess (ELoc "items") "idx") tag.
+
+Definition probe (tag : string) (k : expr) :=
+  EOptMatch (EBinop OLookup (idx_at tag) k) (EAtom (AEmptyBag None)) "_r"
+    (EBinop OBagInsert (EAtom (AEmptyBag None)) (EVar "_r")).
+
+Definition key_guard :=
+  ELet row_of_query "_pk_row" (EBinop OEq (probe "idx0" (EAccess (EVar "_pk_row") "key")) (EAtom (AEmptyBag None))).
+
+Definition insert_into (tag : string) (body : expr) := ELet (idx_at tag) "_acc" (ELet row_of_query "_tup" body).
+
+Definition row_t := Some row_ty.
+
+Definition row_tl := [("key", TString); ("namespace", TString); ("object", TString)].
+
+Definition dispatch (op : string) (c1 c2 : command) := CIf (op_is op) c1 c2.
+
+Definition emitted (e : expr) := CAssign "out" (EBinop OCons e (ELoc "out")).
+
+Definition write (i0 i1 : expr) := CAssign "items" (ERecord [("idx", ERecord [("idx0", i0); ("idx1", i1)])]).
+
+Definition delete_key :=
+  write (EBinop ODelete (idx_at "idx0") (field "key"))
+    (EFold (ESort LikeBag (probe "idx0" (field "key"))) (idx_at "idx1") "_tup" "_acc"
+       (dict_remove_body "namespace" "_tup" "_acc" "_b")).
+
+Definition target : command :=
+  CLetMut
+    (ERecord [("idx", ERecord [("idx0", uniq_fold "key" (EAtom (ANil row_t)));
+                               ("idx1", dict_fold "namespace" (EAtom (ANil row_t)))])])
+    "items"
+    (Some (TRecord [("idx", TRecord [("idx0", uniq_ty TString row_tl); ("idx1", dict_ty TString row_tl)])]))
+    nil
+    (CForeach (EVar "queries") "q"
+       (dispatch "update"
+          (CSeq delete_key
+             (CIf key_guard
+                (write (insert_into "idx0" (uniq_body "key" "_tup" "_acc"))
+                   (insert_into "idx1" (dict_body "namespace" "_tup" "_acc" "_b" None)))
+                CSkip))
+       (dispatch "delete" delete_key
+       (dispatch "get" (emitted (probe "idx0" (field "key")))
+       (dispatch "by_namespace"
+          (emitted (EOptMatch (EBinop OLookup (idx_at "idx1") (field "namespace")) (EAtom (AEmptyBag None)) "_b"
+                      (EVar "_b")))
+          CSkip))))).
+
+Example compiled : compile_anno Gstore Genv annotated = Success target.
+Proof. reflexivity. Qed.
+
+Definition locals := SortedListString.map value.
+
+#[local] Instance tenv_ok : map.ok tenv := SortedListString.ok type.
+
+#[local] Instance locals_ok : map.ok locals := SortedListString.ok value.
+
+Theorem target_sound :
+  well_typed Gstore Genv target /\
+    forall store env : locals, locals_wf Gstore store -> locals_wf Genv env ->
+      interp_command store env target = interp_command store env (elab nil source).
+Proof.
+  apply (compile_anno_sound Gstore Genv annotated); [ | | exact compiled ];
+    apply tenv_wf_step; try apply tenv_wf_empty; apply type_wf_comp_sound; reflexivity.
+Qed.

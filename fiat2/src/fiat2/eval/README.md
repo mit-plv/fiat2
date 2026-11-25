@@ -39,6 +39,7 @@ output location `out`. Experiments scale by the generated queries: the initial a
 | update by a unique attribute | a write changes the row whose unique attribute equals a given value |
 | update by an attribute | a write changes the rows whose attribute, not unique, equals a given value |
 | delete by a unique attribute | a write removes the row whose unique attribute equals a given value |
+| upsert by a unique attribute | a write removes the row whose unique attribute equals a given value, if any, then inserts a new row with that value |
 | several indexes on one table | one table is read through more than one index |
 | table replaced by its indexes | no read needs the table itself, so only its indexes are stored |
 
@@ -48,3 +49,4 @@ output location `out`. Experiments scale by the generated queries: the initial a
 |---|---|---|
 | `ProviderRegistry.v` | Keycloak `CachedRealm.java` | unique-key check on insert; unique-key check on update; point lookup by a unique attribute; update by a unique attribute; delete by a unique attribute; several indexes on one table; table replaced by its indexes |
 | `AreaRegistry.v` | Home Assistant `area_registry.py` | unique-key check on insert; unique-key check on update; point lookup by a unique attribute; group lookup by an attribute; update by a unique attribute; update by an attribute; delete by a unique attribute; several indexes on one table; table replaced by its indexes |
+| `InformerCache.v` | Kubernetes client-go `thread_safe_store.go` | upsert by a unique attribute; point lookup by a unique attribute; group lookup by an attribute; delete by a unique attribute; several indexes on one table; table replaced by its indexes |
