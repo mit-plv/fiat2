@@ -55,6 +55,17 @@ Definition pk_scan : string := "_pk_scan".
 Definition unique_guard_let (tbl : string) (attrs : list string) (row : expr) : expr :=
   ELet row pk_row (fresh_guard tbl pk_scan attrs (EVar pk_row)).
 
+(* No row of tbl, scanned with x, has k on attr *)
+Definition absent_guard (tbl x attr : string) (k : expr) : expr :=
+  EBinop OEq (flatmap_filter_bag (EUnop OBagOfList (ELoc tbl)) x (EBinop OEq (EAccess (EVar x) attr) k) x None None)
+    (EAtom (AEmptyBag None)).
+
+(* A foreign key: the attribute attr of row r, if set, is ref_attr of some row of ref *)
+Definition fk_cond_at (ref ref_attr attr r c k : string) : expr :=
+  EOptMatch (EAccess (EVar r) attr) (EAtom (ABool true)) k (EUnop ONot (absent_guard ref c ref_attr (EVar k))).
+
+Definition foreign_key_cond (ref ref_attr attr : string) : expr := fk_cond_at ref ref_attr attr "_r" "_c" "_k".
+
 Section WithMap.
   Notation value := (value).
   Context {tenv : map.map string type} {tenv_ok : map.ok tenv}.
@@ -551,5 +562,91 @@ Section WithMap.
     1: exact E_tbl.
     1: rewrite interp_EVar; unfold get_local; rewrite map.get_put_same; exact E_row.
     1: exact H_rec.
+  Qed.
+
+  Lemma absent_guard_ty : forall tbl x attr rt t k (Gstore Genv : tenv),
+      type_wf (TRecord rt) -> map.get Gstore tbl = Some (TList (TRecord rt)) ->
+      access_record rt attr = Success t -> type_of Gstore Genv k t -> free_immut_in x k = false ->
+      type_of Gstore Genv (absent_guard tbl x attr k) TBool.
+  Proof.
+    intros * H_rt H_tbl H_a H_k H_fr. unfold absent_guard.
+    econstructor; [ apply TyOEq | | constructor; apply TyAEmptyBag'; exact H_rt ].
+    econstructor.
+    1: econstructor; [ constructor | constructor; exact H_tbl ].
+    econstructor.
+    1:{ econstructor; [ apply TyOEq | | apply not_free_immut_put_ty2; [ exact H_fr | exact H_k ] ].
+        econstructor; [ constructor; apply map.get_put_same | exact H_a ]. }
+    1:{ econstructor; [ apply TyOBagInsert | constructor; apply TyAEmptyBag'; exact H_rt | ].
+        constructor; apply map.get_put_same. }
+    1: constructor; apply TyAEmptyBag'; exact H_rt.
+  Qed.
+
+  Lemma interp_absent_guard : forall tbl x attr k (store env : locals) l,
+      free_immut_in x k = false -> map.get store tbl = Some (VList l) ->
+      interp_expr store env (absent_guard tbl x attr k)
+      = VBool (negb (existsb (fun v => value_eqb (row_key attr v) (interp_expr store env k)) l)).
+  Proof.
+    intros * H_fr E_tbl. unfold absent_guard.
+    assert (E_bag : interp_expr store env (EUnop OBagOfList (ELoc tbl)) = VBag (list_to_bag l))
+      by (cbn [interp_expr]; unfold get_local; rewrite E_tbl; reflexivity).
+    rewrite interp_EBinop, interp_flatmap_filter_bag, E_bag, interp_EAtom.
+    cbn [interp_atom interp_binop]. f_equal.
+    set (P := fun v => value_eqb (row_key attr v) (interp_expr store env k)).
+    erewrite filter_ext with (g := P).
+    2:{ intro v. rewrite interp_eq_key by exact H_fr. reflexivity. }
+    destruct (existsb P l) eqn:E.
+    1:{ apply existsb_exists in E as [ w [ H_w E_w ] ].
+        destruct (value_eqb _ _) eqn:E_b; [ exfalso | reflexivity ].
+        apply value_eqb_eq in E_b. injection E_b as E_b. apply list_to_bag_nil in E_b.
+        assert (H_in : In w (filter P (bag_to_list (list_to_bag l)))).
+        1:{ apply filter_In; split; [ | exact E_w ].
+            eapply Permutation_in; [ apply Permutation_sym, list_to_bag_to_list_Permutation | exact H_w ]. }
+        rewrite E_b in H_in. destruct H_in. }
+    1:{ destruct (filter P (bag_to_list (list_to_bag l))) as [ | w ws ] eqn:E_f; [ exact (value_eqb_refl _) | ].
+        exfalso.
+        assert (H_in : In w (filter P (bag_to_list (list_to_bag l)))) by (rewrite E_f; left; reflexivity).
+        apply filter_In in H_in as [ H_w E_w ].
+        assert (existsb P l = true); [ | congruence ].
+        apply existsb_exists. exists w. split; [ | exact E_w ].
+        eapply Permutation_in; [ apply list_to_bag_to_list_Permutation | exact H_w ]. }
+  Qed.
+
+  Lemma fk_cond_iff : forall ref ref_attr attr r c k (store : locals) cs v,
+      c <> k -> map.get store ref = Some (VList cs) ->
+      interp_expr store (map.put map.empty r v) (fk_cond_at ref ref_attr attr r c k) = VBool true
+      <-> row_key attr v = VOption None
+          \/ exists j, row_key attr v = VOption (Some j)
+                       /\ existsb (fun w => value_eqb (row_key ref_attr w) j) cs = true.
+  Proof.
+    intros * H_ck E_ref. unfold fk_cond_at.
+    rewrite interp_EOptMatch, interp_EAccess, interp_EVar. unfold get_local. rewrite map.get_put_same.
+    change (match v with VRecord fs => record_proj attr fs | _ => VUnit end) with (row_key attr v).
+    destruct (row_key attr v) as [ | | | [ j | ] | | | | | | ];
+      try (split; [ discriminate | intros [ H | (j & H & _) ]; discriminate ]).
+    1:{ rewrite interp_EUnop, (interp_absent_guard ref c ref_attr (EVar k) _ _ cs).
+        2: cbn [free_immut_in]; apply String.eqb_neq; exact H_ck.
+        2: exact E_ref.
+        rewrite interp_EVar. unfold get_local. rewrite map.get_put_same. cbn [interp_unop].
+        rewrite Bool.negb_involutive. split.
+        1: intro H; injection H as H; right; exists j; split; [ reflexivity | exact H ].
+        1: intros [ H | (j' & H & E) ]; [ discriminate | injection H as <-; rewrite E; reflexivity ]. }
+    1: rewrite interp_EAtom; split; [ intros _; left; reflexivity | reflexivity ].
+  Qed.
+
+  Lemma fk_cond_row_key : forall ref ref_attr attr r c k (store : locals) v v',
+      r <> k -> row_key attr v = row_key attr v' ->
+      interp_expr store (map.put map.empty r v) (fk_cond_at ref ref_attr attr r c k)
+      = interp_expr store (map.put map.empty r v') (fk_cond_at ref ref_attr attr r c k).
+  Proof.
+    intros * H_rk E. unfold fk_cond_at.
+    rewrite !interp_EOptMatch, !interp_EAccess, !interp_EVar. unfold get_local. rewrite !map.get_put_same.
+    change (match v with VRecord fs => record_proj attr fs | _ => VUnit end) with (row_key attr v).
+    change (match v' with VRecord fs => record_proj attr fs | _ => VUnit end) with (row_key attr v').
+    rewrite E. destruct (row_key attr v') as [ | | | [ j | ] | | | | | | ]; try reflexivity.
+    assert (H_fr : free_immut_in r (EUnop ONot (absent_guard ref c ref_attr (EVar k))) = false).
+    1:{ unfold absent_guard. cbn [free_immut_in]. apply String.eqb_neq in H_rk. rewrite H_rk.
+        destruct (String.eqb r c); reflexivity. }
+    rewrite !(coqutil.Map.Properties.map.put_put_diff _ r k) by exact H_rk.
+    rewrite <- !(not_free_immut_put_sem _ r store _ _ H_fr). reflexivity.
   Qed.
 End WithMap.

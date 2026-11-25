@@ -16,7 +16,13 @@ Local Open Scope bool_scope.
    - a key is tested at an update by another key by a lookup of the updated
      row's new key, and needs no test if the update keeps it;
    - a key needs no test at a write that replaces the rows with key k on ka by
-     one row with key k, if ka is among its attributes. *)
+     one row with key k, if ka is among its attributes;
+   - a foreign key needs no test at an update that keeps the referencing
+     attribute.
+
+   At a write to the table a foreign key refers to, an insert needs no test,
+   and a delete by the referenced attribute is tested by a lookup of the
+   deleted key among the referencing rows. *)
 
 Definition cons_onto (tbl : string) (e : expr) : option expr :=
   match e with
@@ -150,6 +156,18 @@ Definition keyed_by (row : expr) (ka : string) (k : expr) : bool :=
   | None => false
   end.
 
+(* The foreign key a constraint on rows named row declares, if it is one *)
+Definition fk_of (row : string) (cond : expr) : option (string * string * string) :=
+  match cond with
+  | EOptMatch (EAccess (EVar r) attr) _ k
+      (EUnop ONot (EBinop OEq (EFlatmap LikeBag (EUnop OBagOfList (ELoc ref)) c
+                                 (EIf (EBinop OEq (EAccess _ ref_attr) _) _ _)) _)) =>
+      if String.eqb r row && negb (String.eqb c k) && negb (String.eqb r k)
+         && expr_eqb (erase_annot cond) (erase_annot (fk_cond_at ref ref_attr attr r c k))
+      then Some (ref, ref_attr, attr) else None
+  | _ => None
+  end.
+
 Definition cheap_guard (ictx : list invariant) (row_ty : type) (tbl row : string) (cond e : expr) : option expr :=
   match classify_write tbl e with
   | WCons r | WSnoc r =>
@@ -170,7 +188,11 @@ Definition cheap_guard (ictx : list invariant) (row_ty : type) (tbl row : string
                  then Some (update_guard tbl attrs x ka k new) else None
         | None => None
         end
-      else None
+      else
+        match fk_of row cond with
+        | Some (_, _, attr) => if preserves [attr] x new then Some (EAtom (ABool true)) else None
+        | None => None
+        end
   | WUpsert r _ ka k =>
       if loc_in tbl cond then
         match key_of row_ty tbl row cond with
@@ -298,6 +320,22 @@ Proof.
   injection E as <- <- <- <-. eauto.
 Qed.
 
+Lemma fk_of_spec : forall row cond ref ref_attr attr,
+    fk_of row cond = Some (ref, ref_attr, attr) ->
+    exists c k, c <> k /\ row <> k /\ erase_annot cond = erase_annot (fk_cond_at ref ref_attr attr row c k).
+Proof.
+  unfold fk_of; intros * H.
+  repeat lazymatch type of H with
+    | (match ?y with _ => _ end) = _ => destruct y eqn:?; try discriminate
+    end.
+  lazymatch goal with
+    E : (_ && _)%bool = true |- _ =>
+      repeat rewrite Bool.andb_true_iff in E; destruct E as [ [ [ E1 E2 ] E3 ] E4 ]
+  end.
+  apply String.eqb_eq in E1; subst. apply Bool.negb_true_iff, String.eqb_neq in E2, E3.
+  apply expr_eqb_true in E4. injection H as <- <- <-. eauto.
+Qed.
+
 Lemma nodupb_NoDup : forall l, nodupb l = true -> NoDup l.
 Proof.
   induction l as [ | a l IH ]; cbn; intro H; [ constructor | ].
@@ -391,6 +429,25 @@ Section WithMap.
   Context {tenv : map.map string type} {tenv_ok : map.ok tenv}.
   Context {locals : map.map string value} {locals_ok : map.ok locals}.
 
+  (* The guard of a write e to ref for a foreign key from attr of tbl to ref_attr of ref *)
+  Definition ref_guard (Gstore : tenv) (tbl attr ref ref_attr : string) (e : expr) : option expr :=
+    match map.get Gstore tbl, map.get Gstore ref with
+    | Some (TList (TRecord rt)), Some (TList (TRecord rt')) =>
+        match classify_write ref e with
+        | WCons _ | WSnoc _ => Some (EAtom (ABool true))
+        | WFilter x (EUnop ONot (EBinop OEq (EAccess (EVar x') a) k)) =>
+            match access_record rt attr, access_record rt' ref_attr with
+            | Success (TOption t), Success t' =>
+                if String.eqb x x' && String.eqb a ref_attr && type_eqb t t'
+                   && negb (free_immut_in x k) && negb (free_immut_in pk_scan k)
+                then Some (absent_guard tbl pk_scan attr (EUnop OSome k)) else None
+            | _, _ => None
+            end
+        | _ => None
+        end
+    | _, _ => None
+    end.
+
   Definition cheap_for (ictx : list invariant) (Gstore : tenv) (e g : expr) (i : invariant) : option expr :=
     match i with
     | ConstraintInv tbl nil row cond =>
@@ -399,7 +456,13 @@ Section WithMap.
           | Some (TList row_ty) => cheap_guard ictx row_ty tbl row cond e
           | _ => None
           end
-        else None
+        else
+          match fk_of row cond with
+          | Some (ref, ref_attr, attr) =>
+              if negb (String.eqb ref tbl) && expr_eqb (erase_annot g) (erase_annot (inv_guard ref e i))
+              then ref_guard Gstore tbl attr ref ref_attr e else None
+          | None => None
+          end
     | _ => None
     end.
 
@@ -435,23 +498,45 @@ Section WithMap.
 
   Lemma cheap_for_spec : forall ictx Gstore e g i g',
       cheap_for ictx Gstore e g i = Some g' ->
-      exists tbl row cond row_ty,
-        i = ConstraintInv tbl nil row cond /\ erase_annot g = erase_annot (inv_guard tbl e i) /\
-          map.get Gstore tbl = Some (TList row_ty) /\ cheap_guard ictx row_ty tbl row cond e = Some g'.
+      exists tbl row cond,
+        i = ConstraintInv tbl nil row cond /\
+          ((erase_annot g = erase_annot (inv_guard tbl e i) /\
+              exists row_ty, map.get Gstore tbl = Some (TList row_ty) /\ cheap_guard ictx row_ty tbl row cond e = Some g')
+           \/ exists ref ref_attr attr,
+               fk_of row cond = Some (ref, ref_attr, attr) /\ ref <> tbl /\
+                 erase_annot g = erase_annot (inv_guard ref e i) /\ ref_guard Gstore tbl attr ref ref_attr e = Some g').
   Proof.
     unfold cheap_for; intros * H.
     destruct i as [ tbl [ | ] row cond | ]; try discriminate.
-    destruct (expr_eqb (erase_annot g) _) eqn:E; try discriminate. apply expr_eqb_true in E.
-    destruct (map.get Gstore tbl) as [ [] | ] eqn:E_t; try discriminate.
-    do 4 eexists; split; [ reflexivity | split; [ exact E | split; eassumption ] ].
+    exists tbl, row, cond. split; [ reflexivity | ].
+    destruct (expr_eqb (erase_annot g) _) eqn:E.
+    1:{ apply expr_eqb_true in E. left. split; [ exact E | ].
+        destruct (map.get Gstore tbl) as [ [] | ] eqn:E_t; try discriminate. eauto. }
+    right. destruct (fk_of row cond) as [ [ [ ref ref_attr ] attr ] | ] eqn:E_fk; [ | discriminate ].
+    destruct (negb _ && _) eqn:E_c; [ | discriminate ].
+    apply Bool.andb_true_iff in E_c as [ E_r E_g ]. apply Bool.negb_true_iff, String.eqb_neq in E_r.
+    apply expr_eqb_true in E_g. exists ref, ref_attr, attr. eauto.
   Qed.
 
-  Lemma guard_ty_bool : forall (Gstore Genv : tenv) tbl e x g2 row cond t,
+  Lemma ref_guard_ref : forall Gstore tbl attr ref ref_attr e g',
+      ref_guard Gstore tbl attr ref ref_attr e = Some g' ->
+      exists rt rt', map.get Gstore tbl = Some (TList rt) /\ map.get Gstore ref = Some (TList rt')
+                     /\ classify_write ref e <> WOther.
+  Proof.
+    unfold ref_guard; intros * H.
+    repeat lazymatch type of H with
+      | (match ?y with _ => _ end) = _ => destruct y eqn:?; try discriminate
+      end.
+    all: subst.
+    all: do 2 eexists; split; [ reflexivity | split; [ reflexivity | congruence ] ].
+  Qed.
+
+  Lemma guard_ty_bool : forall (Gstore Genv : tenv) y tbl e x g2 row cond t,
       type_of Gstore Genv (ELet e x g2) t ->
-      erase_annot (ELet e x g2) = erase_annot (inv_guard tbl e (ConstraintInv tbl nil row cond)) ->
+      erase_annot (ELet e x g2) = erase_annot (inv_guard y e (ConstraintInv tbl nil row cond)) ->
       t = TBool /\ exists te, type_of Gstore Genv e te.
   Proof.
-    intros * H H_er. cbn [inv_guard] in H_er. rewrite eqb_refl in H_er.
+    intros * H H_er. cbn [inv_guard] in H_er.
     destruct g2; cbn [access_path erase_annot] in H_er; try discriminate H_er.
     lazymatch type of H with
     | type_of _ _ (ELet _ _ (EFold _ ?i _ _ _)) _ => destruct i; cbn [erase_annot] in H_er; try discriminate H_er
@@ -728,7 +813,9 @@ Section WithMap.
         injection H_c as <-. econstructor; [ eapply classify_write_upsert_row_ty; eassumption | ].
         eapply type_of_strengthen; [ exact H_cond | apply map_incl_refl | ].
         apply (map_incl_step string_dec); apply map_incl_empty. }
-    4:{ destruct (loc_in tbl cond); try discriminate.
+    4:{ destruct (loc_in tbl cond).
+        2:{ destruct (fk_of row cond) as [ [ [ ? ? ] attr ] | ]; [ | discriminate ].
+            destruct (preserves [attr] x new); [ | discriminate ]. injection H_c as <-. repeat constructor. }
         destruct (key_of row_ty tbl row cond) as [ attrs | ] eqn:E_k; try discriminate.
         destruct (preserves attrs x new); [ injection H_c as <-; repeat constructor | ].
         destruct (is_key_on ictx row_ty tbl ka && _ && _ && _) eqn:E_f; try discriminate. injection H_c as <-.
@@ -925,9 +1012,31 @@ Section WithMap.
             cbn [interp_expr interp_atom]. split; [ intros _ | reflexivity ].
             apply NoDup_map_filter; exact H_inv. } }
     (* a condition that does not read the table *)
-    destruct (classify_write tbl e) as [ r | r | x p | x ka k new | r x ka k | ] eqn:E_w; try discriminate;
-      injection H_c as <-.
-    all: rewrite (inv_holds_nil_iff tbl row cond store l E_tbl) in H_inv.
+    rewrite (inv_holds_nil_iff tbl row cond store l E_tbl) in H_inv.
+    destruct (classify_write tbl e) as [ r | r | x p | x ka k new | r x ka k | ] eqn:E_w; try discriminate.
+    4:{ destruct (fk_of row cond) as [ [ [ ref ref_attr ] attr ] | ] eqn:E_fk; [ | discriminate ].
+        destruct (preserves [attr] x new) eqn:E_p; [ | discriminate ]. injection H_c as <-.
+        apply fk_of_spec in E_fk as (c & kk & H_ck & H_rk & E_cond).
+        apply classify_write_update in E_w.
+        destruct (update_of_ty _ _ _ _ _ _ _ _ _ E_w H_e) as (rt & kat & E_t & H_tl & H_new & H_ka & H_k).
+        injection E_t as ->.
+        rewrite (interp_update_of _ _ _ _ _ _ store env E_w), interp_ELoc. unfold get_local. rewrite E_tbl.
+        rewrite row_only_holds_iff by exact E_loc.
+        rewrite interp_EAtom. cbn [interp_atom]. split; [ intros _ | reflexivity ].
+        apply Forall_map, Forall_forall. intros v H_v.
+        pose proof (proj1 (Forall_forall _ _) H_inv v H_v) as H_vi.
+        cbv beta in H_vi |- *. destruct (value_eqb _ _); [ | exact H_vi ].
+        rewrite <- (interp_erase_annot cond), E_cond, interp_erase_annot in H_vi |- *.
+        rewrite <- H_vi. apply fk_cond_row_key; [ exact H_rk | ].
+        destruct (type_of_value_record _ _ (proj1 (Forall_forall _ _) H_l v H_v)) as [ rc -> ].
+        destruct (type_of_value_record (interp_expr store (map.put env x (VRecord rc)) new) rt) as [ rcn E_n ].
+        1:{ eapply type_sound; [ exact H_new | exact H_Gs | | exact H_store | ].
+            1: apply tenv_wf_step; [ exact H_Ge | exact H_rt ].
+            apply locals_wf_step; [ exact H_env | exact (proj1 (Forall_forall _ _) H_l _ H_v) ]. }
+        pose proof (preserves_sound [attr] x new Gstore Genv rt store env rc rcn E_p H_new E_n) as E_kk.
+        apply row_keys_eq_iff in E_kk; [ | constructor; [ intros [] | constructor ] ].
+        inversion E_kk; subst. rewrite E_n. cbn [row_key]. symmetry. assumption. }
+    all: injection H_c as <-.
     1:{ rewrite (E_cons r eq_refl), row_only_holds_iff by exact E_loc.
         rewrite (interp_ELet_row Gstore row row_ty cond r store env H_Gs H_rt H_cond H_store
                    (H_rv r (or_introl eq_refl))).
@@ -949,6 +1058,131 @@ Section WithMap.
   Qed.
 
 
+  Lemma filter_key_ty : forall (Gstore Genv : tenv) ref x ka k t1 t2 rt' t' te,
+      map.get Gstore ref = Some (TList (TRecord rt')) -> access_record rt' ka = Success t' ->
+      free_immut_in x k = false ->
+      type_of Gstore Genv
+        (flatmap_filter_list (ELoc ref) x (EUnop ONot (EBinop OEq (EAccess (EVar x) ka) k)) x t1 t2) te ->
+      type_of Gstore Genv k t'.
+  Proof.
+    intros * H_ref H_a H_fr H_e.
+    inversion H_e; subst.
+    lazymatch goal with H : type_of _ _ (ELoc _) _ |- _ => inversion H; subst; clear H end.
+    lazymatch goal with H : type_of _ _ (EIf _ _ _) _ |- _ => inversion H; subst; clear H end.
+    lazymatch goal with H : type_of _ _ (EUnop ONot _) _ |- _ => inversion H; subst; clear H end.
+    lazymatch goal with H : type_of_unop ONot _ _ |- _ => inversion H; subst; clear H end.
+    lazymatch goal with H : type_of _ _ (EBinop OEq _ _) _ |- _ => inversion H; subst; clear H end.
+    lazymatch goal with H : type_of_binop OEq _ _ _ |- _ => inversion H; subst; clear H end.
+    lazymatch goal with H : type_of _ _ (EAccess _ _) _ |- _ => inversion H; subst; clear H end.
+    lazymatch goal with H : type_of _ _ (EVar _) _ |- _ => inversion H; subst; clear H end.
+    rewrite map.get_put_same in *.
+    lazymatch goal with H : type_of _ (map.put _ x _) k _ |- _ => apply (not_free_immut_put_ty _ _ _ _ _ _ H_fr) in H end.
+    lazymatch goal with
+      H : type_of _ _ k ?t |- _ => replace t' with t; [ exact H | ]
+    end.
+    assert (rt' = tl) by congruence. subst. congruence.
+  Qed.
+
+  Lemma ref_guard_ty : forall (Gstore Genv : tenv) tbl attr ref ref_attr e g' te,
+      tenv_wf Gstore -> type_of Gstore Genv e te ->
+      ref_guard Gstore tbl attr ref ref_attr e = Some g' -> type_of Gstore Genv g' TBool.
+  Proof.
+    intros * H_Gs H_e H_c. unfold ref_guard in H_c.
+    repeat lazymatch type of H_c with
+      | (match ?y with _ => _ end) = _ => destruct y eqn:?; try discriminate
+      end.
+    all: subst; injection H_c as <-.
+    1,2: repeat constructor.
+    lazymatch goal with
+      E : (_ && _)%bool = true |- _ =>
+        repeat rewrite Bool.andb_true_iff in E; destruct E as [ [ [ [ E1 E2 ] E3 ] E4 ] E5 ]
+    end.
+    apply String.eqb_eq in E1, E2; subst. apply type_eqb_eq in E3; subst. apply Bool.negb_true_iff in E4, E5.
+    lazymatch goal with E : classify_write ref e = WFilter _ _ |- _ => apply classify_write_filter in E as (t1 & t2 & ->) end.
+    eapply absent_guard_ty.
+    1: lazymatch goal with E : map.get Gstore tbl = Some ?t |- _ => pose proof (H_Gs _ _ E) as H_w; inversion H_w; eassumption end.
+    1: eassumption.
+    1: eassumption.
+    1: eapply TyEUnop; [ apply TyOSome | eapply filter_key_ty; [ | | | exact H_e ]; eassumption ].
+    1: cbn [free_immut_in]; exact E5.
+  Qed.
+
+  Lemma ref_guard_iff : forall (Gstore : tenv) tbl row cond ref ref_attr attr e g' (store env : locals),
+      fk_of row cond = Some (ref, ref_attr, attr) -> ref <> tbl ->
+      ref_guard Gstore tbl attr ref ref_attr e = Some g' ->
+      locals_wf Gstore store -> inv_holds store (ConstraintInv tbl nil row cond) ->
+      interp_expr store env g' = VBool true <->
+        inv_holds (map.put store ref (interp_expr store env e)) (ConstraintInv tbl nil row cond).
+  Proof.
+    intros * H_fk H_ne H_c H_store H_inv.
+    apply fk_of_spec in H_fk as (c & k & H_ck & H_rk & E_cond).
+    assert (E_sem : forall (s : locals) v, interp_expr s (map.put map.empty row v) cond
+                                           = interp_expr s (map.put map.empty row v) (fk_cond_at ref ref_attr attr row c k))
+      by (intros; rewrite <- (interp_erase_annot cond), E_cond, interp_erase_annot; reflexivity).
+    destruct (ref_guard_ref _ _ _ _ _ _ _ H_c) as (rt & rt' & H_tbl & H_ref & _).
+    destruct (locals_wf_list Gstore store tbl rt H_store H_tbl) as [ l [ E_l _ ] ].
+    destruct (locals_wf_list Gstore store ref rt' H_store H_ref) as [ cs [ E_cs _ ] ].
+    rewrite (inv_holds_nil_iff tbl row cond store l E_l) in H_inv.
+    rewrite (inv_holds_nil_iff tbl row cond _ l) by (rewrite map.get_put_diff by congruence; exact E_l).
+    rewrite Forall_forall in H_inv |- *.
+    destruct (interp_write ref e store env cs E_cs) as [ E_cons [ E_snoc _ ] ].
+    unfold ref_guard in H_c.
+    repeat lazymatch type of H_c with
+      | (match ?y with _ => _ end) = _ => destruct y eqn:?; try discriminate
+      end.
+    all: subst; injection H_c as <-.
+    1:{ lazymatch goal with E : classify_write ref e = WCons ?r |- _ => rewrite (E_cons r eq_refl) end.
+        rewrite interp_EAtom. split; [ intros _ | reflexivity ].
+        intros r H_r. specialize (H_inv r H_r). rewrite E_sem in H_inv |- *.
+        rewrite (fk_cond_iff _ _ _ _ _ _ store cs) in H_inv by assumption.
+        rewrite (fk_cond_iff _ _ _ _ _ _ _ (_ :: cs)) by first [ exact H_ck | apply map.get_put_same ].
+        destruct H_inv as [ H | (j & H & E) ]; [ left; exact H | right; exists j; split; [ exact H | ] ].
+        cbn [existsb]. rewrite E. apply Bool.orb_true_r. }
+    1:{ lazymatch goal with E : classify_write ref e = WSnoc ?r |- _ => rewrite (E_snoc r eq_refl) end.
+        rewrite interp_EAtom. split; [ intros _ | reflexivity ].
+        intros r H_r. specialize (H_inv r H_r). rewrite E_sem in H_inv |- *.
+        rewrite (fk_cond_iff _ _ _ _ _ _ store cs) in H_inv by assumption.
+        rewrite (fk_cond_iff _ _ _ _ _ _ _ (cs ++ _)) by first [ exact H_ck | apply map.get_put_same ].
+        destruct H_inv as [ H | (j & H & E) ]; [ left; exact H | right; exists j; split; [ exact H | ] ].
+        rewrite existsb_app, E. reflexivity. }
+    lazymatch goal with
+      E : (_ && _)%bool = true |- _ =>
+        repeat rewrite Bool.andb_true_iff in E; destruct E as [ [ [ [ E1 E2 ] _ ] E4 ] E5 ]
+    end.
+    apply String.eqb_eq in E1, E2; subst. apply Bool.negb_true_iff in E4, E5.
+    lazymatch goal with E : classify_write ref e = WFilter _ _ |- _ => apply classify_write_filter in E as (t1 & t2 & ->) end.
+    lazymatch goal with
+      |- context[EBinop OEq (EAccess (EVar ?x) ref_attr) ?k0] =>
+        rewrite interp_filter_list with (g := fun v => negb (value_eqb (row_key ref_attr v) (interp_expr store env k0)));
+        [ | intros v; rewrite interp_EUnop, interp_eq_key by exact E4; reflexivity ];
+        set (K := interp_expr store env k0)
+    end.
+    rewrite interp_ELoc. unfold get_local. rewrite E_cs.
+    rewrite (interp_absent_guard tbl pk_scan attr _ store env l) by (first [ exact E_l | cbn [free_immut_in]; exact E5 ]).
+    rewrite interp_EUnop. cbn [interp_unop]. fold K.
+    split.
+    1:{ intros H_g r H_r. injection H_g as H_g. apply Bool.negb_true_iff in H_g.
+        specialize (H_inv r H_r). rewrite E_sem in H_inv |- *.
+        rewrite (fk_cond_iff _ _ _ _ _ _ store cs) in H_inv by assumption.
+        rewrite (fk_cond_iff _ _ _ _ _ _ _ (filter _ cs)) by first [ exact H_ck | apply map.get_put_same ].
+        destruct H_inv as [ H | (j & H & E) ]; [ left; exact H | right; exists j; split; [ exact H | ] ].
+        apply existsb_exists in E as (w & H_w & E_w). apply existsb_exists. exists w. split; [ | exact E_w ].
+        apply filter_In. split; [ exact H_w | ]. cbv beta. apply Bool.negb_true_iff.
+        apply value_eqb_eq in E_w. rewrite E_w.
+        destruct (value_eqb j K) eqn:E_j; [ exfalso | reflexivity ].
+        apply value_eqb_eq in E_j. subst j.
+        assert (H_ex : existsb (fun v => value_eqb (row_key attr v) (VOption (Some K))) l = true); [ | congruence ].
+        apply existsb_exists. exists r. split; [ exact H_r | rewrite H; apply value_eqb_true_iff; congruence ]. }
+    1:{ intros H_new. f_equal. apply Bool.negb_true_iff.
+        destruct (existsb _ l) eqn:E; [ exfalso | reflexivity ].
+        apply existsb_exists in E as (r & H_r & E_r). apply value_eqb_eq in E_r.
+        specialize (H_new r H_r). rewrite E_sem in H_new.
+        rewrite (fk_cond_iff _ _ _ _ _ _ _ (filter _ cs)) in H_new by first [ exact H_ck | apply map.get_put_same ].
+        rewrite E_r in H_new. destruct H_new as [ H | (j & H & E) ]; [ discriminate | injection H as <- ].
+        apply existsb_exists in E as (w & H_w & E_w). apply filter_In in H_w as [ _ H_w ].
+        rewrite E_w in H_w. discriminate. }
+  Qed.
+
   Lemma bool_value_eq : forall v1 v2,
       type_of_value v1 TBool -> type_of_value v2 TBool ->
       (v1 = VBool true <-> v2 = VBool true) -> v1 = v2.
@@ -969,8 +1203,24 @@ Section WithMap.
   Proof.
     intros * H_Gs H_Ge H_ictx H_g H_f.
     apply find_cheap_spec in H_f as [ i [ H_in H_i ] ].
-    apply cheap_for_spec in H_i as (tbl & row & cond & row_ty & -> & E_g & H_tbl & H_c).
+    apply cheap_for_spec in H_i as (tbl & row & cond & -> & H_i).
     pose proof (proj1 (Forall_forall _ _) H_ictx _ H_in) as H_wf.
+    destruct H_i as [ (E_g & row_ty & H_tbl & H_c) | (ref & ref_attr & attr & H_fk & H_ne & E_g & H_c) ].
+    2:{ destruct (guard_ty_bool _ _ _ _ _ _ _ _ _ _ H_g E_g) as [ -> [ te H_e ] ].
+        pose proof (ref_guard_ty Gstore Genv tbl attr ref ref_attr e g' te H_Gs H_e H_c) as H_g'.
+        destruct (ref_guard_ref _ _ _ _ _ _ _ H_c) as (rt0 & rt & _ & H_ref & H_w).
+        assert (te = TList rt) by (eapply classify_write_ty; eassumption). subst te.
+        split; [ exact H_g' | ].
+        intros store env H_store H_env H_h.
+        assert (H_holds : inv_holds store (ConstraintInv tbl nil row cond))
+          by (exact (proj1 (Forall_forall _ _) H_h _ H_in)).
+        apply bool_value_eq.
+        1: exact (type_sound Gstore Genv g' TBool H_g' H_Gs H_Ge store env H_store H_env).
+        1: exact (type_sound Gstore Genv _ TBool H_g H_Gs H_Ge store env H_store H_env).
+        rewrite (ref_guard_iff Gstore tbl row cond ref ref_attr attr e g' store env); eauto.
+        rewrite <- (interp_erase_annot (ELet e x g2) store env), E_g, interp_erase_annot.
+        rewrite (inv_guard_iff Gstore Genv ref (TList rt) e _ store env); eauto.
+        reflexivity. }
     assert (H_cond : type_of Gstore (map.put map.empty row row_ty) cond TBool).
     1:{ inversion H_wf; subst. cbn [type_at] in *.
         lazymatch goal with
@@ -978,7 +1228,7 @@ Section WithMap.
             rewrite H_tbl in H; injection H as <-; injection H' as <-
         end.
         assumption. }
-    destruct (guard_ty_bool _ _ _ _ _ _ _ _ _ H_g E_g) as [ -> [ te H_e ] ].
+    destruct (guard_ty_bool _ _ _ _ _ _ _ _ _ _ H_g E_g) as [ -> [ te H_e ] ].
     assert (te = TList row_ty)
       by (eapply classify_write_ty; [ exact H_tbl | eapply cheap_guard_not_other; eassumption | exact H_e ]).
     subst te.

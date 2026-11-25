@@ -139,3 +139,52 @@ Example rewritten_upsert :
       (CIf (EBinop OAnd (EAtom (ABool true)) (EBinop OAnd (ELet new_row "u" age_pos) (EAtom (ABool true))))
          (CAssign "users" upsert) CSkip).
 Proof. reflexivity. Qed.
+
+(* A foreign key from a member's group to a group's id: an insert of a member is checked on the new
+   row, an update that keeps the group needs no check, nor does an insert of a group, and a delete of
+   a group is checked by a lookup of the members in it *)
+Definition group_ty := TRecord [("id", TInt)].
+
+Definition member_ty := TRecord [("gid", TOption TInt); ("id", TInt)].
+
+Definition members_decls : list (string * expr) := [ ("_r", foreign_key_cond "groups" "id" "gid") ].
+
+Definition add_group := EBinop OCons (ERecord [("id", EAtom (AInt 3))]) (ELoc "groups").
+
+Definition new_member := ERecord [("gid", EUnop OSome (EAtom (AInt 3))); ("id", EAtom (AInt 7))].
+
+Definition add_member := EBinop OCons new_member (ELoc "members").
+
+Definition renumber :=
+  EFlatmap LikeList (ELoc "members") "x"
+    (EBinop OCons
+       (EIf (EBinop OEq (EAccess (EVar "x") "id") (EAtom (AInt 7)))
+          (ERecord [("gid", EAccess (EVar "x") "gid"); ("id", EAtom (AInt 8))]) (EVar "x"))
+       (EAtom (ANil None))).
+
+Definition delete_group :=
+  EFlatmap LikeList (ELoc "groups") "g"
+    (EIf (EUnop ONot (EBinop OEq (EAccess (EVar "g") "id") (EAtom (AInt 3))))
+       (EBinop OCons (EVar "g") (EAtom (ANil None)))
+       (EAtom (ANil None))).
+
+Definition prog_fk : scommand :=
+  SLetConstrained "groups" group_ty []
+    (SLetConstrained "members" member_ty members_decls
+       (SSeq (SAssign "groups" add_group SSkip)
+          (SSeq (SAssign "members" add_member SSkip)
+             (SSeq (SAssign "members" renumber SSkip) (SAssign "groups" delete_group SSkip))))).
+
+Example rewritten_fk :
+  fold_command_with_ictx (tenv := tenv) guard_rule (fun _ _ c => c) nil map.empty (elab nil prog_fk) =
+    CLetMut (EAtom (ANil (Some group_ty))) "groups" (Some (TList group_ty)) []
+      (CLetMut (EAtom (ANil (Some member_ty))) "members" (Some (TList member_ty)) (decl_invs "members" members_decls)
+         (CSeq (CIf (EBinop OAnd (EAtom (ABool true)) (EAtom (ABool true))) (CAssign "groups" add_group) CSkip)
+            (CSeq
+               (CIf (EBinop OAnd (ELet new_member "_r" (foreign_key_cond "groups" "id" "gid")) (EAtom (ABool true)))
+                  (CAssign "members" add_member) CSkip)
+               (CSeq (CIf (EBinop OAnd (EAtom (ABool true)) (EAtom (ABool true))) (CAssign "members" renumber) CSkip)
+                  (CIf (EBinop OAnd (absent_guard "members" pk_scan "gid" (EUnop OSome (EAtom (AInt 3))))
+                          (EAtom (ABool true)))
+                     (CAssign "groups" delete_group) CSkip))))).
+Proof. reflexivity. Qed.

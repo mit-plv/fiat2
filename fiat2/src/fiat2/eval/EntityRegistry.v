@@ -8,13 +8,17 @@
      each a loop of writes by entity id over the entities read by the attribute, written here as the one
      write by that attribute that the loop computes. Reads are by entity id, by triple (:1264), by config
      entry (:1108), by device (:1074) and by area (:1121). Here the entity id and the triple are declared
-     keys, the triple as one attribute of record type. Labels, which put an entity under several keys, and
-     the removal of a device, whose cascade depends on two attributes of each entity, are left out.
-   Patterns: unique-key check on insert; key on several attributes; point lookup by a unique attribute;
-     group lookup by an attribute; update by a unique attribute; update by an attribute; delete by a unique
-     attribute; delete by an attribute; several indexes on one table; table replaced by its indexes.
-   Expected: every key check and lookup is an index probe, every write maintains all five indexes
-     incrementally, and the list is erased. *)
+     keys, the triple as one attribute of record type, and the config entries are a table of their own,
+     keyed by id, to which an entity's config entry, if set, is declared a foreign key; removing an entry
+     removes its entities first, so that the foreign key holds after each write. Labels, which put an
+     entity under several keys, and the removal of a device, whose cascade depends on two attributes of
+     each entity, are left out.
+   Patterns: unique-key check on insert; foreign-key check on insert; key on several attributes; point
+     lookup by a unique attribute; group lookup by an attribute; update by a unique attribute; update by an
+     attribute; delete by a unique attribute; delete by an attribute; delete with cascade; several indexes
+     on one table; table replaced by its indexes.
+   Expected: every key check, foreign-key check and lookup is an index probe, every write maintains all
+     six indexes incrementally, and both lists are erased. *)
 
 Require Import fiat2.Language fiat2.Value fiat2.Interpret fiat2.TypeSystem fiat2.TypeSound fiat2.Utils fiat2.Invariant fiat2.constraint.Surface fiat2.constraint.KeyCheck
   fiat2.index.UniqueIndex fiat2.index.DictIndex fiat2.index.Cleanup fiat2.FlatmapForms fiat2.pipeline.Pipeline.
@@ -33,9 +37,11 @@ Definition row_tl :=
 
 Definition row_ty := TRecord row_tl.
 
+Definition entry_ty := TRecord [("domain", TString); ("id", TString)].
+
 Definition query_ty :=
   TRecord [("area_id", TOption TString); ("config_entry_id", TOption TString); ("device_id", TOption TString);
-           ("entity_id", TString); ("op", TString); ("uid", uid_ty)].
+           ("domain", TString); ("entity_id", TString); ("entry_id", TString); ("op", TString); ("uid", uid_ty)].
 
 Definition Gstore : tenv := map.put map.empty "out" (TList (TBag row_ty)).
 
@@ -68,17 +74,28 @@ Definition update_where (attr : string) (k area : expr) :=
 
 Definition emit (e : expr) := SAssign "out" (EBinop OCons e (ELoc "out")) SSkip.
 
+Definition entry_of_query := ERecord [("domain", field "domain"); ("id", field "entry_id")].
+
+Definition remove_entry :=
+  flatmap_filter_list (ELoc "config_entries") "c" (EUnop ONot (EBinop OEq (EAccess (EVar "c") "id") (field "entry_id")))
+    "c" None None.
+
 Definition source : scommand :=
-  SLetConstrained "entities" row_ty
+  SLetConstrained "config_entries" entry_ty [("_r", erase_annot (unique_cond "config_entries" ["id"] entry_ty))]
+  (SLetConstrained "entities" row_ty
     [("_r", erase_annot (unique_cond "entities" ["entity_id"] row_ty));
-     ("_r", erase_annot (unique_cond "entities" ["uid"] row_ty))]
+     ("_r", erase_annot (unique_cond "entities" ["uid"] row_ty));
+     ("_r", foreign_key_cond "config_entries" "id" "config_entry_id")]
     (SForeach (EVar "queries") "q"
+       (SIf (op_is "add_config_entry")
+          (SAssign "config_entries" (EBinop OCons entry_of_query (ELoc "config_entries")) SSkip)
+       (SIf (op_is "remove_config_entry")
+          (SSeq (SAssign "entities" (remove_where "config_entry_id" (EUnop OSome (field "entry_id"))) SSkip)
+             (SAssign "config_entries" remove_entry SSkip))
        (SIf (op_is "create") (SAssign "entities" (EBinop OCons row_of_query (ELoc "entities")) SSkip)
        (SIf (op_is "update")
           (SAssign "entities" (update_where "entity_id" (field "entity_id") (field "area_id")) SSkip)
        (SIf (op_is "remove") (SAssign "entities" (remove_where "entity_id" (field "entity_id")) SSkip)
-       (SIf (op_is "config_entry_removed")
-          (SAssign "entities" (remove_where "config_entry_id" (field "config_entry_id")) SSkip)
        (SIf (op_is "area_removed")
           (SAssign "entities" (update_where "area_id" (field "area_id") (EAtom (ANone (Some TString)))) SSkip)
        (SIf (op_is "by_entity_id") (emit (by_attr "entity_id" (field "entity_id")))
@@ -86,16 +103,16 @@ Definition source : scommand :=
        (SIf (op_is "by_config_entry") (emit (by_attr "config_entry_id" (field "config_entry_id")))
        (SIf (op_is "by_device") (emit (by_attr "device_id" (field "device_id")))
        (SIf (op_is "by_area") (emit (by_attr "area_id" (field "area_id")))
-          SSkip))))))))))).
+          SSkip))))))))))))).
 
 Definition rules : list rule :=
-  [ Guard;
+  [ Guard; CreateIdxs "config_entries" [UniqIdx "id"];
     CreateIdxs "entities"
       [UniqIdx "entity_id"; UniqIdx "uid"; DictIdx "config_entry_id"; DictIdx "device_id"; DictIdx "area_id"];
     UniqUpdate; UniqUpdateWhere; FoldCons; UniqDelete; UniqCrossDelete; UniqDeleteWhere; DictDelete; DictRemove;
     DictUpdate; AnnotateCollection; PushDownCollection; UniqLookup; DictLookup; UniqRead; DictRead ].
 
-Definition annotated := {| program := source; passes := rules; erasures := [("entities", "tbl")] |}.
+Definition annotated := {| program := source; passes := rules; erasures := [("config_entries", "tbl"); ("entities", "tbl")] |}.
 
 Definition idx_at (tag : string) := EAccess (EAccess (ELoc "entities") "idx") tag.
 
@@ -113,7 +130,23 @@ Definition insert_into (tag : string) (body : expr) := ELet (idx_at tag) "_acc" 
 
 Definition row_t := Some row_ty.
 
-Definition of_config_entry := ESort LikeBag (bucket "idx2" (field "config_entry_id")).
+Definition of_entry := ESort LikeBag (bucket "idx2" (EUnop OSome (field "entry_id"))).
+
+Definition entry_idx := EAccess (EAccess (ELoc "config_entries") "idx") "idx0".
+
+Definition entry_probe (k : expr) :=
+  EOptMatch (EBinop OLookup entry_idx k) (EAtom (AEmptyBag None)) "_r"
+    (EBinop OBagInsert (EAtom (AEmptyBag None)) (EVar "_r")).
+
+Definition entry_key_guard :=
+  ELet entry_of_query "_pk_row" (EBinop OEq (entry_probe (EAccess (EVar "_pk_row") "id")) (EAtom (AEmptyBag None))).
+
+Definition fk_guard :=
+  ELet row_of_query "_r"
+    (EOptMatch (EAccess (EVar "_r") "config_entry_id") (EAtom (ABool true)) "_k"
+       (EUnop ONot (EBinop OEq (entry_probe (EVar "_k")) (EAtom (AEmptyBag None))))).
+
+Definition write_entries (i0 : expr) := CAssign "config_entries" (ERecord [("idx", ERecord [("idx0", i0)])]).
 
 Definition in_area := ESort LikeBag (bucket "idx4" (field "area_id")).
 
@@ -151,7 +184,9 @@ Definition write (i0 i1 i2 i3 i4 : expr) :=
   CAssign "entities" (ERecord [("idx", ERecord [("idx0", i0); ("idx1", i1); ("idx2", i2); ("idx3", i3); ("idx4", i4)])]).
 
 Definition target : command :=
-  CLetMut
+  CLetMut (ERecord [("idx", ERecord [("idx0", uniq_fold "id" (EAtom (ANil (Some entry_ty))))])]) "config_entries"
+    (Some (TRecord [("idx", TRecord [("idx0", uniq_ty TString [("domain", TString); ("id", TString)])])])) nil
+  (CLetMut
     (ERecord [("idx", ERecord [("idx0", uniq_fold "entity_id" (EAtom (ANil row_t)));
                                ("idx1", uniq_fold "uid" (EAtom (ANil row_t)));
                                ("idx2", dict_fold "config_entry_id" (EAtom (ANil row_t)));
@@ -164,8 +199,19 @@ Definition target : command :=
                                      ("idx4", dict_ty (TOption TString) row_tl)])]))
     nil
     (CForeach (EVar "queries") "q"
+       (dispatch "add_config_entry"
+          (CIf entry_key_guard
+             (write_entries (ELet entry_idx "_acc" (ELet entry_of_query "_tup" (uniq_body "id" "_tup" "_acc")))) CSkip)
+       (dispatch "remove_config_entry"
+          (CSeq
+             (write (EFold of_entry (idx_at "idx0") "_tup" "_acc" (uniq_remove_body "entity_id"))
+                (EFold of_entry (idx_at "idx1") "_tup" "_acc" (uniq_remove_body "uid"))
+                (EBinop ODelete (idx_at "idx2") (EUnop OSome (field "entry_id")))
+                (remove_rows of_entry "idx3" "device_id") (remove_rows of_entry "idx4" "area_id"))
+             (CIf (EBinop OEq (bucket "idx2" (EUnop OSome (field "entry_id"))) (EAtom (AEmptyBag None)))
+                (write_entries (EBinop ODelete entry_idx (field "entry_id"))) CSkip))
        (dispatch "create"
-          (CIf (EBinop OAnd (key_guard "idx0" "entity_id") (key_guard "idx1" "uid"))
+          (CIf (EBinop OAnd (key_guard "idx0" "entity_id") (EBinop OAnd (key_guard "idx1" "uid") fk_guard))
              (write (insert_into "idx0" (uniq_body "entity_id" "_tup" "_acc"))
                 (insert_into "idx1" (uniq_body "uid" "_tup" "_acc"))
                 (insert_into "idx2" (dict_body "config_entry_id" "_tup" "_acc" "_b" None))
@@ -181,11 +227,6 @@ Definition target : command :=
           (write delete_id delete_uid (by_id_row "idx2" (dict_remove_body "config_entry_id" "_tup" "_acc" "_b"))
              (by_id_row "idx3" (dict_remove_body "device_id" "_tup" "_acc" "_b"))
              (by_id_row "idx4" (dict_remove_body "area_id" "_tup" "_acc" "_b")))
-       (dispatch "config_entry_removed"
-          (write (EFold of_config_entry (idx_at "idx0") "_tup" "_acc" (uniq_remove_body "entity_id"))
-             (EFold of_config_entry (idx_at "idx1") "_tup" "_acc" (uniq_remove_body "uid"))
-             (EBinop ODelete (idx_at "idx2") (field "config_entry_id"))
-             (remove_rows of_config_entry "idx3" "device_id") (remove_rows of_config_entry "idx4" "area_id"))
        (dispatch "area_removed"
           (write (clear_area "idx0" "entity_id") (clear_area "idx1" "uid")
              (EFold in_area (idx_at "idx2") "_tup" "_acc" (same_bucket_body "config_entry_id" "e" cleared))
@@ -196,7 +237,7 @@ Definition target : command :=
        (dispatch "by_config_entry" (emitted (bucket "idx2" (field "config_entry_id")))
        (dispatch "by_device" (emitted (bucket "idx3" (field "device_id")))
        (dispatch "by_area" (emitted (bucket "idx4" (field "area_id")))
-          CSkip))))))))))).
+          CSkip))))))))))))).
 
 Example compiled : compile_anno Gstore Genv annotated = Success target.
 Proof. reflexivity. Qed.
