@@ -121,3 +121,26 @@ Example moved :
                (uniq_remove_body "id"))
             "_tup" "_acc" (uniq_insert_body "id" "x" moved_row)).
 Proof. reflexivity. Qed.
+
+(* A delete by team, with a key on id: every dropped row is taken out of the index on id *)
+Definition disband := flatmap_filter_list (ELoc "users") "x" (EUnop ONot in_team_3) "x" None None.
+
+Definition prog_disband : scommand :=
+  SLetConstrained "users" team_ty [("_r", erase_annot (unique_cond "users" ["id"] team_ty))] (SAssign "users" disband SSkip).
+
+Definition disbanded_idx (sc : scommand) : option expr :=
+  match typecheck (tenv := tenv) map.empty map.empty (elab nil sc) with
+  | Success c =>
+      let c := at_letmut "users" (fun _ c => create_idx (idx := uniq_idx "id") "tbl" "idx" c) (map.empty : tenv) c in
+      match fold_command_with_ictx (tenv := tenv) uniq_delete_where_rule (fun _ _ c => c) nil map.empty c with
+      | CLetMut _ _ _ _ (CIf _ (CAssign _ (ERecord [_; (_, i)])) _) => Some i
+      | _ => None
+      end
+  | Failure _ => None
+  end.
+
+Example disbanded :
+  disbanded_idx prog_disband =
+    Some (EFold (rows_where tbl "x" in_team_3 (Some team_ty) (Some team_ty)) (uniq_fold "id" tbl) "_tup" "_acc"
+            (uniq_remove_body "id")).
+Proof. reflexivity. Qed.

@@ -232,6 +232,26 @@ Definition uniq_update_where_head (ictx : list invariant) (keys : list (string *
   | None => e
   end.
 
+Definition uniq_delete_where_of (e : expr) : option (string * expr * string * expr * option type * option type) :=
+  match uniq_fold_of e with
+  | Some (attr, flatmap_filter_list l x (EUnop ONot p) x' t1 t2) =>
+      if String.eqb x x' then Some (attr, l, x, p, t1, t2) else None
+  | _ => None
+  end.
+
+(* The rows a delete on any condition drops all taken out of the index by their keys *)
+Definition uniq_delete_where_head (e : expr) : expr :=
+  match uniq_delete_where_of e with
+  | Some (attr, l, x, p, t1, t2) => EFold (rows_where l x p t1 t2) (uniq_fold attr l) "_tup" "_acc" (uniq_remove_body attr)
+  | None => e
+  end.
+
+Definition delete_where_ok (ictx : list invariant) (e : expr) : bool :=
+  match uniq_delete_where_of e with
+  | Some (attr, l, _, _, _, _) => has_key ictx attr l
+  | None => false
+  end.
+
 Fixpoint uniq_entries (attr : string) (rows : list value) : list (value * value) :=
   match rows with
   | nil => nil
@@ -434,6 +454,15 @@ Proof.
   destruct (has_key ictx attr' l' && has_post_key keys attr' u) eqn:E_k; [ | discriminate ].
   injection H as <- <- <- <- <- <-. apply Bool.andb_true_iff in E_k as [ ? ? ].
   apply map_if_of_spec in E as (-> & ?). auto 7.
+Qed.
+
+Lemma uniq_delete_where_of_spec : forall e attr l x p t1 t2,
+    uniq_delete_where_of e = Some (attr, l, x, p, t1, t2) ->
+    uniq_fold_of e = Some (attr, flatmap_filter_list l x (EUnop ONot p) x t1 t2).
+Proof.
+  unfold uniq_delete_where_of; intros * H.
+  repeat (destruct_match_hyp; try discriminate).
+  rewrite String.eqb_eq in *. injection H as <- <- <- <- <- <-. subst. reflexivity.
 Qed.
 
 Lemma uniq_entries_delete_rows : forall attr rows L,
@@ -1025,5 +1054,49 @@ Section WithMap.
     1:{ intros store env H_store H_env H_h H_post. eapply map_fields_sem; [ | exact H_e ].
         intros e' t' H_e'. apply (uniq_update_where_head_sem ictx _ Gstore Genv store env e' t'); try assumption.
         intros attr u H_k. eapply post_keys_sound; [ exact H_e | exact H_k | exact H_post ]. }
+  Qed.
+
+  Definition uniq_delete_where_rule (ictx : list invariant) (_ : tenv) (e : expr) : expr :=
+    if delete_where_ok ictx e then uniq_delete_where_head e else e.
+
+  Theorem uniq_delete_where_rule_sound : ictx_rule_sound (locals := locals) uniq_delete_where_rule.
+  Proof.
+    apply (ictx_gated_rule_sound (fun ictx _ => delete_where_ok ictx)).
+    unfold delete_where_ok, uniq_delete_where_head; intros * H_Gs H_Ge _ H_ok H_e.
+    destruct (uniq_delete_where_of e) as [ [ [ [ [ [ attr l ] x ] p ] t1 ] t2 ] | ] eqn:E; [ | discriminate ].
+    apply uniq_delete_where_of_spec in E as E_f.
+    destruct (uniq_fold_of_ty _ _ _ _ _ _ E_f H_e) as (rt & kt & H_F & H_a & ->).
+    pose proof H_F as H_F'. apply filter_ty_inv in H_F' as (tr & E_tr & H_l & H_np).
+    injection E_tr as <-.
+    inversion H_np; subst.
+    lazymatch goal with H : type_of_unop ONot _ _ |- _ => inversion H; subst; clear H end.
+    lazymatch goal with H : type_of _ _ p _ |- _ => rename H into H_p end.
+    pose proof (type_of__type_wf _ _ _ _ H_Gs H_Ge H_l) as H_wf. inversion H_wf; subst.
+    split.
+    1:{ apply TyEFold with (t1 := TRecord rt).
+        1:{ apply rows_where_ty. eapply filter_cond_ty; [ exact H_F | ]. intros tr H. inversion H; subst.
+            lazymatch goal with H : type_of_unop ONot _ _ |- _ => inversion H; subst; clear H end. assumption. }
+        1: apply uniq_fold_ty; assumption.
+        unfold uniq_remove_body, uniq_ty.
+        apply TyEBinop with (t1 := TDict Unranged kt (TRecord rt)) (t2 := kt);
+          [ constructor | constructor; apply map.get_put_same | ].
+        apply TyEAccess with (tl := rt); [ constructor | exact H_a ].
+        rewrite map.get_put_diff by discriminate; apply map.get_put_same. }
+    1:{ intros store env H_h H_str H_env.
+        destruct (has_key_sound _ _ _ store env H_ok H_h) as (rows & E_l & H_nd).
+        pose proof (type_sound _ _ _ _ H_l H_Gs H_Ge _ _ H_str H_env) as H_v. rewrite E_l in H_v. inversion H_v; subst.
+        destruct (interp_cond_in _ _ store env x p (TRecord rt) rows H_Gs H_Ge ltac:(assumption) H_str H_env H_p
+                    ltac:(assumption)) as (g & H_g).
+        destruct (interp_rows_where _ _ _ _ _ t1 t2 _ _ E_l H_g) as (rs & E_rs & H_rs).
+        rewrite (interp_uniq_fold_of _ _ _ _ _ E_f).
+        rewrite (interp_filter_list_in _ _ _ _ _ _ _ (fun v => negb (g v)) rows E_l).
+        2:{ intros v H_in. cbn [interp_expr]. rewrite (H_g v H_in). reflexivity. }
+        rewrite interp_EFold, E_rs, (interp_uniq_fold_of _ _ _ _ _ (uniq_fold_of_uniq_fold attr l)), E_l.
+        cbn [uniq_of].
+        rewrite (fold_right_ext _ _ (fun w a => interp_expr store (map.put (map.put env "_tup" w) "_acc" a) (uniq_remove_body attr))
+                   (fun w a => interp_binop ODelete a (row_key attr w))).
+        2:{ intros w a. unfold uniq_remove_body. cbn [interp_expr]. unfold get_local.
+            rewrite map.get_put_same, map.get_put_diff, map.get_put_same by discriminate. reflexivity. }
+        rewrite fold_delete_dict, uniq_entries_delete_rows, (filter_rows_in _ _ _ _ H_nd H_rs). reflexivity. }
   Qed.
 End WithMap.

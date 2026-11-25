@@ -27,7 +27,7 @@ Fixpoint idxs_from (n : nat) (ics : list index_choice) : list (string * IndexInt
 Variant rule :=
   | Guard | AndTrue | IfConst | AnnotateCollection | PushDownCollection
   | DictSnoc | FoldCons | DictDelete | DictRemove | DictUpdate | DictLookup | DictRead
-  | UniqUpdate | UniqUpdateWhere | UniqDelete | UniqCrossDelete | UniqLookup | UniqRead
+  | UniqUpdate | UniqUpdateWhere | UniqDelete | UniqCrossDelete | UniqDeleteWhere | UniqLookup | UniqRead
   | CreateIdxs (tbl : string) (ics : list index_choice).
 
 Record anno_program := { program : scommand; passes : list rule; erasures : list (string * string) }.
@@ -164,6 +164,7 @@ Section WithMap.
     | DictRead => dict_read_rule
     | UniqDelete => fun _ _ => uniq_delete_head
     | UniqCrossDelete => uniq_cross_delete_rule
+    | UniqDeleteWhere => uniq_delete_where_rule
     | UniqLookup => uniq_lookup_rule
     | UniqRead => uniq_read_rule
     | IfConst | CreateIdxs _ _ | UniqUpdate | UniqUpdateWhere => fun _ _ e => e
@@ -200,7 +201,8 @@ Section WithMap.
   Proof.
     destruct r; cbn [expr_rule_of];
       try apply id_rule_sound; try apply guard_rule_sound; try apply dict_lookup_rule_sound;
-      try apply dict_read_rule_sound; try apply uniq_cross_delete_rule_sound; try apply uniq_lookup_rule_sound;
+      try apply dict_read_rule_sound; try apply uniq_cross_delete_rule_sound; try apply uniq_delete_where_rule_sound;
+      try apply uniq_lookup_rule_sound;
       try apply uniq_read_rule_sound; apply expr_transf__ictx_rule_sound.
     1: apply and_true_head_sound.
     1: apply annotate_collection_sound.
