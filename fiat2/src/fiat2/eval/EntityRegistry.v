@@ -1,0 +1,214 @@
+(* Inspired by: home-assistant/core homeassistant/helpers/entity_registry.py:982 @ e751cd2b
+   Motivation: the registry of the entities in a home keeps them in a dict by entity id, plus an index from
+     each (domain, platform, unique id) to its entity, and indexes from each config entry, device, area and
+     label to its entities, all maintained by hand on every write (:1015, :1035). Writes are create (:1443),
+     which returns the entity already registered under the same triple if there is one, update by entity id
+     (:2045), here of the area, and remove by entity id (:1651). When a config entry is removed, every entity
+     of it is removed (:2449), and when an area is removed, every entity in it has its area cleared (:2507),
+     each a loop of writes by entity id over the entities read by the attribute, written here as the one
+     write by that attribute that the loop computes. Reads are by entity id, by triple (:1264), by config
+     entry (:1108), by device (:1074) and by area (:1121). Here the entity id and the triple are declared
+     keys, the triple as one attribute of record type. Labels, which put an entity under several keys, and
+     the removal of a device, whose cascade depends on two attributes of each entity, are left out.
+   Patterns: unique-key check on insert; key on several attributes; point lookup by a unique attribute;
+     group lookup by an attribute; update by a unique attribute; update by an attribute; delete by a unique
+     attribute; delete by an attribute; several indexes on one table; table replaced by its indexes.
+   Expected: every key check and lookup is an index probe, every write maintains all five indexes
+     incrementally, and the list is erased. *)
+
+Require Import fiat2.Language fiat2.Value fiat2.Interpret fiat2.TypeSystem fiat2.TypeSound fiat2.Utils fiat2.Invariant fiat2.constraint.Surface fiat2.constraint.KeyCheck
+  fiat2.index.UniqueIndex fiat2.index.DictIndex fiat2.FlatmapForms fiat2.pipeline.Pipeline.
+Require Import coqutil.Map.Interface coqutil.Map.SortedListString coqutil.Datatypes.Result.
+From Stdlib Require Import String List ZArith.
+Import ListNotations.
+Open Scope string_scope.
+
+Definition tenv := SortedListString.map type.
+
+Definition uid_ty := TRecord [("domain", TString); ("platform", TString); ("unique_id", TString)].
+
+Definition row_tl :=
+  [("area_id", TOption TString); ("config_entry_id", TOption TString); ("device_id", TOption TString);
+   ("entity_id", TString); ("uid", uid_ty)].
+
+Definition row_ty := TRecord row_tl.
+
+Definition query_ty :=
+  TRecord [("area_id", TOption TString); ("config_entry_id", TOption TString); ("device_id", TOption TString);
+           ("entity_id", TString); ("op", TString); ("uid", uid_ty)].
+
+Definition Gstore : tenv := map.put map.empty "out" (TList (TBag row_ty)).
+
+Definition Genv : tenv := map.put map.empty "queries" (TList query_ty).
+
+Definition field (f : string) := EAccess (EVar "q") f.
+
+Definition op_is (op : string) := EBinop OEq (field "op") (EAtom (AString op)).
+
+Definition row_of_query :=
+  ERecord [("area_id", field "area_id"); ("config_entry_id", field "config_entry_id");
+           ("device_id", field "device_id"); ("entity_id", field "entity_id"); ("uid", field "uid")].
+
+Definition attr_is (attr : string) (k : expr) := EBinop OEq (EAccess (EVar "e") attr) k.
+
+Definition by_attr (attr : string) (k : expr) :=
+  EUnop OBagOfList (flatmap_filter_list (ELoc "entities") "e" (attr_is attr k) "e" None None).
+
+Definition remove_where (attr : string) (k : expr) :=
+  flatmap_filter_list (ELoc "entities") "e" (EUnop ONot (attr_is attr k)) "e" None None.
+
+Definition with_area (area : expr) :=
+  ERecord [("area_id", area); ("config_entry_id", EAccess (EVar "e") "config_entry_id");
+           ("device_id", EAccess (EVar "e") "device_id"); ("entity_id", EAccess (EVar "e") "entity_id");
+           ("uid", EAccess (EVar "e") "uid")].
+
+Definition update_where (attr : string) (k area : expr) :=
+  EFlatmap LikeList (ELoc "entities") "e"
+    (EBinop OCons (EIf (attr_is attr k) (with_area area) (EVar "e")) (EAtom (ANil None))).
+
+Definition emit (e : expr) := SAssign "out" (EBinop OCons e (ELoc "out")) SSkip.
+
+Definition source : scommand :=
+  SLetConstrained "entities" row_ty
+    [("_r", erase_annot (unique_cond "entities" ["entity_id"] row_ty));
+     ("_r", erase_annot (unique_cond "entities" ["uid"] row_ty))]
+    (SForeach (EVar "queries") "q"
+       (SIf (op_is "create") (SAssign "entities" (EBinop OCons row_of_query (ELoc "entities")) SSkip)
+       (SIf (op_is "update")
+          (SAssign "entities" (update_where "entity_id" (field "entity_id") (field "area_id")) SSkip)
+       (SIf (op_is "remove") (SAssign "entities" (remove_where "entity_id" (field "entity_id")) SSkip)
+       (SIf (op_is "config_entry_removed")
+          (SAssign "entities" (remove_where "config_entry_id" (field "config_entry_id")) SSkip)
+       (SIf (op_is "area_removed")
+          (SAssign "entities" (update_where "area_id" (field "area_id") (EAtom (ANone (Some TString)))) SSkip)
+       (SIf (op_is "by_entity_id") (emit (by_attr "entity_id" (field "entity_id")))
+       (SIf (op_is "by_uid") (emit (by_attr "uid" (field "uid")))
+       (SIf (op_is "by_config_entry") (emit (by_attr "config_entry_id" (field "config_entry_id")))
+       (SIf (op_is "by_device") (emit (by_attr "device_id" (field "device_id")))
+       (SIf (op_is "by_area") (emit (by_attr "area_id" (field "area_id")))
+          SSkip))))))))))).
+
+Definition rules : list rule :=
+  [ Guard; AndTrue; IfConst;
+    CreateIdxs "entities"
+      [UniqIdx "entity_id"; UniqIdx "uid"; DictIdx "config_entry_id"; DictIdx "device_id"; DictIdx "area_id"];
+    UniqUpdate; UniqUpdateWhere; FoldCons; UniqDelete; UniqCrossDelete; UniqDeleteWhere; DictDelete; DictRemove;
+    DictUpdate; AnnotateCollection; PushDownCollection; UniqLookup; DictLookup; UniqRead; DictRead ].
+
+Definition annotated := {| program := source; passes := rules; erasures := [("entities", "tbl")] |}.
+
+Definition idx_at (tag : string) := EAccess (EAccess (ELoc "entities") "idx") tag.
+
+Definition probe (tag : string) (k : expr) :=
+  EOptMatch (EBinop OLookup (idx_at tag) k) (EAtom (AEmptyBag None)) "_r"
+    (EBinop OBagInsert (EAtom (AEmptyBag None)) (EVar "_r")).
+
+Definition bucket (tag : string) (k : expr) :=
+  EOptMatch (EBinop OLookup (idx_at tag) k) (EAtom (AEmptyBag None)) "_b" (EVar "_b").
+
+Definition key_guard (tag attr : string) :=
+  ELet row_of_query "_pk_row" (EBinop OEq (probe tag (EAccess (EVar "_pk_row") attr)) (EAtom (AEmptyBag None))).
+
+Definition insert_into (tag : string) (body : expr) := ELet (idx_at tag) "_acc" (ELet row_of_query "_tup" body).
+
+Definition row_t := Some row_ty.
+
+Definition by_id := ESort LikeBag (probe "idx0" (field "entity_id")).
+
+Definition of_config_entry := ESort LikeBag (bucket "idx2" (field "config_entry_id")).
+
+Definition in_area := ESort LikeBag (bucket "idx4" (field "area_id")).
+
+Definition moved := with_area (field "area_id").
+
+Definition cleared := with_area (EAtom (ANone (Some TString))).
+
+Definition delete_id := EBinop ODelete (idx_at "idx0") (field "entity_id").
+
+Definition delete_uid :=
+  EOptMatch (EBinop OLookup (idx_at "idx0") (field "entity_id")) (idx_at "idx1") "_r"
+    (EBinop ODelete (idx_at "idx1") (EAccess (EVar "_r") "uid")).
+
+Definition update_into (tag attr : string) (deleted : expr) :=
+  EOptMatch (EBinop OLookup (idx_at "idx0") (field "entity_id")) (idx_at tag) "_r"
+    (ELet deleted "_acc" (ELet (ELet (EVar "_r") "e" moved) "_tup" (uniq_body attr "_tup" "_acc"))).
+
+Definition remove_rows (rows : expr) (tag attr : string) :=
+  EFold rows (idx_at tag) "_tup" "_acc" (dict_remove_body attr "_tup" "_acc" "_b").
+
+Definition update_rows (rows : expr) (tag attr : string) (new : expr) :=
+  EFold rows (idx_at tag) "_tup" "_acc" (dict_update_body attr "e" new).
+
+Definition clear_area (tag attr : string) :=
+  EFold in_area (EFold in_area (idx_at tag) "_tup" "_acc" (uniq_remove_body attr)) "_tup" "_acc"
+    (uniq_insert_body attr "e" cleared).
+
+Definition dispatch (op : string) (c1 c2 : command) := CIf (op_is op) c1 c2.
+
+Definition emitted (e : expr) := CAssign "out" (EBinop OCons e (ELoc "out")).
+
+Definition write (i0 i1 i2 i3 i4 : expr) :=
+  CAssign "entities" (ERecord [("idx", ERecord [("idx0", i0); ("idx1", i1); ("idx2", i2); ("idx3", i3); ("idx4", i4)])]).
+
+Definition target : command :=
+  CLetMut
+    (ERecord [("idx", ERecord [("idx0", uniq_fold "entity_id" (EAtom (ANil row_t)));
+                               ("idx1", uniq_fold "uid" (EAtom (ANil row_t)));
+                               ("idx2", dict_fold "config_entry_id" (EAtom (ANil row_t)));
+                               ("idx3", dict_fold "device_id" (EAtom (ANil row_t)));
+                               ("idx4", dict_fold "area_id" (EAtom (ANil row_t)))])])
+    "entities"
+    (Some (TRecord [("idx", TRecord [("idx0", uniq_ty TString row_tl); ("idx1", uniq_ty uid_ty row_tl);
+                                     ("idx2", dict_ty (TOption TString) row_tl);
+                                     ("idx3", dict_ty (TOption TString) row_tl);
+                                     ("idx4", dict_ty (TOption TString) row_tl)])]))
+    nil
+    (CForeach (EVar "queries") "q"
+       (dispatch "create"
+          (CIf (EBinop OAnd (key_guard "idx0" "entity_id") (key_guard "idx1" "uid"))
+             (write (insert_into "idx0" (uniq_body "entity_id" "_tup" "_acc"))
+                (insert_into "idx1" (uniq_body "uid" "_tup" "_acc"))
+                (insert_into "idx2" (dict_body "config_entry_id" "_tup" "_acc" "_b" None))
+                (insert_into "idx3" (dict_body "device_id" "_tup" "_acc" "_b" None))
+                (insert_into "idx4" (dict_body "area_id" "_tup" "_acc" "_b" None)))
+             CSkip)
+       (dispatch "update"
+          (write (update_into "idx0" "entity_id" delete_id) (update_into "idx1" "uid" delete_uid)
+             (update_rows by_id "idx2" "config_entry_id" moved) (update_rows by_id "idx3" "device_id" moved)
+             (update_rows by_id "idx4" "area_id" moved))
+       (dispatch "remove"
+          (write delete_id delete_uid (remove_rows by_id "idx2" "config_entry_id")
+             (remove_rows by_id "idx3" "device_id") (remove_rows by_id "idx4" "area_id"))
+       (dispatch "config_entry_removed"
+          (write (EFold of_config_entry (idx_at "idx0") "_tup" "_acc" (uniq_remove_body "entity_id"))
+             (EFold of_config_entry (idx_at "idx1") "_tup" "_acc" (uniq_remove_body "uid"))
+             (EBinop ODelete (idx_at "idx2") (field "config_entry_id"))
+             (remove_rows of_config_entry "idx3" "device_id") (remove_rows of_config_entry "idx4" "area_id"))
+       (dispatch "area_removed"
+          (write (clear_area "idx0" "entity_id") (clear_area "idx1" "uid")
+             (update_rows in_area "idx2" "config_entry_id" cleared) (update_rows in_area "idx3" "device_id" cleared)
+             (update_rows in_area "idx4" "area_id" cleared))
+       (dispatch "by_entity_id" (emitted (probe "idx0" (field "entity_id")))
+       (dispatch "by_uid" (emitted (probe "idx1" (field "uid")))
+       (dispatch "by_config_entry" (emitted (bucket "idx2" (field "config_entry_id")))
+       (dispatch "by_device" (emitted (bucket "idx3" (field "device_id")))
+       (dispatch "by_area" (emitted (bucket "idx4" (field "area_id")))
+          CSkip))))))))))).
+
+Example compiled : compile_anno Gstore Genv annotated = Success target.
+Proof. reflexivity. Qed.
+
+Definition locals := SortedListString.map value.
+
+#[local] Instance tenv_ok : map.ok tenv := SortedListString.ok type.
+
+#[local] Instance locals_ok : map.ok locals := SortedListString.ok value.
+
+Theorem target_sound :
+  well_typed Gstore Genv target /\
+    forall store env : locals, locals_wf Gstore store -> locals_wf Genv env ->
+      interp_command store env target = interp_command store env (elab nil source).
+Proof.
+  apply (compile_anno_sound Gstore Genv annotated); [ | | exact compiled ];
+    apply tenv_wf_step; try apply tenv_wf_empty; apply type_wf_comp_sound; reflexivity.
+Qed.
