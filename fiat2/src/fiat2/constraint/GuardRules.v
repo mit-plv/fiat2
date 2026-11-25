@@ -14,7 +14,9 @@ Local Open Scope bool_scope.
    - a key is tested by a lookup of the added row's key, and needs no test for
      a removing write;
    - a key is tested at an update by another key by a lookup of the updated
-     row's new key, and needs no test if the update keeps it. *)
+     row's new key, and needs no test if the update keeps it;
+   - a key needs no test at a write that replaces the rows with key k on ka by
+     one row with key k, if ka is among its attributes. *)
 
 Definition cons_onto (tbl : string) (e : expr) : option expr :=
   match e with
@@ -43,11 +45,23 @@ Definition update_on (tbl : string) (e : expr) : option (string * string * expr 
   | _ => None
   end.
 
+Definition upsert_on (tbl : string) (e : expr) : option (expr * string * string * expr) :=
+  match e with
+  | EBinop OCons row
+      (EFlatmap LikeList (ELoc tbl') x
+         (EIf (EUnop ONot (EBinop OEq (EAccess (EVar x1) ka) k)) (EBinop OCons (EVar x2) (EAtom (ANil _)))
+            (EAtom (ANil _)))) =>
+      if String.eqb tbl tbl' && String.eqb x x1 && String.eqb x x2 && negb (free_immut_in x k)
+      then Some (row, x, ka, k) else None
+  | _ => None
+  end.
+
 Inductive write_shape : Type :=
 | WCons (row : expr)
 | WSnoc (row : expr)
 | WFilter (x : string) (p : expr)
 | WUpdate (x ka : string) (k new : expr)
+| WUpsert (row : expr) (x ka : string) (k : expr)
 | WOther.
 
 Definition classify_write (tbl : string) (e : expr) : write_shape :=
@@ -62,7 +76,11 @@ Definition classify_write (tbl : string) (e : expr) : write_shape :=
           | None =>
               match update_on tbl e with
               | Some (x, ka, k, new) => WUpdate x ka k new
-              | None => WOther
+              | None =>
+                  match upsert_on tbl e with
+                  | Some (row, x, ka, k) => WUpsert row x ka k
+                  | None => WOther
+                  end
               end
           end
       end
@@ -125,6 +143,13 @@ Definition update_guard (tbl : string) (attrs : list string) (x ka : string) (k 
           pk_scan (EUnop ONot (EBinop OEq (EAccess (EVar pk_scan) ka) k)) pk_scan None None))
     (EAtom (ANil None)).
 
+(* Whether the row's attribute ka is k *)
+Definition keyed_by (row : expr) (ka : string) (k : expr) : bool :=
+  match field_at row [ka] with
+  | Some k' => expr_eqb k' k
+  | None => false
+  end.
+
 Definition cheap_guard (ictx : list invariant) (row_ty : type) (tbl row : string) (cond e : expr) : option expr :=
   match classify_write tbl e with
   | WCons r | WSnoc r =>
@@ -146,6 +171,13 @@ Definition cheap_guard (ictx : list invariant) (row_ty : type) (tbl row : string
         | None => None
         end
       else None
+  | WUpsert r _ ka k =>
+      if loc_in tbl cond then
+        match key_of row_ty tbl row cond with
+        | Some attrs => if existsb (String.eqb ka) attrs && keyed_by r ka k then Some (EAtom (ABool true)) else None
+        | None => None
+        end
+      else Some (ELet r row cond)
   | WOther => None
   end.
 
@@ -200,7 +232,8 @@ Proof.
   1:{ injection H as H; subst. apply cons_onto_eq; exact E. }
   1: destruct (snoc_onto tbl e) as [ | ]; try discriminate.
   1: destruct (filter_of tbl e) as [ [ ] | ]; [ discriminate | ].
-  1: destruct (update_on tbl e) as [ [ [ [ ] ] ] | ]; discriminate.
+  1: destruct (update_on tbl e) as [ [ [ [ ] ] ] | ]; [ discriminate | ].
+  1: destruct (upsert_on tbl e) as [ [ [ [ ] ] ] | ]; discriminate.
 Qed.
 
 Lemma classify_write_snoc : forall tbl e row,
@@ -212,7 +245,8 @@ Proof.
   destruct (snoc_onto tbl e) as [ r | ] eqn:E.
   1:{ injection H as H; subst. apply snoc_onto_eq; exact E. }
   1: destruct (filter_of tbl e) as [ [ ] | ]; [ discriminate | ].
-  1: destruct (update_on tbl e) as [ [ [ [ ] ] ] | ]; discriminate.
+  1: destruct (update_on tbl e) as [ [ [ [ ] ] ] | ]; [ discriminate | ].
+  1: destruct (upsert_on tbl e) as [ [ [ [ ] ] ] | ]; discriminate.
 Qed.
 
 Lemma classify_write_filter : forall tbl e x p,
@@ -224,7 +258,8 @@ Proof.
   destruct (snoc_onto tbl e); try discriminate.
   destruct (filter_of tbl e) as [ [ y q ] | ] eqn:E.
   1: injection H as H1 H2; subst; apply filter_of_eq; exact E.
-  destruct (update_on tbl e) as [ [ [ [ ] ] ] | ]; discriminate.
+  destruct (update_on tbl e) as [ [ [ [ ] ] ] | ]; [ discriminate | ].
+  destruct (upsert_on tbl e) as [ [ [ [ ] ] ] | ]; discriminate.
 Qed.
 
 Lemma classify_write_update : forall tbl e x ka k new,
@@ -234,10 +269,33 @@ Proof.
   destruct (cons_onto tbl e); try discriminate.
   destruct (snoc_onto tbl e); try discriminate.
   destruct (filter_of tbl e) as [ [ ] | ]; try discriminate.
-  unfold update_on in H.
-  destruct (update_of e) as [ [ [ [ [ l y ] ka' ] k' ] new' ] | ] eqn:E; try discriminate.
-  destruct l; try discriminate. destruct (String.eqb tbl x0) eqn:E_t; try discriminate.
-  apply String.eqb_eq in E_t; subst. injection H as <- <- <- <-. reflexivity.
+  destruct (update_on tbl e) as [ [ [ [ x' ka' ] k' ] new' ] | ] eqn:E_u.
+  2: destruct (upsert_on tbl e) as [ [ [ [ ] ] ] | ]; discriminate.
+  injection H as <- <- <- <-. unfold update_on in E_u.
+  destruct (update_of e) as [ [ [ [ [ l y ] ka'' ] k'' ] new'' ] | ] eqn:E; try discriminate.
+  destruct l; try discriminate.
+  lazymatch type of E_u with context [ String.eqb tbl ?t ] => destruct (String.eqb tbl t) eqn:E_t; try discriminate end.
+  apply String.eqb_eq in E_t; subst. injection E_u as <- <- <- <-. reflexivity.
+Qed.
+
+Lemma classify_write_upsert : forall tbl e row x ka k,
+    classify_write tbl e = WUpsert row x ka k ->
+    exists t1 t2, e = EBinop OCons row
+                        (flatmap_filter_list (ELoc tbl) x (EUnop ONot (EBinop OEq (EAccess (EVar x) ka) k)) x t1 t2)
+                  /\ free_immut_in x k = false.
+Proof.
+  unfold classify_write; intros * H.
+  destruct (cons_onto tbl e); try discriminate.
+  destruct (snoc_onto tbl e); try discriminate.
+  destruct (filter_of tbl e) as [ [ ] | ]; try discriminate.
+  destruct (update_on tbl e) as [ [ [ [ ] ] ] | ]; try discriminate.
+  destruct (upsert_on tbl e) as [ [ [ [ row' x' ] ka' ] k' ] | ] eqn:E; try discriminate.
+  injection H as <- <- <- <-. unfold upsert_on in E.
+  repeat (destruct_match_hyp; try discriminate).
+  repeat lazymatch goal with H : _ && _ = true |- _ => apply Bool.andb_true_iff in H as [ ? ? ] end.
+  repeat lazymatch goal with H : String.eqb _ _ = true |- _ => apply String.eqb_eq in H; subst end.
+  lazymatch goal with H : negb _ = true |- _ => apply Bool.negb_true_iff in H end.
+  injection E as <- <- <- <-. eauto.
 Qed.
 
 Lemma nodupb_NoDup : forall l, nodupb l = true -> NoDup l.
@@ -414,7 +472,7 @@ Section WithMap.
       type_of Gstore Genv e te -> te = TList row_ty.
   Proof.
     intros * H_tbl H_w H_e.
-    destruct (classify_write tbl e) eqn:E; [ | | | | congruence ].
+    destruct (classify_write tbl e) eqn:E; [ | | | | | congruence ].
     1:{ apply classify_write_cons in E; subst.
         inversion H_e; subst.
         lazymatch goal with H : type_of_binop OCons _ _ _ |- _ => inversion H; subst end.
@@ -436,6 +494,25 @@ Section WithMap.
     1:{ apply classify_write_update in E.
         destruct (update_of_ty _ _ _ _ _ _ _ _ _ E H_e) as (rt & kt & -> & H_l & _).
         inversion H_l; subst. congruence. }
+    1:{ apply classify_write_upsert in E as (t1 & t2 & E & _); subst.
+        inversion H_e; subst.
+        lazymatch goal with H : type_of_binop OCons _ _ _ |- _ => inversion H; subst; clear H end.
+        lazymatch goal with H : type_of _ _ (EFlatmap _ _ _ _) _ |- _ => inversion H; subst; clear H end.
+        lazymatch goal with H : type_of _ _ (ELoc _) _ |- _ => inversion H; subst; clear H end.
+        lazymatch goal with H : type_of _ _ (EIf _ _ _) _ |- _ => inversion H; subst; clear H end.
+        lazymatch goal with H : type_of _ _ (EBinop OCons (EVar _) _) _ |- _ => inversion H; subst; clear H end.
+        lazymatch goal with H : type_of_binop OCons _ _ _ |- _ => inversion H; subst; clear H end.
+        lazymatch goal with H : type_of _ _ (EVar _) _ |- _ => inversion H; subst; clear H end.
+        rewrite map.get_put_same in *. congruence. }
+  Qed.
+
+  Lemma classify_write_upsert_row_ty : forall (Gstore Genv : tenv) tbl e r x ka k t,
+      classify_write tbl e = WUpsert r x ka k -> type_of Gstore Genv e (TList t) -> type_of Gstore Genv r t.
+  Proof.
+    intros * E H_e. apply classify_write_upsert in E as (t1 & t2 & E & _); subst.
+    inversion H_e; subst.
+    lazymatch goal with H : type_of_binop OCons _ _ _ |- _ => inversion H; subst end.
+    assumption.
   Qed.
 
   Lemma classify_write_row_ty : forall (Gstore Genv : tenv) tbl e r t,
@@ -644,7 +721,13 @@ Section WithMap.
     assert (H_rt : type_wf row_ty)
       by (apply H_Gs in H_tbl; inversion H_tbl; assumption).
     unfold cheap_guard in H_c.
-    destruct (classify_write tbl e) as [ r | r | x p | x ka k new | ] eqn:E_w; try discriminate.
+    destruct (classify_write tbl e) as [ r | r | x p | x ka k new | r x ka k | ] eqn:E_w; try discriminate.
+    5:{ destruct (loc_in tbl cond).
+        1:{ destruct (key_of row_ty tbl row cond); try discriminate.
+            destruct (_ && _); try discriminate. injection H_c as <-. repeat constructor. }
+        injection H_c as <-. econstructor; [ eapply classify_write_upsert_row_ty; eassumption | ].
+        eapply type_of_strengthen; [ exact H_cond | apply map_incl_refl | ].
+        apply (map_incl_step string_dec); apply map_incl_empty. }
     4:{ destruct (loc_in tbl cond); try discriminate.
         destruct (key_of row_ty tbl row cond) as [ attrs | ] eqn:E_k; try discriminate.
         destruct (preserves attrs x new); [ injection H_c as <-; repeat constructor | ].
@@ -699,7 +782,11 @@ Section WithMap.
       (forall r, classify_write tbl e = WSnoc r ->
                  interp_expr store env e = VList (l ++ [interp_expr store env r])) /\
       (forall x p, classify_write tbl e = WFilter x p ->
-                   exists g, interp_expr store env e = VList (filter g l)).
+                   exists g, interp_expr store env e = VList (filter g l)) /\
+      (forall r x ka k, classify_write tbl e = WUpsert r x ka k ->
+                        interp_expr store env e
+                        = VList (interp_expr store env r
+                                   :: filter (fun v => negb (value_eqb (row_key ka v) (interp_expr store env k))) l)).
   Proof.
     intros * E_tbl. repeat split.
     1:{ intros r E. apply classify_write_cons in E; subst.
@@ -710,6 +797,11 @@ Section WithMap.
         rewrite interp_flatmap_filter_list.
         cbn [interp_expr]; unfold get_local; rewrite E_tbl.
         eexists; reflexivity. }
+    1:{ intros r x ka k E. apply classify_write_upsert in E as (t1 & t2 & E & H_f); subst.
+        rewrite interp_EBinop.
+        rewrite interp_filter_list with (g := fun v => negb (value_eqb (row_key ka v) (interp_expr store env k))).
+        2:{ intros v. rewrite interp_EUnop, interp_eq_key by exact H_f. reflexivity. }
+        rewrite interp_ELoc. unfold get_local. rewrite E_tbl. reflexivity. }
   Qed.
 
   Lemma type_of_value_record : forall v rt,
@@ -732,7 +824,7 @@ Section WithMap.
     assert (H_rt : type_wf row_ty)
       by (apply H_Gs in H_tbl; inversion H_tbl; assumption).
     destruct (locals_wf_list Gstore store tbl row_ty H_store H_tbl) as [ l [ E_tbl H_l ] ].
-    destruct (interp_write tbl e store env l E_tbl) as [ E_cons [ E_snoc E_filter ] ].
+    destruct (interp_write tbl e store env l E_tbl) as [ E_cons [ E_snoc [ E_filter E_upsert ] ] ].
     assert (H_rv : forall r, classify_write tbl e = WCons r \/ classify_write tbl e = WSnoc r ->
                              type_of_value (interp_expr store env r) row_ty)
       by (intros r H_r; eapply type_sound; [ eapply classify_write_row_ty; [ exact H_r | exact H_e ] | .. ];
@@ -745,8 +837,29 @@ Section WithMap.
         apply key_of_sound in E_k as (rt & r2 & t1 & t2 & -> & -> & H_ne & Hnd & HF).
         pose proof (typed_rows_are_records _ _ H_l) as H_rec.
         rewrite (unique_cond_holds_iff tbl attrs row r2 t1 t2 store l H_ne Hnd E_tbl H_rec) in H_inv.
-        destruct (classify_write tbl e) as [ r | r | x p | x ka k new | ] eqn:E_w; cbn [option_map] in H_c;
-          try discriminate.
+        destruct (classify_write tbl e) as [ r | r | x p | x ka k new | r x ka k | ] eqn:E_w;
+          cbn [option_map] in H_c; try discriminate.
+        5:{ destruct (existsb (String.eqb ka) attrs && keyed_by r ka k) eqn:E_c; try discriminate.
+            injection H_c as <-. apply Bool.andb_true_iff in E_c as [ E_ka E_kb ].
+            pose proof (classify_write_upsert_row_ty _ _ _ _ _ _ _ _ _ E_w H_e) as H_r.
+            destruct (type_of_value_record _ _ (type_sound _ _ _ _ H_r H_Gs H_Ge _ _ H_store H_env)) as [ rv E_rv ].
+            rewrite (E_upsert r x ka k eq_refl).
+            rewrite (unique_cond_holds_iff tbl attrs row r2 t1 t2 _ _ H_ne Hnd (map.get_put_same _ _ _)
+                       (Forall_cons _ (ex_intro _ rv E_rv) (Forall_filter _ _ _ l H_rec))).
+            cbn [interp_expr interp_atom]. split; [ intros _ | reflexivity ].
+            rewrite E_rv. cbn [List.map]. constructor; [ | apply NoDup_map_filter; exact H_inv ].
+            intros H_in. apply in_map_iff in H_in as (v & E_v & H_v). apply filter_In in H_v as [ H_v E_k ].
+            destruct (proj1 (Forall_forall _ _) H_rec v H_v) as [ rc -> ].
+            apply row_keys_eq_iff in E_v; [ | exact Hnd ]. rewrite Forall_forall in E_v.
+            apply existsb_exists in E_ka as (a & H_a & E_a). apply String.eqb_eq in E_a; subst a.
+            specialize (E_v ka H_a).
+            unfold keyed_by in E_kb. destruct (field_at r [ka]) as [ k' | ] eqn:E_f; try discriminate.
+            apply expr_eqb_true in E_kb; subst k'.
+            pose proof (field_at_sound [ka] r k Gstore Genv _ store env H_r E_f) as E_val.
+            rewrite E_rv in E_val. cbn [value_at] in E_val.
+            destruct (access_record rv ka) as [ w | ] eqn:E_a; try discriminate. injection E_val as E_val.
+            apply access_record__record_proj in E_a.
+            cbn [row_key] in E_k. rewrite E_v, E_a, E_val, value_eqb_refl in E_k. discriminate. }
         4:{ apply classify_write_update in E_w.
             pose proof (update_of_spec _ _ _ _ _ _ E_w) as (? & _ & H_xk).
             destruct (update_of_ty _ _ _ _ _ _ _ _ _ E_w H_e) as (rt' & kat & E_t & H_tl & H_new & H_ka & H_k).
@@ -812,7 +925,7 @@ Section WithMap.
             cbn [interp_expr interp_atom]. split; [ intros _ | reflexivity ].
             apply NoDup_map_filter; exact H_inv. } }
     (* a condition that does not read the table *)
-    destruct (classify_write tbl e) as [ r | r | x p | x ka k new | ] eqn:E_w; try discriminate;
+    destruct (classify_write tbl e) as [ r | r | x p | x ka k new | r x ka k | ] eqn:E_w; try discriminate;
       injection H_c as <-.
     all: rewrite (inv_holds_nil_iff tbl row cond store l E_tbl) in H_inv.
     1:{ rewrite (E_cons r eq_refl), row_only_holds_iff by exact E_loc.
@@ -827,6 +940,12 @@ Section WithMap.
     1:{ destruct (E_filter x p eq_refl) as [ gf E_f ]. rewrite E_f, row_only_holds_iff by exact E_loc.
         cbn [interp_expr interp_atom]. split; [ intros _ | reflexivity ].
         apply Forall_filter; exact H_inv. }
+    1:{ rewrite (E_upsert r x ka k eq_refl), row_only_holds_iff by exact E_loc.
+        pose proof (classify_write_upsert_row_ty _ _ _ _ _ _ _ _ _ E_w H_e) as H_r.
+        rewrite (interp_ELet_row Gstore row row_ty cond r store env H_Gs H_rt H_cond H_store
+                   (type_sound _ _ _ _ H_r H_Gs H_Ge _ _ H_store H_env)).
+        rewrite Forall_cons_iff. cbv beta.
+        split; [ intro; split; [ assumption | apply Forall_filter; exact H_inv ] | tauto ]. }
   Qed.
 
 

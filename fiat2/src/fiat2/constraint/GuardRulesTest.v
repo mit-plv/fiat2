@@ -120,3 +120,22 @@ Example rewritten_update :
                  (EAtom (ABool true))))
          (CAssign "users" update) CSkip).
 Proof. reflexivity. Qed.
+
+(* An upsert by the key id puts the only row with id 7 in place of any other, so the key needs no
+   check, and the condition on each row is checked on the new one only *)
+Definition upsert :=
+  EBinop OCons new_row
+    (EFlatmap LikeList (ELoc "users") "x"
+       (EIf (EUnop ONot (EBinop OEq (EAccess (EVar "x") "id") (EAtom (AInt 7))))
+          (EBinop OCons (EVar "x") (EAtom (ANil None)))
+          (EAtom (ANil None)))).
+
+Definition prog_upsert : scommand :=
+  SLetConstrained "users" row_ty users_decls (SAssign "users" upsert SSkip).
+
+Example rewritten_upsert :
+  fold_command_with_ictx (tenv := tenv) guard_rule (fun _ _ c => c) nil map.empty (elab nil prog_upsert) =
+    CLetMut (EAtom (ANil (Some row_ty))) "users" (Some (TList row_ty)) (decl_invs "users" users_decls)
+      (CIf (EBinop OAnd (EAtom (ABool true)) (EBinop OAnd (ELet new_row "u" age_pos) (EAtom (ABool true))))
+         (CAssign "users" upsert) CSkip).
+Proof. reflexivity. Qed.
