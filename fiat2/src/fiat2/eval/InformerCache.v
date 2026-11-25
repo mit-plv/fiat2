@@ -86,9 +86,9 @@ Definition removed_ns :=
 Definition target : command :=
   CLetMut
     (ERecord [("idx", ERecord [("idx0", uniq_fold "key" (EAtom (ANil row_t)));
-                               ("idx1", dict_fold "namespace" (EAtom (ANil row_t)))])])
+                               ("idx1", dict_fold Unranged "namespace" (EAtom (ANil row_t)))])])
     "items"
-    (Some (TRecord [("idx", TRecord [("idx0", uniq_ty TString row_tl); ("idx1", dict_ty TString row_tl)])]))
+    (Some (TRecord [("idx", TRecord [("idx0", uniq_ty TString row_tl); ("idx1", dict_ty Unranged TString row_tl)])]))
     nil
     (CForeach (EVar "queries") "q"
        (dispatch "update"

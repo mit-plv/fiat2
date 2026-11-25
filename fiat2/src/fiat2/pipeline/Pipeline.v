@@ -12,7 +12,7 @@ Variant index_choice := DictIdx (attr : string) | UniqIdx (attr : string).
 
 Definition index_of (ic : index_choice) : IndexInterface.index :=
   match ic with
-  | DictIdx attr => dict_idx attr
+  | DictIdx attr => dict_idx Unranged attr
   | UniqIdx attr => uniq_idx attr
   end.
 

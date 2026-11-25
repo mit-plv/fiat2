@@ -189,14 +189,14 @@ Definition target : command :=
   (CLetMut
     (ERecord [("idx", ERecord [("idx0", uniq_fold "entity_id" (EAtom (ANil row_t)));
                                ("idx1", uniq_fold "uid" (EAtom (ANil row_t)));
-                               ("idx2", dict_fold "config_entry_id" (EAtom (ANil row_t)));
-                               ("idx3", dict_fold "device_id" (EAtom (ANil row_t)));
-                               ("idx4", dict_fold "area_id" (EAtom (ANil row_t)))])])
+                               ("idx2", dict_fold Unranged "config_entry_id" (EAtom (ANil row_t)));
+                               ("idx3", dict_fold Unranged "device_id" (EAtom (ANil row_t)));
+                               ("idx4", dict_fold Unranged "area_id" (EAtom (ANil row_t)))])])
     "entities"
     (Some (TRecord [("idx", TRecord [("idx0", uniq_ty TString row_tl); ("idx1", uniq_ty uid_ty row_tl);
-                                     ("idx2", dict_ty (TOption TString) row_tl);
-                                     ("idx3", dict_ty (TOption TString) row_tl);
-                                     ("idx4", dict_ty (TOption TString) row_tl)])]))
+                                     ("idx2", dict_ty Unranged (TOption TString) row_tl);
+                                     ("idx3", dict_ty Unranged (TOption TString) row_tl);
+                                     ("idx4", dict_ty Unranged (TOption TString) row_tl)])]))
     nil
     (CForeach (EVar "queries") "q"
        (dispatch "add_config_entry"

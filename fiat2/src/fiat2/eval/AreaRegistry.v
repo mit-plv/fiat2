@@ -136,10 +136,10 @@ Definition target : command :=
   CLetMut
     (ERecord [("idx", ERecord [("idx0", uniq_fold "id" (EAtom (ANil row_t)));
                                ("idx1", uniq_fold "name" (EAtom (ANil row_t)));
-                               ("idx2", dict_fold "floor" (EAtom (ANil row_t)))])])
+                               ("idx2", dict_fold Unranged "floor" (EAtom (ANil row_t)))])])
     "areas"
     (Some (TRecord [("idx", TRecord [("idx0", uniq_ty TString row_tl); ("idx1", uniq_ty TString row_tl);
-                                     ("idx2", dict_ty (TOption TString) row_tl)])]))
+                                     ("idx2", dict_ty Unranged (TOption TString) row_tl)])]))
     nil
     (CForeach (EVar "queries") "q"
        (dispatch "create"

@@ -43,8 +43,8 @@ Definition key_guard :=
 
 Example compiled :
   compile_anno (map.empty : tenv) map.empty {| program := prog; passes := rules [DictIdx "id"]; erasures := [("users", "tbl")] |} =
-    Success (CLetMut (ERecord [("idx", ERecord [("idx0", dict_fold "id" (EAtom (ANil (Some row_ty))))])]) "users"
-               (Some (TRecord [("idx", TRecord [("idx0", dict_ty TInt [("age", TInt); ("id", TInt)])])])) nil
+    Success (CLetMut (ERecord [("idx", ERecord [("idx0", dict_fold Unranged "id" (EAtom (ANil (Some row_ty))))])]) "users"
+               (Some (TRecord [("idx", TRecord [("idx0", dict_ty Unranged TInt [("age", TInt); ("id", TInt)])])])) nil
                (CSeq
                   (CIf (EBinop OAnd key_guard (ELet new_row "u" age_pos))
                      (CAssign "users"
@@ -79,10 +79,10 @@ Example compiled2 :
   compile_anno (map.empty : tenv) map.empty
     {| program := prog2; passes := rules [DictIdx "age"; DictIdx "id"]; erasures := [("users", "tbl")] |} =
     Success (CLetMut
-               (ERecord [("idx", ERecord [("idx0", dict_fold "age" (EAtom (ANil (Some row_ty))));
-                                          ("idx1", dict_fold "id" (EAtom (ANil (Some row_ty))))])])
+               (ERecord [("idx", ERecord [("idx0", dict_fold Unranged "age" (EAtom (ANil (Some row_ty))));
+                                          ("idx1", dict_fold Unranged "id" (EAtom (ANil (Some row_ty))))])])
                "users"
-               (Some (TRecord [("idx", TRecord [("idx0", dict_ty TInt row_tl); ("idx1", dict_ty TInt row_tl)])]))
+               (Some (TRecord [("idx", TRecord [("idx0", dict_ty Unranged TInt row_tl); ("idx1", dict_ty Unranged TInt row_tl)])]))
                nil
                (CSeq
                   (CIf (EBinop OAnd

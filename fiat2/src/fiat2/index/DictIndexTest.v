@@ -32,7 +32,7 @@ Definition compile (sc : scommand) : option command :=
   match typecheck (tenv := tenv) map.empty map.empty (elab nil sc) with
   | Success c =>
       let c := fold_command_with_ictx (tenv := tenv) guard_rule (fun _ _ c => c) nil map.empty c in
-      let c := at_letmut "users" (fun _ c => create_idx (idx := dict_idx "id") "tbl" "idx" c) (map.empty : tenv) c in
+      let c := at_letmut "users" (fun _ c => create_idx (idx := dict_idx Unranged "id") "tbl" "idx" c) (map.empty : tenv) c in
       let c := fold_command_with_ictx (tenv := tenv)
                  (fun _ _ e => annotate_collection (dict_update_head (dict_remove_head (dict_delete_head (fold_cons_head (dict_snoc_head e)))))) (fun _ _ c => c) nil map.empty c in
       let c := fold_command_with_ictx (tenv := tenv) (fun _ _ => push_down_collection) (fun _ _ c => c) nil map.empty c in
@@ -52,12 +52,12 @@ Definition key_guard (row : expr) :=
        (EAtom (AEmptyBag None))).
 
 Definition users_init :=
-  ERecord [("tbl", EAtom (ANil (Some row_ty))); ("idx", dict_fold "id" (EAtom (ANil (Some row_ty))))].
+  ERecord [("tbl", EAtom (ANil (Some row_ty))); ("idx", dict_fold Unranged "id" (EAtom (ANil (Some row_ty))))].
 
-Definition users_ty := TRecord [("idx", dict_ty TInt [("age", TInt); ("id", TInt)]); ("tbl", TList row_ty)].
+Definition users_ty := TRecord [("idx", dict_ty Unranged TInt [("age", TInt); ("id", TInt)]); ("tbl", TList row_ty)].
 
 Definition users_invs :=
-  [ IndexInv "users" ["tbl"] ["idx"] "_h" (dict_fold "id" (EVar "_h"));
+  [ IndexInv "users" ["tbl"] ["idx"] "_h" (dict_fold Unranged "id" (EVar "_h"));
     ConstraintInv "users" ["tbl"] "_r"
       (EBinop OEq
          (EUnop OLength
@@ -111,7 +111,7 @@ Definition prog_append : scommand :=
 
 Example compiled_append :
   compile prog_append =
-    Some (CLetMut users_init "users" (Some users_ty) [ IndexInv "users" ["tbl"] ["idx"] "_h" (dict_fold "id" (EVar "_h")) ]
+    Some (CLetMut users_init "users" (Some users_ty) [ IndexInv "users" ["tbl"] ["idx"] "_h" (dict_fold Unranged "id" (EVar "_h")) ]
             (CAssign "users"
                (ERecord [("tbl", EBinop OConcat tbl (EBinop OCons new_row (EAtom (ANil (Some row_ty)))));
                          ("idx", ELet idx "_acc" (ELet new_row "_tup" (dict_body "id" "_tup" "_acc" "_b" None)))]))).
@@ -126,7 +126,7 @@ Definition prog_purge : scommand :=
 
 Example compiled_purge :
   compile prog_purge =
-    Some (CLetMut users_init "users" (Some users_ty) [ IndexInv "users" ["tbl"] ["idx"] "_h" (dict_fold "id" (EVar "_h")) ]
+    Some (CLetMut users_init "users" (Some users_ty) [ IndexInv "users" ["tbl"] ["idx"] "_h" (dict_fold Unranged "id" (EVar "_h")) ]
             (CAssign "users"
                (ERecord [("tbl", flatmap_filter_list tbl "x" (EUnop ONot minor) "x" (Some row_ty) (Some row_ty));
                          ("idx", EFold (flatmap_filter_list tbl "x" minor "x" (Some row_ty) (Some row_ty)) idx "_tup" "_acc"
@@ -143,7 +143,7 @@ Definition prog_raise : scommand :=
 
 Example compiled_raise :
   compile prog_raise =
-    Some (CLetMut users_init "users" (Some users_ty) [ IndexInv "users" ["tbl"] ["idx"] "_h" (dict_fold "id" (EVar "_h")) ]
+    Some (CLetMut users_init "users" (Some users_ty) [ IndexInv "users" ["tbl"] ["idx"] "_h" (dict_fold Unranged "id" (EVar "_h")) ]
             (CAssign "users"
                (ERecord [("tbl", EFlatmap LikeList tbl "x"
                                    (EBinop OCons (EIf minor adult (EVar "x")) (EAtom (ANil (Some row_ty)))));

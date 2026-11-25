@@ -11,7 +11,7 @@ Definition tenv := SortedListString.map type.
 
 Definition row_ty := TRecord [("age", TInt); ("id", TInt)].
 
-Definition idxs := [("by_age", dict_idx "age"); ("by_id", dict_idx "id")].
+Definition idxs := [("by_age", dict_idx Unranged "age"); ("by_id", dict_idx Unranged "id")].
 
 Definition new_row := ERecord [("age", EAtom (AInt 30)); ("id", EAtom (AInt 7))].
 
@@ -55,13 +55,13 @@ Example compiled :
   compile prog =
     Some (CLetMut
             (ERecord [("tbl", EAtom (ANil (Some row_ty)));
-                      ("idx", ERecord [("by_age", dict_fold "age" (EAtom (ANil (Some row_ty))));
-                                       ("by_id", dict_fold "id" (EAtom (ANil (Some row_ty))))])])
+                      ("idx", ERecord [("by_age", dict_fold Unranged "age" (EAtom (ANil (Some row_ty))));
+                                       ("by_id", dict_fold Unranged "id" (EAtom (ANil (Some row_ty))))])])
             "users"
-            (Some (TRecord [("idx", TRecord [("by_age", dict_ty TInt row_tl); ("by_id", dict_ty TInt row_tl)]);
+            (Some (TRecord [("idx", TRecord [("by_age", dict_ty Unranged TInt row_tl); ("by_id", dict_ty Unranged TInt row_tl)]);
                             ("tbl", TList row_ty)]))
-            [ IndexInv "users" ["tbl"] ["idx"; "by_age"] "_h" (dict_fold "age" (EVar "_h"));
-              IndexInv "users" ["tbl"] ["idx"; "by_id"] "_h" (dict_fold "id" (EVar "_h")) ]
+            [ IndexInv "users" ["tbl"] ["idx"; "by_age"] "_h" (dict_fold Unranged "age" (EVar "_h"));
+              IndexInv "users" ["tbl"] ["idx"; "by_id"] "_h" (dict_fold Unranged "id" (EVar "_h")) ]
             (CSeq
                (CAssign "users"
                   (ERecord [("tbl", EBinop OCons new_row tbl);
