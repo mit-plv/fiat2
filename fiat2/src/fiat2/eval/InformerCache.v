@@ -48,9 +48,7 @@ Definition emit (e : expr) := SAssign "out" (EBinop OCons e (ELoc "out")) SSkip.
 Definition source : scommand :=
   SLetConstrained "items" row_ty [("_r", erase_annot (unique_cond "items" ["key"] row_ty))]
     (SForeach (EVar "queries") "q"
-       (SIf (op_is "update")
-          (SSeq (SAssign "items" (remove (field "key")) SSkip)
-             (SAssign "items" (EBinop OCons row_of_query (ELoc "items")) SSkip))
+       (SIf (op_is "update") (SAssign "items" (EBinop OCons row_of_query (remove (field "key"))) SSkip)
        (SIf (op_is "delete") (SAssign "items" (remove (field "key")) SSkip)
        (SIf (op_is "get") (emit (by_attr "key" (field "key")))
        (SIf (op_is "by_namespace") (emit (by_attr "namespace" (field "namespace")))
@@ -69,9 +67,6 @@ Definition probe (tag : string) (k : expr) :=
   EOptMatch (EBinop OLookup (idx_at tag) k) (EAtom (AEmptyBag None)) "_r"
     (EBinop OBagInsert (EAtom (AEmptyBag None)) (EVar "_r")).
 
-Definition key_guard :=
-  ELet row_of_query "_pk_row" (EBinop OEq (probe "idx0" (EAccess (EVar "_pk_row") "key")) (EAtom (AEmptyBag None))).
-
 Definition insert_into (tag : string) (body : expr) := ELet (idx_at tag) "_acc" (ELet row_of_query "_tup" body).
 
 Definition row_t := Some row_ty.
@@ -84,10 +79,9 @@ Definition emitted (e : expr) := CAssign "out" (EBinop OCons e (ELoc "out")).
 
 Definition write (i0 i1 : expr) := CAssign "items" (ERecord [("idx", ERecord [("idx0", i0); ("idx1", i1)])]).
 
-Definition delete_key :=
-  write (EBinop ODelete (idx_at "idx0") (field "key"))
-    (EOptMatch (EBinop OLookup (idx_at "idx0") (field "key")) (idx_at "idx1") "_tup"
-       (ELet (idx_at "idx1") "_acc" (dict_remove_body "namespace" "_tup" "_acc" "_b"))).
+Definition removed_ns :=
+  EOptMatch (EBinop OLookup (idx_at "idx0") (field "key")) (idx_at "idx1") "_tup"
+    (ELet (idx_at "idx1") "_acc" (dict_remove_body "namespace" "_tup" "_acc" "_b")).
 
 Definition target : command :=
   CLetMut
@@ -98,12 +92,9 @@ Definition target : command :=
     nil
     (CForeach (EVar "queries") "q"
        (dispatch "update"
-          (CSeq delete_key
-             (CIf key_guard
-                (write (insert_into "idx0" (uniq_body "key" "_tup" "_acc"))
-                   (insert_into "idx1" (dict_body "namespace" "_tup" "_acc" "_b" None)))
-                CSkip))
-       (dispatch "delete" delete_key
+          (write (insert_into "idx0" (uniq_body "key" "_tup" "_acc"))
+             (ELet removed_ns "_acc" (ELet row_of_query "_tup" (dict_body "namespace" "_tup" "_acc" "_b" None))))
+       (dispatch "delete" (write (EBinop ODelete (idx_at "idx0") (field "key")) removed_ns)
        (dispatch "get" (emitted (probe "idx0" (field "key")))
        (dispatch "by_namespace"
           (emitted (EOptMatch (EBinop OLookup (idx_at "idx1") (field "namespace")) (EAtom (AEmptyBag None)) "_b"

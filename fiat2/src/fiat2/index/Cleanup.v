@@ -15,16 +15,19 @@ Fixpoint distinct (l : list string) : bool :=
   | a :: l => negb (existsb (String.eqb a) l) && distinct l
   end.
 
-(* A record that copies attr from the row bound to x *)
-Definition keeps_attr (x attr : string) (new : expr) : bool :=
+(* A record whose attribute attr is e *)
+Definition field_is (attr : string) (new e : expr) : bool :=
   match new with
   | ERecord fs =>
       match access_record fs attr with
-      | Success e => expr_eqb e (EAccess (EVar x) attr) && distinct (List.map fst fs)
+      | Success e' => expr_eqb e' e && distinct (List.map fst fs)
       | Failure _ => false
       end
   | _ => false
   end.
+
+(* A record that copies attr from the row bound to x *)
+Definition keeps_attr (x attr : string) (new : expr) : bool := field_is attr new (EAccess (EVar x) attr).
 
 (* A fold over the rows of a probe, which has at most one *)
 Definition single_row_head (e : expr) : expr :=
@@ -104,11 +107,24 @@ Definition keep_key_of (e : expr) : option (expr * string * expr) :=
   | _ => None
   end.
 
-(* A row taken out of a unique index by its own key and put back under it need only be put back *)
+Definition keep_new_key_of (e : expr) : option (expr * string * expr) :=
+  match e with
+  | ELet (EBinop ODelete d k) acc (ELet row tup (ETernop OInsert (EVar acc') (EAccess (EVar tup1) attr) (EVar tup2))) =>
+      if String.eqb acc acc' && String.eqb tup tup1 && String.eqb tup tup2 && negb (String.eqb acc tup)
+         && negb (free_immut_in acc row) && negb (free_immut_in acc k) && field_is attr row k
+      then Some (d, acc, ELet row tup (ETernop OInsert (EVar acc) (EAccess (EVar tup) attr) (EVar tup))) else None
+  | _ => None
+  end.
+
+(* A row taken out of a unique index by its key and put back under the same key need only be put back *)
 Definition keep_key_head (e : expr) : expr :=
   match keep_key_of e with
   | Some (d, acc, rest) => ELet d acc rest
-  | None => e
+  | None =>
+      match keep_new_key_of e with
+      | Some (d, acc, rest) => ELet d acc rest
+      | None => e
+      end
   end.
 
 (* The stored unique index on attr, as a path in the store *)
@@ -262,13 +278,12 @@ Section WithMap.
   Context {tenv : map.map string type} {tenv_ok : map.ok tenv}.
   Context {locals : map.map string value} {locals_ok : map.ok locals}.
 
-  Lemma keeps_attr_sound : forall x attr new (store env : locals) v,
-      keeps_attr x attr new = true -> map.get env x = Some v ->
-      row_key attr (interp_expr store env new) = row_key attr v.
+  Lemma field_is_sound : forall attr new e (store env : locals),
+      field_is attr new e = true -> row_key attr (interp_expr store env new) = interp_expr store env e.
   Proof.
-    unfold keeps_attr; intros * H H_x. destruct new; try discriminate.
-    destruct (access_record l attr) as [ e | ] eqn:E; [ | discriminate ].
-    apply Bool.andb_true_iff in H as [ H_e H_nd ]. apply expr_eqb_true in H_e; subst e.
+    unfold field_is; intros * H. destruct new; try discriminate.
+    destruct (access_record l attr) as [ e' | ] eqn:E; [ | discriminate ].
+    apply Bool.andb_true_iff in H as [ H_e H_nd ]. apply expr_eqb_true in H_e; subst e'.
     apply distinct_NoDup in H_nd as H_nd'.
     cbn [interp_expr row_key].
     assert (H_fst : List.map fst (List.map (fun '(s, e) => (s, interp_expr store env e)) l) = List.map fst l)
@@ -277,8 +292,14 @@ Section WithMap.
     2: rewrite H_fst; exact H_nd'.
     2: rewrite H_fst; apply (in_map fst _ _ (access_record_sound _ _ _ _ E)).
     unfold record_proj.
-    rewrite (access_record_map _ _ (interp_expr store env) _ _ _ E).
-    apply interp_row_key, H_x.
+    rewrite (access_record_map _ _ (interp_expr store env) _ _ _ E). reflexivity.
+  Qed.
+
+  Lemma keeps_attr_sound : forall x attr new (store env : locals) v,
+      keeps_attr x attr new = true -> map.get env x = Some v ->
+      row_key attr (interp_expr store env new) = row_key attr v.
+  Proof.
+    unfold keeps_attr; intros * H H_x. rewrite (field_is_sound _ _ _ store env H). apply interp_row_key, H_x.
   Qed.
 
   Lemma typed_dict : forall (Gstore Genv : tenv) e dk kt vt (store env : locals),
@@ -589,10 +610,56 @@ Section WithMap.
     apply String.eqb_eq in H_1, H_2. subst. injection H as <- <- <-. eauto.
   Qed.
 
+  Lemma keep_new_key_of_spec : forall e d acc rest,
+      keep_new_key_of e = Some (d, acc, rest) ->
+      exists k row tup attr,
+        e = ELet (EBinop ODelete d k) acc rest /\
+          rest = ELet row tup (ETernop OInsert (EVar acc) (EAccess (EVar tup) attr) (EVar tup)) /\
+          acc <> tup /\ free_immut_in acc row = false /\ free_immut_in acc k = false /\ field_is attr row k = true.
+  Proof.
+    unfold keep_new_key_of; intros * H. repeat (destruct_match_hyp; try discriminate).
+    repeat lazymatch goal with H : _ && _ = true |- _ => apply Bool.andb_true_iff in H as [ ? ? ] end.
+    repeat lazymatch goal with H : negb _ = true |- _ => apply Bool.negb_true_iff in H end.
+    repeat lazymatch goal with H : String.eqb _ _ = false |- _ => apply String.eqb_neq in H end.
+    repeat lazymatch goal with H : String.eqb _ _ = true |- _ => apply String.eqb_eq in H; subst end.
+    injection H as <- <- <-. eexists _, _, _, _. eauto 7.
+  Qed.
+
+  Lemma keep_new_key_sem : forall d k acc row tup attr (store env : locals) D,
+      acc <> tup -> free_immut_in acc row = false -> free_immut_in acc k = false -> field_is attr row k = true ->
+      interp_expr store env d = VDict D -> dict_wf D ->
+      interp_expr store env
+        (ELet (EBinop ODelete d k) acc (ELet row tup (ETernop OInsert (EVar acc) (EAccess (EVar tup) attr) (EVar tup))))
+      = interp_expr store env
+          (ELet d acc (ELet row tup (ETernop OInsert (EVar acc) (EAccess (EVar tup) attr) (EVar tup)))).
+  Proof.
+    intros * H_at H_fr H_fk H_f E_d H_wf.
+    assert (H_rest : forall A, interp_expr store (map.put env acc A)
+                                 (ELet row tup (ETernop OInsert (EVar acc) (EAccess (EVar tup) attr) (EVar tup)))
+                               = interp_ternop OInsert A (interp_expr store env k) (interp_expr store env row)).
+    1:{ intros A.
+        change (interp_expr store ?env' (ELet ?e1 ?y ?e2)) with (interp_expr store (map.put env' y (interp_expr store env' e1)) e2).
+        rewrite <- (not_free_immut_put_sem row acc store env A H_fr).
+        cbn [interp_expr]. unfold get_local.
+        rewrite map.get_put_same, map.get_put_diff, map.get_put_same by congruence.
+        change (match interp_expr store env row with VRecord l => record_proj attr l | _ => VUnit end)
+          with (row_key attr (interp_expr store env row)).
+        rewrite (field_is_sound _ _ _ store env H_f). reflexivity. }
+    change (interp_expr store env (ELet ?e1 ?y ?e2)) with (interp_expr store (map.put env y (interp_expr store env e1)) e2).
+    rewrite !H_rest. cbn [interp_expr interp_binop]. rewrite E_d. cbn [interp_ternop].
+    rewrite dict_insert_delete_same by exact H_wf. reflexivity.
+  Qed.
+
   Theorem keep_key_head_sound : expr_transf_sound (locals := locals) keep_key_head.
   Proof.
     unfold expr_transf_sound, keep_key_head; intros Gstore Genv e t H_Gs H_Ge H_e.
-    destruct (keep_key_of e) as [ [ [ d acc ] rest ] | ] eqn:E; [ | split; [ exact H_e | intros; reflexivity ] ].
+    destruct (keep_key_of e) as [ [ [ d acc ] rest ] | ] eqn:E.
+    2:{ destruct (keep_new_key_of e) as [ [ [ d acc ] rest ] | ] eqn:E'; [ | split; [ exact H_e | intros; reflexivity ] ].
+        apply keep_new_key_of_spec in E' as (k & row & tup & attr & -> & -> & H_at & H_fr & H_fk & H_f).
+        destruct (keep_key_ty _ _ _ _ _ _ _ H_e) as [ H_ty (dk & kt & vt & H_d & _) ].
+        split; [ exact H_ty | ]. intros store env H_str H_env.
+        destruct (typed_dict _ _ _ _ _ _ store env H_Gs H_Ge H_str H_env H_d) as (D & E_d & H_wf).
+        symmetry. eapply keep_new_key_sem; eassumption. }
     apply keep_key_of_spec in E as (r & attr & -> & E_ok).
     destruct (keep_key_ty _ _ _ _ _ _ _ H_e) as [ H_ty (dk & kt & vt & H_d & H_k) ].
     split; [ exact H_ty | ]. intros store env H_str H_env.
