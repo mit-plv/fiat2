@@ -349,6 +349,15 @@ Proof.
   apply IHl in E2. injection E2 as E2. subst. reflexivity.
 Qed.
 
+Lemma expr_eqb_refl : forall e, expr_eqb e e = true.
+Proof.
+  induction e using expr_IH; cbn [expr_eqb]; unfold dec_to_bool;
+    repeat match goal with |- context [ if ?d ?x ?x then _ else _ ] => destruct (d x x); [ | contradiction ] end;
+    repeat match goal with H : expr_eqb ?e ?e = true |- _ => rewrite H end;
+    rewrite ?String.eqb_refl; try reflexivity.
+  induction H as [ | [ s e ] l He Hl IHl ]; cbn; [ reflexivity | ]. cbn in He. rewrite String.eqb_refl, He, IHl. reflexivity.
+Qed.
+
 Inductive invariant :=
   ConstraintInv (tbl : string) (path : list string) (row : string) (cond : expr)
 | IndexInv (tbl : string) (id_path : list string) (aux_path : list string) (hole : string) (to_idx : expr).
