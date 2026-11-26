@@ -265,13 +265,13 @@ Section WithMap.
   Qed.
 
   Lemma fold_dict_step_filter : forall attr (f : value -> bool) vs d,
-      fold_right (dict_step attr) (VDict nil) vs = VDict d ->
-      fold_right (dict_step attr) (VDict nil) (filter (fun v => f (row_key attr v)) vs)
+      fold_right (dict_step (row_key attr)) (VDict nil) vs = VDict d ->
+      fold_right (dict_step (row_key attr)) (VDict nil) (filter (fun v => f (row_key attr v)) vs)
       = VDict (filter (fun p => f (fst p)) d).
   Proof.
     intros * E.
-    destruct (fold_dict_step_wf attr (filter (fun v => f (row_key attr v)) vs)) as (d' & E' & H_wf').
-    destruct (fold_dict_step_wf attr vs) as (d0 & E0 & H_wf0). rewrite E in E0. injection E0 as <-.
+    destruct (fold_dict_step_wf (row_key attr) (filter (fun v => f (row_key attr v)) vs)) as (d' & E' & H_wf').
+    destruct (fold_dict_step_wf (row_key attr) vs) as (d0 & E0 & H_wf0). rewrite E in E0. injection E0 as <-.
     rewrite E'. f_equal. apply dict_wf_lookup_ext; [ exact H_wf' | apply dict_wf_filter; exact H_wf0 | ].
     intros k. rewrite (fold_dict_step_lookup _ _ _ _ E'), dict_lookup_filter_key, filter_key_filter.
     destruct (f k); [ exact (eq_sym (fold_dict_step_lookup _ _ _ _ E)) | reflexivity ].
@@ -319,18 +319,18 @@ Section WithMap.
 
   (* The buckets of an index hold its rows *)
   Lemma fold_dict_step_rows : forall attr vs d,
-      fold_right (dict_step attr) (VDict nil) vs = VDict d ->
+      fold_right (dict_step (row_key attr)) (VDict nil) vs = VDict d ->
       Permutation (flat_map bag_rows (List.map snd d)) vs.
   Proof.
     induction vs as [ | v vs IH ]; cbn [fold_right]; intros d H.
     1: injection H as <-; constructor.
-    destruct (fold_dict_step_sorted attr vs) as (d0 & E0 & H_s). rewrite E0 in H.
+    destruct (fold_dict_step_sorted (row_key attr) vs) as (d0 & E0 & H_s). rewrite E0 in H.
     cbn [dict_step] in H. injection H as <-. specialize (IH _ E0).
     set (k := row_key attr v).
     eapply perm_trans; [ apply Permutation_flat_map, Permutation_map, dict_insert_Permutation, H_s | ].
     cbn [List.map flat_map snd].
     pose proof (Permutation_flat_map bag_rows (Permutation_map snd (dict_lookup_delete_Permutation k d0))) as H_d0.
-    pose proof (fold_dict_step_bucket attr vs k d0 E0) as H_b. unfold bucket in H_b |- *.
+    pose proof (fold_dict_step_bucket (row_key attr) vs k d0 E0) as H_b. unfold bucket in H_b |- *.
     destruct (dict_lookup k d0) as [ b | ]; subst.
     1:{ cbn [List.map flat_map snd] in H_d0.
         eapply perm_trans; [ apply Permutation_app_tail, bag_rows_insert | ]. cbn [app].
@@ -340,11 +340,11 @@ Section WithMap.
   Qed.
 
   Lemma interp_range_rows : forall attr (f : value -> bool) vs,
-      exists d, dict_of attr (VList vs) = VDict d /\
+      exists d, dict_of (row_key attr) (VList vs) = VDict d /\
                   Permutation (flat_map bag_rows (List.map snd (filter (fun p => f (fst p)) d)))
                     (filter (fun v => f (row_key attr v)) vs).
   Proof.
-    intros. destruct (fold_dict_step_sorted attr vs) as (d & E & _).
+    intros. destruct (fold_dict_step_sorted (row_key attr) vs) as (d & E & _).
     exists d; split; [ exact E | ]. apply (fold_dict_step_rows attr). apply fold_dict_step_filter; exact E.
   Qed.
 
@@ -439,7 +439,7 @@ Section WithMap.
         change (interp_expr store env (ETernop o ?a ?b ?c))
           with (interp_ternop o (interp_expr store env a) (interp_expr store env b) (interp_expr store env c)).
         rewrite (interp_dict_fold_of _ _ _ _ _ _ (dict_fold_of_dict_fold Ranged attr l)), E_l. fold LO HI.
-        destruct (fold_dict_step_sorted attr vs) as (d & E_d & _).
+        destruct (fold_dict_step_sorted (row_key attr) vs) as (d & E_d & _).
         destruct H_op as [ [ -> -> ] | [ -> -> ] ].
         1:{ rewrite (interp_filter_list_in _ _ _ _ _ _ _ (fun v => in_key_range LO HI (row_key attr v)) vs E_l H_in).
             cbn [dict_of interp_ternop]. rewrite E_d. symmetry. apply fold_dict_step_filter with (f := in_key_range LO HI); exact E_d. }
@@ -489,8 +489,8 @@ Section WithMap.
     pose proof (rows_int_key _ _ _ _ _ _ _ _ H_Gs H_Ge H_str H_env H_l H_a E_l) as H_rows.
     change (interp_expr store env (EUnop ODictMinKey ?e)) with (interp_unop ODictMinKey (interp_expr store env e)).
     rewrite (interp_dict_fold_of _ _ _ _ _ _ (dict_fold_of_dict_fold Ranged a l)), E_l.
-    destruct (fold_dict_step_sorted a vs) as (d & E_d & H_s).
-    destruct (fold_dict_step_wf a vs) as (d' & E_d' & H_dwf). rewrite E_d in E_d'. injection E_d' as <-.
+    destruct (fold_dict_step_sorted (row_key a) vs) as (d & E_d & H_s).
+    destruct (fold_dict_step_wf (row_key a) vs) as (d' & E_d' & H_dwf). rewrite E_d in E_d'. injection E_d' as <-.
     cbn [dict_of]. rewrite E_d. cbn [interp_unop].
     set (S := list_to_set (List.map (row_key a) (list_to_set vs))).
     assert (E_S : List.map fst d = S).

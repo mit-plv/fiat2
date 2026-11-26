@@ -558,7 +558,7 @@ Section WithMap.
                          type_of Gstore Genv (EAccess (EVar "_tup") attr) kt /\
                          type_of Gstore (map.put Genv x tr) new tr /\ type_wf tr.
   Proof.
-    unfold dict_update_body, dict_remove_body, dict_body; intros * H_xa H_fa H. inv_ty.
+    unfold dict_update_body, dict_remove_body, dict_body, key_update_body, key_remove_body, key_body; intros * H_xa H_fa H. inv_ty.
     repeat match goal with
       | H : map.get (map.put _ _ _) _ = _ |- _ =>
           first [ rewrite map.get_put_same in H | rewrite map.get_put_diff in H by discriminate ]

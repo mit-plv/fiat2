@@ -11,12 +11,20 @@ Local Open Scope bool_scope.
    that key, of either dictionary kind.  Only the read rule replaces an index by the stored one; the
    other rules rewrite the program into an index of the table for it. *)
 
-Definition dict_body (attr tup acc b : string) (tb : option type) : expr :=
-  ETernop OInsert (EVar acc) (EAccess (EVar tup) attr)
-    (EBinop OBagInsert
-       (EOptMatch (EBinop OLookup (EVar acc) (EAccess (EVar tup) attr))
-          (EAtom (AEmptyBag tb)) b (EVar b))
-       (EVar tup)).
+(* The steps of a dictionary index keyed by kx, an expression of the row bound to tup *)
+Definition key_body (kx : expr) (tup acc b : string) (tb : option type) : expr :=
+  ETernop OInsert (EVar acc) kx
+    (EBinop OBagInsert (EOptMatch (EBinop OLookup (EVar acc) kx) (EAtom (AEmptyBag tb)) b (EVar b)) (EVar tup)).
+
+Definition key_remove_body (kx : expr) (tup acc b : string) : expr :=
+  EOptMatch (EBinop OLookup (EVar acc) kx) (EVar acc) b
+    (ELet (EBinop OBagDiff (EVar b) (EBinop OBagInsert (EAtom (AEmptyBag None)) (EVar tup))) b
+       (EIf (EBinop OEq (EVar b) (EAtom (AEmptyBag None))) (EBinop ODelete (EVar acc) kx) (ETernop OInsert (EVar acc) kx (EVar b)))).
+
+Definition key_update_body (kx : expr) (x : string) (new : expr) : expr :=
+  ELet (key_remove_body kx "_tup" "_acc" "_b") "_acc" (ELet (ELet (EVar "_tup") x new) "_tup" (key_body kx "_tup" "_acc" "_b" None)).
+
+Definition dict_body (attr tup acc b : string) (tb : option type) : expr := key_body (EAccess (EVar tup) attr) tup acc b tb.
 
 Definition dict_fold (dk : dict_kind) (attr : string) (l : expr) : expr :=
   EFold l (EAtom (AEmptyDict dk None)) "_tup" "_acc" (dict_body attr "_tup" "_acc" "_b" None).
@@ -99,12 +107,7 @@ Definition dict_delete_head (e : expr) : expr :=
   | None => e
   end.
 
-Definition dict_remove_body (attr tup acc b : string) : expr :=
-  EOptMatch (EBinop OLookup (EVar acc) (EAccess (EVar tup) attr)) (EVar acc) b
-    (ELet (EBinop OBagDiff (EVar b) (EBinop OBagInsert (EAtom (AEmptyBag None)) (EVar tup))) b
-       (EIf (EBinop OEq (EVar b) (EAtom (AEmptyBag None)))
-          (EBinop ODelete (EVar acc) (EAccess (EVar tup) attr))
-          (ETernop OInsert (EVar acc) (EAccess (EVar tup) attr) (EVar b)))).
+Definition dict_remove_body (attr tup acc b : string) : expr := key_remove_body (EAccess (EVar tup) attr) tup acc b.
 
 Definition dict_remove_of (e : expr)
   : option (dict_kind * string * expr * string * expr * option type * option type) :=
@@ -131,9 +134,7 @@ Definition dict_update_of (e : expr) : option (dict_kind * string * expr * strin
   | None => None
   end.
 
-Definition dict_update_body (attr x : string) (new : expr) : expr :=
-  ELet (dict_remove_body attr "_tup" "_acc" "_b") "_acc"
-    (ELet (ELet (EVar "_tup") x new) "_tup" (dict_body attr "_tup" "_acc" "_b" None)).
+Definition dict_update_body (attr x : string) (new : expr) : expr := key_update_body (EAccess (EVar "_tup") attr) x new.
 
 (* Each row the update changes is taken out of its bucket, and its new version put into its own *)
 Definition dict_update_head (served : expr -> string -> expr -> bool) (e : expr) : expr :=
@@ -206,26 +207,26 @@ Definition bucket (k : value) (d : list (value * value)) : value :=
   | None => VBag nil
   end.
 
-Definition dict_step (attr : string) (v acc : value) : value :=
+Definition dict_step (kf : value -> value) (v acc : value) : value :=
   match acc with
-  | VDict d => VDict (dict_insert (row_key attr v) (interp_binop OBagInsert (bucket (row_key attr v) d) v) d)
+  | VDict d => VDict (dict_insert (kf v) (interp_binop OBagInsert (bucket (kf v) d) v) d)
   | _ => VUnit
   end.
 
-Definition dict_of (attr : string) (v : value) : value :=
+Definition dict_of (kf : value -> value) (v : value) : value :=
   match v with
-  | VList l => fold_right (dict_step attr) (VDict nil) l
+  | VList l => fold_right (dict_step kf) (VDict nil) l
   | _ => VUnit
   end.
 
-Definition dict_remove_step (attr : string) (v acc : value) : value :=
+Definition dict_remove_step (kf : value -> value) (v acc : value) : value :=
   match acc with
   | VDict d =>
-      match dict_lookup (row_key attr v) d with
+      match dict_lookup (kf v) d with
       | Some b =>
           let b' := interp_binop OBagDiff b (VBag (bag_insert v nil)) in
-          if value_eqb b' (VBag nil) then VDict (dict_delete (row_key attr v) d)
-          else VDict (dict_insert (row_key attr v) b' d)
+          if value_eqb b' (VBag nil) then VDict (dict_delete (kf v) d)
+          else VDict (dict_insert (kf v) b' d)
       | None => acc
       end
   | _ => VUnit
@@ -269,7 +270,7 @@ Qed.
 
 Lemma dict_fold_of_dict_fold : forall dk attr l, dict_fold_of (dict_fold dk attr l) = Some (dk, attr, l).
 Proof.
-  intros. unfold dict_fold_of, dict_body_attr, dict_fold, dict_body. cbn [forallb negb option_map].
+  intros. unfold dict_fold_of, dict_body_attr, dict_fold, dict_body, key_body. cbn [forallb negb option_map].
   rewrite !String.eqb_refl. reflexivity.
 Qed.
 
@@ -329,7 +330,7 @@ Section WithMap.
       type_of Gstore Genv l (TList (TRecord rt)) ->
       type_of Gstore Genv (dict_fold dk attr l) (dict_ty dk kt rt).
   Proof.
-    unfold dict_fold, dict_body, dict_ty; intros * H_wf H_a H_l.
+    unfold dict_fold, dict_body, key_body, dict_ty; intros * H_wf H_a H_l.
     pose proof (access_record_ty_wf _ _ _ H_wf H_a) as H_kt.
     econstructor; [ exact H_l | constructor; constructor; [ exact H_kt | constructor; exact H_wf ] | ].
     assert (H_tup : map.get (map.put (map.put Genv "_tup" (TRecord rt)) "_acc" (TDict dk kt (TBag (TRecord rt)))) "_tup"
@@ -364,24 +365,31 @@ Section WithMap.
                       t = dict_ty dk kt rt.
   Proof.
     intros * H_e H_t. apply dict_fold_of_spec in H_e as (a & tup & acc & b & tb & -> & H_ne).
-    inversion H_t; subst. unfold dict_body in *. inv_tys.
+    inversion H_t; subst. unfold dict_body, key_body in *. inv_tys.
     all: do 2 eexists; split; [ eassumption | split; [ eassumption | reflexivity ] ].
+  Qed.
+
+  Lemma interp_key_body : forall (kf : value -> value) kx tup acc b tb (store env : locals) v a,
+      map.get env tup = Some v -> map.get env acc = Some a -> interp_expr store env kx = kf v ->
+      interp_expr store env (key_body kx tup acc b tb) = dict_step kf v a.
+  Proof.
+    intros * H_tup H_acc H_k. unfold key_body; cbn [interp_expr]. unfold get_local; rewrite H_tup, H_acc, H_k.
+    destruct a; try reflexivity. cbn [interp_binop interp_ternop interp_atom].
+    unfold dict_step, bucket. destruct (dict_lookup (kf v) l); [ | reflexivity ].
+    rewrite map.get_put_same. reflexivity.
   Qed.
 
   Lemma interp_dict_body : forall attr tup acc b tb (store env : locals) v a,
       map.get env tup = Some v -> map.get env acc = Some a ->
-      interp_expr store env (dict_body attr tup acc b tb) = dict_step attr v a.
+      interp_expr store env (dict_body attr tup acc b tb) = dict_step (row_key attr) v a.
   Proof.
-    intros * H_tup H_acc. unfold dict_body; cbn [interp_expr]. unfold get_local; rewrite H_tup, H_acc.
-    destruct a; try reflexivity. cbn [interp_binop interp_ternop interp_atom].
-    change (match v with VRecord l => record_proj attr l | _ => VUnit end) with (row_key attr v).
-    unfold dict_step, bucket. destruct (dict_lookup (row_key attr v) l); [ | reflexivity ].
-    rewrite map.get_put_same. reflexivity.
+    intros * H_tup H_acc. apply interp_key_body; [ exact H_tup | exact H_acc | ].
+    cbn [interp_expr]. unfold get_local. rewrite H_tup. reflexivity.
   Qed.
 
   Lemma interp_dict_fold_of : forall e dk attr l (store env : locals),
       dict_fold_of e = Some (dk, attr, l) ->
-      interp_expr store env e = dict_of attr (interp_expr store env l).
+      interp_expr store env e = dict_of (row_key attr) (interp_expr store env l).
   Proof.
     intros * H. apply dict_fold_of_spec in H as (a & tup & acc & b & tb & -> & H_ne).
     rewrite interp_EFold. destruct (interp_expr store env l); try reflexivity. cbn [dict_of].
@@ -391,8 +399,8 @@ Section WithMap.
     1: apply map.get_put_same.
   Qed.
 
-  Lemma fold_dict_step_sorted : forall attr l,
-      exists d, fold_right (dict_step attr) (VDict nil) l = VDict d /\
+  Lemma fold_dict_step_sorted : forall (kf : value -> value) l,
+      exists d, fold_right (dict_step kf) (VDict nil) l = VDict d /\
                   StronglySorted (fun p p' => is_true (dict_entry_leb p p')) d.
   Proof.
     induction l as [ | v l (d & E & H_s) ]; cbn [fold_right].
@@ -400,41 +408,41 @@ Section WithMap.
     rewrite E. cbn [dict_step]. eexists; split; [ reflexivity | apply dict_insert_preserve_SSorted; exact H_s ].
   Qed.
 
-  Lemma fold_dict_step_bucket : forall attr l k d,
-      fold_right (dict_step attr) (VDict nil) l = VDict d ->
-      bucket k d = VBag (list_to_bag (filter (fun v => value_eqb (row_key attr v) k) l)).
+  Lemma fold_dict_step_bucket : forall (kf : value -> value) l k d,
+      fold_right (dict_step kf) (VDict nil) l = VDict d ->
+      bucket k d = VBag (list_to_bag (filter (fun v => value_eqb (kf v) k) l)).
   Proof.
     induction l as [ | v l IH ]; cbn [fold_right]; intros k d H.
     1: injection H as <-; reflexivity.
-    destruct (fold_dict_step_sorted attr l) as (d0 & E0 & _). rewrite E0 in H.
+    destruct (fold_dict_step_sorted kf l) as (d0 & E0 & _). rewrite E0 in H.
     cbn [dict_step] in H. injection H as <-. specialize (IH k d0 E0).
-    cbn [filter]. destruct (value_eqb (row_key attr v) k) eqn:E.
+    cbn [filter]. destruct (value_eqb (kf v) k) eqn:E.
     1:{ apply value_eqb_eq in E; subst k. unfold bucket at 1. rewrite dict_lookup_insert_same, IH.
         reflexivity. }
     1:{ unfold bucket at 1. rewrite dict_lookup_insert_diff; [ exact IH | ].
         intros ->. rewrite value_eqb_refl in E; discriminate. }
   Qed.
 
-  Lemma fold_dict_step_delete : forall attr l k,
-      fold_right (dict_step attr) (VDict nil) (filter (fun v => negb (value_eqb (row_key attr v) k)) l)
-      = match fold_right (dict_step attr) (VDict nil) l with
+  Lemma fold_dict_step_delete : forall (kf : value -> value) l k,
+      fold_right (dict_step kf) (VDict nil) (filter (fun v => negb (value_eqb (kf v) k)) l)
+      = match fold_right (dict_step kf) (VDict nil) l with
         | VDict d => VDict (dict_delete k d)
         | _ => VUnit
         end.
   Proof.
     induction l as [ | v l IH ]; intros k; cbn [filter fold_right].
     1: reflexivity.
-    destruct (fold_dict_step_sorted attr l) as (d0 & E0 & H_s). rewrite E0 in IH |- *.
-    cbn [dict_step]. destruct (value_eqb (row_key attr v) k) eqn:E; cbn [negb].
+    destruct (fold_dict_step_sorted kf l) as (d0 & E0 & H_s). rewrite E0 in IH |- *.
+    cbn [dict_step]. destruct (value_eqb (kf v) k) eqn:E; cbn [negb].
     1:{ apply value_eqb_eq in E; subst k. rewrite IH, dict_delete_insert_same by exact H_s. reflexivity. }
-    1:{ assert (H_ne : k <> row_key attr v) by (intros ->; rewrite value_eqb_refl in E; discriminate).
+    1:{ assert (H_ne : k <> kf v) by (intros ->; rewrite value_eqb_refl in E; discriminate).
         cbn [fold_right]. rewrite IH. cbn [dict_step].
         rewrite dict_delete_insert_diff by assumption.
         unfold bucket. rewrite dict_lookup_delete_diff by congruence. reflexivity. }
   Qed.
 
-  Lemma fold_dict_step_wf : forall attr l,
-      exists d, fold_right (dict_step attr) (VDict nil) l = VDict d /\ dict_wf d.
+  Lemma fold_dict_step_wf : forall (kf : value -> value) l,
+      exists d, fold_right (dict_step kf) (VDict nil) l = VDict d /\ dict_wf d.
   Proof.
     induction l as [ | v l (d & E & H_wf) ]; cbn [fold_right].
     1: exists nil; split; [ reflexivity | exact I ].
@@ -448,27 +456,27 @@ Section WithMap.
     destruct b; intros; try reflexivity. cbn [interp_binop]. rewrite bag_insert_comm. reflexivity.
   Qed.
 
-  Lemma dict_step_comm : forall attr v w d,
+  Lemma dict_step_comm : forall (kf : value -> value) v w d,
       dict_wf d ->
-      dict_step attr v (dict_step attr w (VDict d)) = dict_step attr w (dict_step attr v (VDict d)).
+      dict_step kf v (dict_step kf w (VDict d)) = dict_step kf w (dict_step kf v (VDict d)).
   Proof.
     intros * H_wf. cbn [dict_step]. unfold bucket.
-    destruct (value_eqb (row_key attr v) (row_key attr w)) eqn:E.
+    destruct (value_eqb (kf v) (kf w)) eqn:E.
     1:{ apply value_eqb_eq in E. rewrite <- E.
         rewrite !dict_lookup_insert_same, !dict_insert_insert_same by exact H_wf.
         rewrite bag_insert_value_comm. reflexivity. }
-    assert (H_ne : row_key attr v <> row_key attr w)
+    assert (H_ne : kf v <> kf w)
       by (intro H; rewrite H, value_eqb_refl in E; discriminate).
     rewrite !dict_lookup_insert_diff by congruence.
     rewrite dict_insert_comm by assumption. reflexivity.
   Qed.
 
-  Lemma fold_dict_step_snoc : forall attr l v,
-      fold_right (dict_step attr) (VDict nil) (l ++ [v]) = dict_step attr v (fold_right (dict_step attr) (VDict nil) l).
+  Lemma fold_dict_step_snoc : forall (kf : value -> value) l v,
+      fold_right (dict_step kf) (VDict nil) (l ++ [v]) = dict_step kf v (fold_right (dict_step kf) (VDict nil) l).
   Proof.
     induction l as [ | w l IH ]; intros v; [ reflexivity | ].
     cbn [app fold_right]. rewrite IH.
-    destruct (fold_dict_step_wf attr l) as (d & -> & H_wf).
+    destruct (fold_dict_step_wf kf l) as (d & -> & H_wf).
     apply dict_step_comm; exact H_wf.
   Qed.
 
@@ -479,15 +487,15 @@ Section WithMap.
     cbn [opt_bag]. rewrite (Permutation_list_to_bag_eq _ _ H). reflexivity.
   Qed.
 
-  Lemma fold_dict_step_lookup : forall attr l k d,
-      fold_right (dict_step attr) (VDict nil) l = VDict d ->
-      dict_lookup k d = opt_bag (filter (fun v => value_eqb (row_key attr v) k) l).
+  Lemma fold_dict_step_lookup : forall (kf : value -> value) l k d,
+      fold_right (dict_step kf) (VDict nil) l = VDict d ->
+      dict_lookup k d = opt_bag (filter (fun v => value_eqb (kf v) k) l).
   Proof.
     induction l as [ | v l IH ]; cbn [fold_right]; intros k d H.
     1: injection H as <-; reflexivity.
-    destruct (fold_dict_step_sorted attr l) as (d0 & E0 & _). rewrite E0 in H.
+    destruct (fold_dict_step_sorted kf l) as (d0 & E0 & _). rewrite E0 in H.
     cbn [dict_step] in H. injection H as <-. cbn [filter].
-    destruct (value_eqb (row_key attr v) k) eqn:E.
+    destruct (value_eqb (kf v) k) eqn:E.
     1:{ apply value_eqb_eq in E; subst k. rewrite dict_lookup_insert_same, (fold_dict_step_bucket _ _ _ _ E0).
         reflexivity. }
     1:{ rewrite dict_lookup_insert_diff; [ exact (IH k d0 E0) | ].
@@ -509,15 +517,15 @@ Section WithMap.
     1: cbn [bag_remove]; rewrite E_lt, E_eq, IH by assumption; reflexivity.
   Qed.
 
-  Lemma dict_remove_step_spec : forall attr v l d,
+  Lemma dict_remove_step_spec : forall (kf : value -> value) v l d,
       dict_wf d ->
-      (forall k, dict_lookup k d = opt_bag (filter (fun w => value_eqb (row_key attr w) k) (v :: l))) ->
-      exists d', dict_remove_step attr v (VDict d) = VDict d' /\ dict_wf d' /\
-                   forall k, dict_lookup k d' = opt_bag (filter (fun w => value_eqb (row_key attr w) k) l).
+      (forall k, dict_lookup k d = opt_bag (filter (fun w => value_eqb (kf w) k) (v :: l))) ->
+      exists d', dict_remove_step kf v (VDict d) = VDict d' /\ dict_wf d' /\
+                   forall k, dict_lookup k d' = opt_bag (filter (fun w => value_eqb (kf w) k) l).
   Proof.
     intros * H_wf H_lk. unfold dict_remove_step.
-    pose proof (H_lk (row_key attr v)) as E. cbn [filter] in E. rewrite value_eqb_refl in E.
-    remember (filter (fun w => value_eqb (row_key attr w) (row_key attr v)) l) as F eqn:E_F.
+    pose proof (H_lk (kf v)) as E. cbn [filter] in E. rewrite value_eqb_refl in E.
+    remember (filter (fun w => value_eqb (kf w) (kf v)) l) as F eqn:E_F.
     cbn [opt_bag] in E. rewrite E.
     change (list_to_bag (v :: F)) with (bag_insert v (list_to_bag F)). cbn [interp_binop]. unfold bag_diff.
     change (bag_to_list (bag_insert v nil)) with [v]. cbn [fold_right].
@@ -525,13 +533,13 @@ Section WithMap.
     destruct (value_eqb (VBag (list_to_bag F)) (VBag nil)) eqn:E_nil.
     1:{ apply value_eqb_eq in E_nil. injection E_nil as E_nil. apply list_to_bag_nil in E_nil.
         eexists; split; [ reflexivity | split; [ apply dict_delete_preserve_dict_wf; exact H_wf | ] ].
-        intros k. destruct (value_eqb (row_key attr v) k) eqn:E_k.
+        intros k. destruct (value_eqb (kf v) k) eqn:E_k.
         1:{ apply value_eqb_eq in E_k; subst k. rewrite dict_lookup_delete_same by exact H_wf.
             rewrite <- E_F, E_nil. reflexivity. }
         1:{ rewrite dict_lookup_delete_diff, H_lk; [ cbn [filter]; rewrite E_k; reflexivity | ].
             intros ->. rewrite value_eqb_refl in E_k; discriminate. } }
     1:{ eexists; split; [ reflexivity | split; [ apply dict_insert_preserve_dict_wf; exact H_wf | ] ].
-        intros k. destruct (value_eqb (row_key attr v) k) eqn:E_k.
+        intros k. destruct (value_eqb (kf v) k) eqn:E_k.
         1:{ apply value_eqb_eq in E_k; subst k. rewrite dict_lookup_insert_same, <- E_F.
             destruct F; [ | reflexivity ].
             cbn [list_to_bag fold_right] in E_nil. rewrite value_eqb_refl in E_nil; discriminate. }
@@ -539,11 +547,11 @@ Section WithMap.
             intros ->. rewrite value_eqb_refl in E_k; discriminate. } }
   Qed.
 
-  Lemma fold_dict_remove_step : forall attr r l d,
+  Lemma fold_dict_remove_step : forall (kf : value -> value) r l d,
       dict_wf d ->
-      (forall k, dict_lookup k d = opt_bag (filter (fun w => value_eqb (row_key attr w) k) (r ++ l))) ->
-      exists d', fold_right (dict_remove_step attr) (VDict d) r = VDict d' /\ dict_wf d' /\
-                   forall k, dict_lookup k d' = opt_bag (filter (fun w => value_eqb (row_key attr w) k) l).
+      (forall k, dict_lookup k d = opt_bag (filter (fun w => value_eqb (kf w) k) (r ++ l))) ->
+      exists d', fold_right (dict_remove_step kf) (VDict d) r = VDict d' /\ dict_wf d' /\
+                   forall k, dict_lookup k d' = opt_bag (filter (fun w => value_eqb (kf w) k) l).
   Proof.
     induction r as [ | v r IH ]; intros l d H_wf H_lk; cbn [fold_right].
     1: exists d; auto.
@@ -553,46 +561,51 @@ Section WithMap.
     apply dict_remove_step_spec; assumption.
   Qed.
 
-  Lemma fold_dict_remove_filter : forall attr g l r,
+  Lemma fold_dict_remove_filter : forall (kf : value -> value) g l r,
       Permutation r (filter g l) ->
-      fold_right (dict_remove_step attr) (dict_of attr (VList l)) r
-      = dict_of attr (VList (filter (fun v => negb (g v)) l)).
+      fold_right (dict_remove_step kf) (dict_of kf (VList l)) r
+      = dict_of kf (VList (filter (fun v => negb (g v)) l)).
   Proof.
     intros * H_r. cbn [dict_of].
-    destruct (fold_dict_step_wf attr l) as (d & E & H_wf). rewrite E.
-    destruct (fold_dict_remove_step attr r (filter (fun v => negb (g v)) l) d H_wf)
+    destruct (fold_dict_step_wf kf l) as (d & E & H_wf). rewrite E.
+    destruct (fold_dict_remove_step kf r (filter (fun v => negb (g v)) l) d H_wf)
       as (d' & -> & H_wf' & H_lk').
     1:{ intros k. rewrite (fold_dict_step_lookup _ _ _ _ E).
         apply opt_bag_Permutation, Permutation_filter; [ intros; reflexivity | ].
         eapply perm_trans; [ apply filter_partition | apply Permutation_app_tail, Permutation_sym, H_r ]. }
-    destruct (fold_dict_step_wf attr (filter (fun v => negb (g v)) l)) as (d2 & E2 & H_wf2). rewrite E2.
+    destruct (fold_dict_step_wf kf (filter (fun v => negb (g v)) l)) as (d2 & E2 & H_wf2). rewrite E2.
     f_equal. apply dict_wf_lookup_ext; [ exact H_wf' | exact H_wf2 | ].
     intros k. rewrite H_lk', (fold_dict_step_lookup _ _ _ _ E2). reflexivity.
   Qed.
 
-  Lemma interp_dict_remove_body : forall attr tup acc b (store env : locals) v a,
+  Lemma interp_key_remove_body : forall (kf : value -> value) kx tup acc b (store env : locals) v a,
       b <> tup -> b <> acc -> map.get env tup = Some v -> map.get env acc = Some a ->
-      interp_expr store env (dict_remove_body attr tup acc b) = dict_remove_step attr v a.
+      (forall env', map.get env' tup = Some v -> interp_expr store env' kx = kf v) ->
+      interp_expr store env (key_remove_body kx tup acc b) = dict_remove_step kf v a.
   Proof.
-    intros * H_bt H_ba H_tup H_acc. unfold dict_remove_body, dict_remove_step. cbn [interp_expr].
-    unfold get_local. rewrite H_tup, H_acc.
-    change (match v with VRecord l => record_proj attr l | _ => VUnit end) with (row_key attr v).
+    intros * H_bt H_ba H_tup H_acc H_k. unfold key_remove_body, dict_remove_step. cbn [interp_expr].
+    unfold get_local. rewrite H_acc, (H_k env H_tup).
     destruct a; try reflexivity. cbn [interp_binop].
-    destruct (dict_lookup (row_key attr v) l) as [ b0 | ]; [ | reflexivity ].
+    destruct (dict_lookup (kf v) l) as [ b0 | ]; [ | reflexivity ].
     rewrite !map.get_put_same, !map.get_put_diff by congruence. rewrite H_tup, H_acc.
-    change (match v with VRecord l => record_proj attr l | _ => VUnit end) with (row_key attr v).
+    rewrite !(H_k (map.put (map.put env b b0) b _)) by (rewrite !map.get_put_diff by congruence; exact H_tup).
     cbn [interp_atom interp_binop]. destruct (value_eqb _ _); reflexivity.
   Qed.
 
-  Lemma dict_remove_body_ty : forall (Gstore Genv : tenv) dk attr tup acc b rt kt,
-      type_wf (TRecord rt) -> access_record rt attr = Success kt -> b <> tup -> b <> acc ->
-      map.get Genv tup = Some (TRecord rt) -> map.get Genv acc = Some (dict_ty dk kt rt) ->
-      type_of Gstore Genv (dict_remove_body attr tup acc b) (dict_ty dk kt rt).
+  Lemma interp_dict_remove_body : forall attr tup acc b (store env : locals) v a,
+      b <> tup -> b <> acc -> map.get env tup = Some v -> map.get env acc = Some a ->
+      interp_expr store env (dict_remove_body attr tup acc b) = dict_remove_step (row_key attr) v a.
   Proof.
-    unfold dict_remove_body, dict_ty; intros * H_wf H_a H_bt H_ba H_tup H_acc.
-    pose proof (access_record_ty_wf _ _ _ H_wf H_a) as H_kt.
-    assert (H_key : forall G, map.get G tup = Some (TRecord rt) -> type_of Gstore G (EAccess (EVar tup) attr) kt)
-      by (intros; apply TyEAccess with (tl := rt); [ constructor; assumption | exact H_a ]).
+    intros * H_bt H_ba H_tup H_acc. apply interp_key_remove_body; try assumption.
+    intros env' H. cbn [interp_expr]. unfold get_local. rewrite H. reflexivity.
+  Qed.
+
+  Lemma key_remove_body_ty : forall (Gstore Genv : tenv) dk kx tup acc b rt kt,
+      type_wf (TRecord rt) -> (forall G, map.get G tup = Some (TRecord rt) -> type_of Gstore G kx kt) ->
+      b <> tup -> b <> acc -> map.get Genv tup = Some (TRecord rt) -> map.get Genv acc = Some (dict_ty dk kt rt) ->
+      type_of Gstore Genv (key_remove_body kx tup acc b) (dict_ty dk kt rt).
+  Proof.
+    unfold key_remove_body, dict_ty; intros * H_wf H_key H_bt H_ba H_tup H_acc.
     set (G1 := map.put Genv b (TBag (TRecord rt))).
     assert (H_tup1 : map.get G1 tup = Some (TRecord rt)) by (unfold G1; rewrite map.get_put_diff by congruence; exact H_tup).
     assert (H_acc1 : map.get G1 acc = Some (TDict dk kt (TBag (TRecord rt))))
@@ -616,14 +629,26 @@ Section WithMap.
          [ constructor | constructor; exact H_acc1 | apply H_key; exact H_tup1 | constructor; apply map.get_put_same ].
   Qed.
 
-  Lemma dict_body_ty : forall (Gstore Genv : tenv) dk attr tup acc b rt kt,
-      type_wf (TRecord rt) -> access_record rt attr = Success kt ->
-      map.get Genv tup = Some (TRecord rt) -> map.get Genv acc = Some (dict_ty dk kt rt) ->
-      type_of Gstore Genv (dict_body attr tup acc b None) (dict_ty dk kt rt).
+  Lemma attr_key_ty : forall (Gstore G : tenv) tup attr rt kt,
+      access_record rt attr = Success kt -> map.get G tup = Some (TRecord rt) -> type_of Gstore G (EAccess (EVar tup) attr) kt.
   Proof.
-    unfold dict_body, dict_ty; intros * H_wf H_a H_tup H_acc.
-    assert (H_key : type_of Gstore Genv (EAccess (EVar tup) attr) kt)
-      by (apply TyEAccess with (tl := rt); [ constructor; assumption | exact H_a ]).
+    intros * H_a H_tup. apply TyEAccess with (tl := rt); [ constructor; exact H_tup | exact H_a ].
+  Qed.
+
+  Lemma dict_remove_body_ty : forall (Gstore Genv : tenv) dk attr tup acc b rt kt,
+      type_wf (TRecord rt) -> access_record rt attr = Success kt -> b <> tup -> b <> acc ->
+      map.get Genv tup = Some (TRecord rt) -> map.get Genv acc = Some (dict_ty dk kt rt) ->
+      type_of Gstore Genv (dict_remove_body attr tup acc b) (dict_ty dk kt rt).
+  Proof.
+    intros * H_wf H_a. apply key_remove_body_ty; [ exact H_wf | intros; eapply attr_key_ty; eassumption ].
+  Qed.
+
+  Lemma key_body_ty : forall (Gstore Genv : tenv) dk kx tup acc b rt kt,
+      type_wf (TRecord rt) -> type_of Gstore Genv kx kt ->
+      map.get Genv tup = Some (TRecord rt) -> map.get Genv acc = Some (dict_ty dk kt rt) ->
+      type_of Gstore Genv (key_body kx tup acc b None) (dict_ty dk kt rt).
+  Proof.
+    unfold key_body, dict_ty; intros * H_wf H_key H_tup H_acc.
     apply TyETernop with (t1 := TDict dk kt (TBag (TRecord rt))) (t2 := kt) (t3 := TBag (TRecord rt));
       [ constructor | constructor; exact H_acc | exact H_key | ].
     apply TyEBinop with (t1 := TBag (TRecord rt)) (t2 := TRecord rt); [ constructor | | constructor; exact H_tup ].
@@ -634,52 +659,60 @@ Section WithMap.
     1: constructor; apply map.get_put_same.
   Qed.
 
-  Lemma dict_step_spec : forall attr w l d,
+  Lemma dict_body_ty : forall (Gstore Genv : tenv) dk attr tup acc b rt kt,
+      type_wf (TRecord rt) -> access_record rt attr = Success kt ->
+      map.get Genv tup = Some (TRecord rt) -> map.get Genv acc = Some (dict_ty dk kt rt) ->
+      type_of Gstore Genv (dict_body attr tup acc b None) (dict_ty dk kt rt).
+  Proof.
+    intros * H_wf H_a H_tup H_acc. apply key_body_ty; try assumption. eapply attr_key_ty; eassumption.
+  Qed.
+
+  Lemma dict_step_spec : forall (kf : value -> value) w l d,
       dict_wf d ->
-      (forall k, dict_lookup k d = opt_bag (filter (fun v => value_eqb (row_key attr v) k) l)) ->
-      exists d', dict_step attr w (VDict d) = VDict d' /\ dict_wf d' /\
-                   forall k, dict_lookup k d' = opt_bag (filter (fun v => value_eqb (row_key attr v) k) (w :: l)).
+      (forall k, dict_lookup k d = opt_bag (filter (fun v => value_eqb (kf v) k) l)) ->
+      exists d', dict_step kf w (VDict d) = VDict d' /\ dict_wf d' /\
+                   forall k, dict_lookup k d' = opt_bag (filter (fun v => value_eqb (kf v) k) (w :: l)).
   Proof.
     intros * H_wf H_lk. cbn [dict_step].
     eexists; split; [ reflexivity | split; [ apply dict_insert_preserve_dict_wf; exact H_wf | ] ].
-    intros k. cbn [filter]. destruct (value_eqb (row_key attr w) k) eqn:E_k.
+    intros k. cbn [filter]. destruct (value_eqb (kf w) k) eqn:E_k.
     1:{ apply value_eqb_eq in E_k; subst k. rewrite dict_lookup_insert_same. unfold bucket. rewrite H_lk.
         destruct (filter _ l); reflexivity. }
     1:{ rewrite dict_lookup_insert_diff; [ exact (H_lk k) | ].
         intros ->. rewrite value_eqb_refl in E_k; discriminate. }
   Qed.
 
-  Lemma fold_dict_update_step : forall attr (f : value -> value) r l d,
+  Lemma fold_dict_update_step : forall (kf : value -> value) (f : value -> value) r l d,
       dict_wf d ->
-      (forall k, dict_lookup k d = opt_bag (filter (fun w => value_eqb (row_key attr w) k) (r ++ l))) ->
-      exists d', fold_right (fun v a => dict_step attr (f v) (dict_remove_step attr v a)) (VDict d) r = VDict d' /\
+      (forall k, dict_lookup k d = opt_bag (filter (fun w => value_eqb (kf w) k) (r ++ l))) ->
+      exists d', fold_right (fun v a => dict_step kf (f v) (dict_remove_step kf v a)) (VDict d) r = VDict d' /\
                    dict_wf d' /\
-                   forall k, dict_lookup k d' = opt_bag (filter (fun w => value_eqb (row_key attr w) k) (List.map f r ++ l)).
+                   forall k, dict_lookup k d' = opt_bag (filter (fun w => value_eqb (kf w) k) (List.map f r ++ l)).
   Proof.
     induction r as [ | v r IH ]; intros l d H_wf H_lk; cbn [fold_right].
     1: exists d; auto.
     destruct (IH (v :: l) d H_wf) as (d1 & -> & H_wf1 & H_lk1).
     1:{ intros k. rewrite H_lk. apply opt_bag_Permutation, Permutation_filter; [ intros; reflexivity | ].
         cbn [app]. apply Permutation_middle. }
-    destruct (dict_remove_step_spec attr v (List.map f r ++ l) d1 H_wf1) as (d2 & -> & H_wf2 & H_lk2).
+    destruct (dict_remove_step_spec kf v (List.map f r ++ l) d1 H_wf1) as (d2 & -> & H_wf2 & H_lk2).
     1:{ intros k. rewrite H_lk1. apply opt_bag_Permutation, Permutation_filter; [ intros; reflexivity | ].
         apply Permutation_sym, Permutation_middle. }
     apply dict_step_spec; assumption.
   Qed.
 
-  Lemma fold_dict_update_filter : forall attr (g : value -> bool) (f : value -> value) l r,
+  Lemma fold_dict_update_filter : forall (kf : value -> value) (g : value -> bool) (f : value -> value) l r,
       Permutation r (filter g l) ->
-      fold_right (fun v a => dict_step attr (f v) (dict_remove_step attr v a)) (dict_of attr (VList l)) r
-      = dict_of attr (VList (List.map (fun v => if g v then f v else v) l)).
+      fold_right (fun v a => dict_step kf (f v) (dict_remove_step kf v a)) (dict_of kf (VList l)) r
+      = dict_of kf (VList (List.map (fun v => if g v then f v else v) l)).
   Proof.
     intros * H_r. cbn [dict_of].
-    destruct (fold_dict_step_wf attr l) as (d & E & H_wf). rewrite E.
-    destruct (fold_dict_update_step attr f r (filter (fun v => negb (g v)) l) d H_wf)
+    destruct (fold_dict_step_wf kf l) as (d & E & H_wf). rewrite E.
+    destruct (fold_dict_update_step kf f r (filter (fun v => negb (g v)) l) d H_wf)
       as (d' & -> & H_wf' & H_lk').
     1:{ intros k. rewrite (fold_dict_step_lookup _ _ _ _ E).
         apply opt_bag_Permutation, Permutation_filter; [ intros; reflexivity | ].
         eapply perm_trans; [ apply filter_partition | apply Permutation_app_tail, Permutation_sym, H_r ]. }
-    destruct (fold_dict_step_wf attr (List.map (fun v => if g v then f v else v) l)) as (d2 & E2 & H_wf2).
+    destruct (fold_dict_step_wf kf (List.map (fun v => if g v then f v else v) l)) as (d2 & E2 & H_wf2).
     rewrite E2. f_equal. apply dict_wf_lookup_ext; [ exact H_wf' | exact H_wf2 | ].
     intros k. rewrite H_lk', (fold_dict_step_lookup _ _ _ _ E2).
     apply opt_bag_Permutation, Permutation_filter; [ intros; reflexivity | ].
@@ -693,7 +726,7 @@ Section WithMap.
       type_of Gstore Genv l (TList (TRecord rt)) -> access_record rt attr = Success kt ->
       type_of Gstore Genv aux (dict_ty dk kt rt) /\
         forall (store env : locals), holds_all store ictx ->
-                                     interp_expr store env aux = dict_of attr (interp_expr store env l).
+                                     interp_expr store env aux = dict_of (row_key attr) (interp_expr store env l).
   Proof.
     intros * H_ictx H_aux H_l H_a.
     apply dict_aux_spec in H_aux as (tbl & id_path & aux_path & h & ti & H_in & H_ti & -> & ->).
@@ -784,7 +817,7 @@ Section WithMap.
               [ reflexivity | rewrite interp_eq_key by exact H_free; reflexivity ]. }
         destruct (interp_expr store env l); try reflexivity. cbn [dict_of interp_binop].
         rewrite fold_dict_step_delete.
-        destruct (fold_dict_step_sorted attr l0) as (d0 & -> & _). reflexivity. }
+        destruct (fold_dict_step_sorted (row_key attr) l0) as (d0 & -> & _). reflexivity. }
   Qed.
 
   Theorem dict_remove_head_sound : forall served, expr_transf_sound (locals := locals) (dict_remove_head served).
@@ -831,16 +864,18 @@ Section WithMap.
         1: apply map.get_put_same. }
   Qed.
 
-  Lemma interp_dict_update_body : forall attr x new (store env : locals) v a,
+  Lemma interp_key_update_body : forall (kf : value -> value) kx x new (store env : locals) v a,
       x <> "_tup" -> x <> "_acc" -> free_immut_in "_tup" new = false -> free_immut_in "_acc" new = false ->
-      interp_expr store (map.put (map.put env "_tup" v) "_acc" a) (dict_update_body attr x new)
-      = dict_step attr (interp_expr store (map.put env x v) new) (dict_remove_step attr v a).
+      (forall env' w, map.get env' "_tup" = Some w -> interp_expr store env' kx = kf w) ->
+      interp_expr store (map.put (map.put env "_tup" v) "_acc" a) (key_update_body kx x new)
+      = dict_step kf (interp_expr store (map.put env x v) new) (dict_remove_step kf v a).
   Proof.
-    intros * H_xt H_xa H_ft H_fa. unfold dict_update_body.
+    intros * H_xt H_xa H_ft H_fa H_k. unfold key_update_body.
     change (interp_expr store ?env' (ELet ?e1 ?y ?e2)) with (interp_expr store (map.put env' y (interp_expr store env' e1)) e2).
-    rewrite (interp_dict_remove_body _ _ _ _ _ _ v a); try discriminate.
+    rewrite (interp_key_remove_body kf _ _ _ _ _ _ v a); try discriminate.
     2: rewrite map.get_put_diff by discriminate; apply map.get_put_same.
     2: apply map.get_put_same.
+    2: intros env' H; apply H_k, H.
     rewrite Properties.map.put_put_same.
     change (interp_expr store ?env' (ELet ?e1 ?y ?e2)) with (interp_expr store (map.put env' y (interp_expr store env' e1)) e2).
     change (interp_expr store ?env' (ELet ?e1 ?y ?e2)) with (interp_expr store (map.put env' y (interp_expr store env' e1)) e2).
@@ -849,7 +884,17 @@ Section WithMap.
     rewrite (Properties.map.put_put_diff _ "_acc" x) by congruence.
     rewrite (Properties.map.put_put_diff _ "_tup" x) by congruence.
     rewrite <- (not_free_immut_put_sem new "_acc" store _ _ H_fa), <- (not_free_immut_put_sem new "_tup" store _ _ H_ft).
-    apply interp_dict_body; [ apply map.get_put_same | rewrite map.get_put_diff by discriminate; apply map.get_put_same ].
+    apply interp_key_body; [ apply map.get_put_same | rewrite map.get_put_diff by discriminate; apply map.get_put_same | ].
+    apply H_k. repeat (rewrite map.get_put_diff by congruence). apply map.get_put_same.
+  Qed.
+
+  Lemma interp_dict_update_body : forall attr x new (store env : locals) v a,
+      x <> "_tup" -> x <> "_acc" -> free_immut_in "_tup" new = false -> free_immut_in "_acc" new = false ->
+      interp_expr store (map.put (map.put env "_tup" v) "_acc" a) (dict_update_body attr x new)
+      = dict_step (row_key attr) (interp_expr store (map.put env x v) new) (dict_remove_step (row_key attr) v a).
+  Proof.
+    intros * H_xt H_xa H_ft H_fa. apply interp_key_update_body; try assumption.
+    intros env' w H. cbn [interp_expr]. unfold get_local. rewrite H. reflexivity.
   Qed.
 
   Theorem dict_update_head_sound : forall served, expr_transf_sound (locals := locals) (dict_update_head served).
@@ -877,7 +922,7 @@ Section WithMap.
             apply TyEBinop with (t1 := TRecord rt) (t2 := TList (TRecord rt));
               [ constructor | constructor; apply map.get_put_same | exact H_nil ]. }
         1: apply dict_fold_ty; assumption.
-        unfold dict_update_body. set (G2 := map.put (map.put Genv "_tup" (TRecord rt)) "_acc" (dict_ty dk kt rt)).
+        unfold dict_update_body, key_update_body. set (G2 := map.put (map.put Genv "_tup" (TRecord rt)) "_acc" (dict_ty dk kt rt)).
         assert (H_tup2 : map.get G2 "_tup" = Some (TRecord rt))
           by (unfold G2; rewrite map.get_put_diff by discriminate; apply map.get_put_same).
         apply TyELet with (t1 := dict_ty dk kt rt).
@@ -906,7 +951,7 @@ Section WithMap.
         destruct (interp_rows_where served _ _ _ _ _ t0 t0 _ _ E_l H_g) as (rs & E_rs & H_rs).
         rewrite interp_EFold, E_rs.
         rewrite (interp_dict_fold_of _ _ _ _ _ _ (dict_fold_of_dict_fold dk attr l)), E_l.
-        rewrite <- (fold_dict_update_filter attr g (fun v => interp_expr store (map.put env x v) new) _ _ H_rs).
+        rewrite <- (fold_dict_update_filter (row_key attr) g (fun v => interp_expr store (map.put env x v) new) _ _ H_rs).
         apply fold_right_ext; intros v a. apply interp_dict_update_body; assumption. }
   Qed.
 
@@ -926,7 +971,7 @@ Section WithMap.
     1:{ intros store env _ _. rewrite (interp_eq_filter _ _ _ _ store env E_lk).
         cbn [interp_expr]. rewrite (interp_dict_fold_of _ _ _ _ _ _ (dict_fold_of_dict_fold dk attr l)).
         destruct (interp_expr store env l); try reflexivity. cbn [dict_of].
-        destruct (fold_dict_step_sorted attr l0) as (d0 & E0 & _). rewrite E0. cbn [interp_binop].
+        destruct (fold_dict_step_sorted (row_key attr) l0) as (d0 & E0 & _). rewrite E0. cbn [interp_binop].
         rewrite <- (fold_dict_step_bucket _ _ _ _ E0). unfold bucket.
         destruct (dict_lookup _ d0); [ | reflexivity ].
         cbn [interp_expr]. unfold get_local. rewrite map.get_put_same. reflexivity. }
