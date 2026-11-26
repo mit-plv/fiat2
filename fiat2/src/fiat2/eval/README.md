@@ -39,6 +39,7 @@ output location `out`. Experiments scale by the generated queries: the initial a
 | point lookup by a unique attribute | a read selects the rows whose unique attribute equals a given value |
 | group lookup by an attribute | a read selects the rows whose attribute, not unique, equals a given value |
 | range lookup by an attribute | a read selects the rows whose attribute lies between given bounds |
+| fuzzy lookup by a text attribute | a read selects the rows some word of whose text attribute is similar enough to a given text, by shared trigrams |
 | update by a unique attribute | a write changes the row whose unique attribute equals a given value |
 | update by an attribute | a write changes the rows whose attribute, not unique, equals a given value |
 | delete by a unique attribute | a write removes the row whose unique attribute equals a given value |
@@ -58,3 +59,4 @@ output location `out`. Experiments scale by the generated queries: the initial a
 | `InformerCache.v` | Kubernetes client-go `thread_safe_store.go` | upsert by a unique attribute; point lookup by a unique attribute; group lookup by an attribute; delete by a unique attribute; several indexes on one table; table replaced by its indexes |
 | `EntityRegistry.v` | Home Assistant `entity_registry.py` | unique-key check on insert; foreign-key check on insert; key on several attributes; point lookup by a unique attribute; group lookup by an attribute; update by a unique attribute; update by an attribute; delete by a unique attribute; delete by an attribute; delete with cascade; several indexes on one table; table replaced by its indexes |
 | `WindowStore.v` | Kafka Streams `InMemoryWindowStore.java` | range lookup by an attribute; delete by a range of an attribute; table replaced by its indexes |
+| `FuzzySearch.v` | Wagtail modelsearch `postgres.py` | unique-key check on insert; delete by a unique attribute; fuzzy lookup by a text attribute; table replaced by its indexes |

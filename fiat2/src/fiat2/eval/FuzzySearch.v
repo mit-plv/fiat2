@@ -1,0 +1,120 @@
+(* Inspired by: wagtail/modelsearch modelsearch/backends/database/postgres/postgres.py:744 @ 1.3.2
+   Motivation: Wagtail's search on PostgreSQL finds, for a fuzzy query, the index entries whose title has a
+     word similar to it: pg_trgm's word similarity, the share of trigrams the query and a word have in
+     common, at least 0.3 (:63, :744, :775), each word padded with two blanks in front and one behind
+     before its trigrams are taken. Entries are added and removed as objects are saved and deleted, keyed
+     by object id. The project builds a GIN trigram index on the title (enable_trigram.py), the kind of
+     index pg_trgm answers such a filter from: the entries sharing a trigram with the query are candidates,
+     and each is rechecked. Here the whole words are compared, where pg_trgm's word similarity may also
+     match the inside of a word, words are separated by blanks only, the threshold is the exact 3/10, and
+     the ranking of the results is left out.
+   Patterns: unique-key check on insert; delete by a unique attribute; fuzzy lookup by a text attribute;
+     table replaced by its indexes.
+   Expected: the fuzzy lookup reads the trigram index's buckets of the query's trigrams and rechecks the
+     entries of their keys, read through the index on id; every write maintains both indexes
+     incrementally, and the list is erased. *)
+
+Require Import fiat2.Language fiat2.Value fiat2.Interpret fiat2.TypeSystem fiat2.TypeSound fiat2.Utils fiat2.Invariant
+  fiat2.constraint.Surface fiat2.constraint.KeyCheck fiat2.index.UniqueIndex fiat2.index.TrigramIndex fiat2.FlatmapForms
+  fiat2.pipeline.Pipeline.
+Require Import coqutil.Map.Interface coqutil.Map.SortedListString coqutil.Datatypes.Result.
+From Stdlib Require Import String List ZArith.
+Import ListNotations.
+Open Scope string_scope.
+
+Definition tenv := SortedListString.map type.
+
+Definition row_ty := TRecord [("id", TString); ("title", TString)].
+
+Definition query_ty := TRecord [("id", TString); ("op", TString); ("qtext", TString); ("title", TString)].
+
+Definition Gstore : tenv := map.put map.empty "out" (TList (TSet row_ty)).
+
+Definition Genv : tenv := map.put map.empty "queries" (TList query_ty).
+
+Definition field (f : string) := EAccess (EVar "q") f.
+
+Definition op_is (op : string) := EBinop OEq (field "op") (EAtom (AString op)).
+
+Definition row_of_query := ERecord [("id", field "id"); ("title", field "title")].
+
+Definition similar := sim_cond "e" "title" " " (field "qtext") 3 10 "qset" "qnum" "wd" "found" "wset" "shared".
+
+Definition remove := flatmap_filter_list (ELoc "entries") "e" (EUnop ONot (EBinop OEq (EAccess (EVar "e") "id") (field "id"))) "e" None None.
+
+Definition source : scommand :=
+  SLetConstrained "entries" row_ty [("_r", erase_annot (unique_cond "entries" ["id"] row_ty))]
+    (SForeach (EVar "queries") "q"
+       (SIf (op_is "add") (SAssign "entries" (EBinop OCons row_of_query (ELoc "entries")) SSkip)
+       (SIf (op_is "remove") (SAssign "entries" remove SSkip)
+       (SIf (op_is "search")
+          (SAssign "out"
+             (EBinop OCons (EUnop OSetOfList (flatmap_filter_list (ELoc "entries") "e" similar "e" None None)) (ELoc "out"))
+             SSkip)
+          SSkip)))).
+
+Definition rules : list rule :=
+  [ Guard; CreateIdxs "entries" [UniqIdx ["id"]; TriIdx "title" "id" " "];
+    FoldCons; UniqDelete; TriDelete; AnnotateCollection; PushDownCollection; TriLookup; UniqLookup; UniqRead; TriRead ].
+
+Definition annotated := {| program := source; passes := rules; erasures := [("entries", "tbl")] |}.
+
+Definition idx_at (tag : string) := EAccess (EAccess (ELoc "entries") "idx") tag.
+
+Definition row_t := Some row_ty.
+
+Definition dispatch (op : string) (c1 c2 : command) := CIf (op_is op) c1 c2.
+
+Definition write (i0 i1 : expr) := CAssign "entries" (ERecord [("idx", ERecord [("idx0", i0); ("idx1", i1)])]).
+
+Definition key_guard :=
+  ELet row_of_query "_pk_row"
+    (EBinop OEq
+       (EOptMatch (EBinop OLookup (idx_at "idx0") (EAccess (EVar "_pk_row") "id")) (EAtom (AEmptyBag None)) "_r"
+          (EBinop OBagInsert (EAtom (AEmptyBag None)) (EVar "_r")))
+       (EAtom (AEmptyBag None))).
+
+Definition insert_into (tag : string) (body : expr) := ELet (idx_at tag) "_acc" (ELet row_of_query "_tup" body).
+
+Definition target : command :=
+  CLetMut
+    (ERecord [("idx", ERecord [("idx0", uniq_fold ["id"] (EAtom (ANil row_t)));
+                               ("idx1", tri_fold "title" "id" " " (EAtom (ANil row_t)))])])
+    "entries"
+    (Some (TRecord [("idx", TRecord [("idx0", uniq_ty TString [("id", TString); ("title", TString)]);
+                                     ("idx1", tri_ty TString)])]))
+    nil
+    (CForeach (EVar "queries") "q"
+       (dispatch "add"
+          (CIf key_guard (write (insert_into "idx0" (uniq_body ["id"] "_tup" "_acc")) (insert_into "idx1" (tri_body "title" "id" " ")))
+             CSkip)
+       (dispatch "remove"
+          (write (EBinop ODelete (idx_at "idx0") (field "id"))
+             (EOptMatch (EBinop OLookup (idx_at "idx0") (field "id")) (idx_at "idx1") "_r"
+                (tri_remove "title" "id" " " (idx_at "idx1"))))
+       (dispatch "search"
+          (CAssign "out"
+             (EBinop OCons
+                (EFlatmap LikeSet (cands (field "qtext") (idx_at "idx1")) "_k"
+                   (EOptMatch (EBinop OLookup (idx_at "idx0") (EVar "_k")) (EAtom (AEmptySet None)) "e"
+                      (EIf similar (EBinop OSetInsert (EAtom (AEmptySet None)) (EVar "e")) (EAtom (AEmptySet None)))))
+                (ELoc "out")))
+          CSkip)))).
+
+Example compiled : compile_anno Gstore Genv annotated = Success target.
+Proof. reflexivity. Qed.
+
+Definition locals := SortedListString.map value.
+
+#[local] Instance tenv_ok : map.ok tenv := SortedListString.ok type.
+
+#[local] Instance locals_ok : map.ok locals := SortedListString.ok value.
+
+Theorem target_sound :
+  well_typed Gstore Genv target /\
+    forall store env : locals, locals_wf Gstore store -> locals_wf Genv env ->
+      interp_command store env target = interp_command store env (elab nil source).
+Proof.
+  apply (compile_anno_sound Gstore Genv annotated); [ | | exact compiled ];
+    apply tenv_wf_step; try apply tenv_wf_empty; apply type_wf_comp_sound; reflexivity.
+Qed.
