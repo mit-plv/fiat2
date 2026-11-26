@@ -188,3 +188,32 @@ Example rewritten_fk :
                           (EAtom (ABool true)))
                      (CAssign "groups" delete_group) CSkip))))).
 Proof. reflexivity. Qed.
+
+(* An update of a group that keeps its id needs no check of the foreign key, and one that changes it
+   keeps the general check *)
+Definition named_group_ty := TRecord [("id", TInt); ("name", TString)].
+
+Definition update_group (new_id : expr) :=
+  EFlatmap LikeList (ELoc "groups") "g"
+    (EBinop OCons
+       (EIf (EBinop OEq (EAccess (EVar "g") "id") (EAtom (AInt 3)))
+          (ERecord [("id", new_id); ("name", EAtom (AString "b"))]) (EVar "g"))
+       (EAtom (ANil None))).
+
+Definition rename_group := update_group (EAccess (EVar "g") "id").
+
+Definition renumber_group := update_group (EAtom (AInt 4)).
+
+Definition prog_fk_update : scommand :=
+  SLetConstrained "groups" named_group_ty []
+    (SLetConstrained "members" member_ty members_decls
+       (SSeq (SAssign "groups" rename_group SSkip) (SAssign "groups" renumber_group SSkip))).
+
+Example rewritten_fk_update :
+  fold_command_with_ictx (tenv := tenv) guard_rule (fun _ _ c => c) nil map.empty (elab nil prog_fk_update) =
+    CLetMut (EAtom (ANil (Some named_group_ty))) "groups" (Some (TList named_group_ty)) []
+      (CLetMut (EAtom (ANil (Some member_ty))) "members" (Some (TList member_ty)) (decl_invs "members" members_decls)
+         (CSeq (CIf (EBinop OAnd (EAtom (ABool true)) (EAtom (ABool true))) (CAssign "groups" rename_group) CSkip)
+            (CIf (guards "groups" renumber_group (decl_invs "members" members_decls))
+               (CAssign "groups" renumber_group) CSkip))).
+Proof. reflexivity. Qed.

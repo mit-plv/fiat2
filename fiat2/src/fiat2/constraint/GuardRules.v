@@ -20,9 +20,9 @@ Local Open Scope bool_scope.
    - a foreign key needs no test at an update that keeps the referencing
      attribute.
 
-   At a write to the table a foreign key refers to, an insert needs no test,
-   and a delete by the referenced attribute is tested by a lookup of the
-   deleted key among the referencing rows. *)
+   At a write to the table a foreign key refers to, an insert or an update that
+   keeps the referenced attribute needs no test, and a delete by the referenced
+   attribute is tested by a lookup of the deleted key among the referencing rows. *)
 
 Definition cons_onto (tbl : string) (e : expr) : option expr :=
   match e with
@@ -443,6 +443,7 @@ Section WithMap.
                 then Some (absent_guard tbl pk_scan attr (EUnop OSome k)) else None
             | _, _ => None
             end
+        | WUpdate x _ _ new => if preserves [ref_attr] x new then Some (EAtom (ABool true)) else None
         | _ => None
         end
     | _, _ => None
@@ -1093,6 +1094,7 @@ Section WithMap.
       end.
     all: subst; injection H_c as <-.
     1,2: repeat constructor.
+    2: repeat constructor.
     lazymatch goal with
       E : (_ && _)%bool = true |- _ =>
         repeat rewrite Bool.andb_true_iff in E; destruct E as [ [ [ [ E1 E2 ] E3 ] E4 ] E5 ]
@@ -1107,21 +1109,22 @@ Section WithMap.
     1: cbn [free_immut_in]; exact E5.
   Qed.
 
-  Lemma ref_guard_iff : forall (Gstore : tenv) tbl row cond ref ref_attr attr e g' (store env : locals),
+  Lemma ref_guard_iff : forall (Gstore Genv : tenv) tbl row cond ref ref_attr attr e te g' (store env : locals),
       fk_of row cond = Some (ref, ref_attr, attr) -> ref <> tbl ->
       ref_guard Gstore tbl attr ref ref_attr e = Some g' ->
-      locals_wf Gstore store -> inv_holds store (ConstraintInv tbl nil row cond) ->
+      tenv_wf Gstore -> tenv_wf Genv -> type_of Gstore Genv e te ->
+      locals_wf Gstore store -> locals_wf Genv env -> inv_holds store (ConstraintInv tbl nil row cond) ->
       interp_expr store env g' = VBool true <->
         inv_holds (map.put store ref (interp_expr store env e)) (ConstraintInv tbl nil row cond).
   Proof.
-    intros * H_fk H_ne H_c H_store H_inv.
+    intros * H_fk H_ne H_c H_Gs H_Ge H_e H_store H_env H_inv.
     apply fk_of_spec in H_fk as (c & k & H_ck & H_rk & E_cond).
     assert (E_sem : forall (s : locals) v, interp_expr s (map.put map.empty row v) cond
                                            = interp_expr s (map.put map.empty row v) (fk_cond_at ref ref_attr attr row c k))
       by (intros; rewrite <- (interp_erase_annot cond), E_cond, interp_erase_annot; reflexivity).
     destruct (ref_guard_ref _ _ _ _ _ _ _ H_c) as (rt & rt' & H_tbl & H_ref & _).
     destruct (locals_wf_list Gstore store tbl rt H_store H_tbl) as [ l [ E_l _ ] ].
-    destruct (locals_wf_list Gstore store ref rt' H_store H_ref) as [ cs [ E_cs _ ] ].
+    destruct (locals_wf_list Gstore store ref rt' H_store H_ref) as [ cs [ E_cs H_cs ] ].
     rewrite (inv_holds_nil_iff tbl row cond store l E_l) in H_inv.
     rewrite (inv_holds_nil_iff tbl row cond _ l) by (rewrite map.get_put_diff by congruence; exact E_l).
     rewrite Forall_forall in H_inv |- *.
@@ -1145,6 +1148,34 @@ Section WithMap.
         rewrite (fk_cond_iff _ _ _ _ _ _ _ (cs ++ _)) by first [ exact H_ck | apply map.get_put_same ].
         destruct H_inv as [ H | (j & H & E) ]; [ left; exact H | right; exists j; split; [ exact H | ] ].
         rewrite existsb_app, E. reflexivity. }
+    2:{ lazymatch goal with E : classify_write ref e = WUpdate _ _ _ _ |- _ => apply classify_write_update in E as E_u end.
+        destruct (update_of_ty _ _ _ _ _ _ _ _ _ E_u H_e) as (rt'' & kat & _ & H_tl & H_new & _ & _).
+        inversion H_tl; subst.
+        lazymatch goal with H : map.get Gstore ref = Some (TList (TRecord rt'')) |- _ => rename H into H_rr end.
+        assert (E_rt : rt' = TRecord rt'') by congruence. subst rt'.
+        rewrite (interp_update_of _ _ _ _ _ _ store env E_u), interp_ELoc. unfold get_local. rewrite E_cs.
+        rewrite interp_EAtom. split; [ intros _ | reflexivity ].
+        intros r H_r. specialize (H_inv r H_r). rewrite E_sem in H_inv |- *.
+        rewrite (fk_cond_iff _ _ _ _ _ _ store cs) in H_inv by assumption.
+        rewrite (fk_cond_iff _ _ _ _ _ _ _ (List.map _ cs)) by first [ exact H_ck | apply map.get_put_same ].
+        destruct H_inv as [ H | (j & H & E) ]; [ left; exact H | right; exists j; split; [ exact H | ] ].
+        apply existsb_exists in E as (w & H_w & E_wj). apply existsb_exists.
+        eexists; split; [ apply in_map; exact H_w | ]. cbv beta.
+        lazymatch goal with |- value_eqb (row_key _ ?v) _ = true =>
+          assert (E_key : row_key ref_attr v = row_key ref_attr w) end.
+        2: rewrite E_key; exact E_wj.
+        destruct (value_eqb (row_key ka w) (interp_expr store env k0)); [ | reflexivity ].
+        rewrite Forall_forall in H_cs.
+        destruct (type_of_value_record _ _ (H_cs w H_w)) as [ rc -> ].
+        lazymatch goal with |- row_key _ (interp_expr ?s (map.put ?en ?x0 _) ?nw) = _ =>
+          destruct (type_of_value_record (interp_expr s (map.put en x0 (VRecord rc)) nw) rt'') as [ rcn E_n ] end.
+        1:{ eapply type_sound; [ exact H_new | exact H_Gs | | exact H_store | ].
+            1: apply tenv_wf_step; [ exact H_Ge | apply H_Gs in H_rr; inversion H_rr; subst; assumption ].
+            apply locals_wf_step; [ exact H_env | exact (H_cs _ H_w) ]. }
+        lazymatch goal with Hp : preserves _ _ _ = true |- _ =>
+          pose proof (preserves_sound _ _ _ Gstore Genv rt'' store env rc rcn Hp H_new E_n) as E_kk end.
+        apply row_keys_eq_iff in E_kk; [ | constructor; [ intros [] | constructor ] ].
+        inversion E_kk; subst. rewrite E_n. cbn [row_key]. symmetry. assumption. }
     lazymatch goal with
       E : (_ && _)%bool = true |- _ =>
         repeat rewrite Bool.andb_true_iff in E; destruct E as [ [ [ [ E1 E2 ] _ ] E4 ] E5 ]
@@ -1217,7 +1248,7 @@ Section WithMap.
         apply bool_value_eq.
         1: exact (type_sound Gstore Genv g' TBool H_g' H_Gs H_Ge store env H_store H_env).
         1: exact (type_sound Gstore Genv _ TBool H_g H_Gs H_Ge store env H_store H_env).
-        rewrite (ref_guard_iff Gstore tbl row cond ref ref_attr attr e g' store env); eauto.
+        rewrite (ref_guard_iff Gstore Genv tbl row cond ref ref_attr attr e (TList rt) g' store env); eauto.
         rewrite <- (interp_erase_annot (ELet e x g2) store env), E_g, interp_erase_annot.
         rewrite (inv_guard_iff Gstore Genv ref (TList rt) e _ store env); eauto.
         reflexivity. }
