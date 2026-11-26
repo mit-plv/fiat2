@@ -41,6 +41,7 @@ output location `out`. Experiments scale by the generated queries: the initial a
 | point lookup by a unique attribute | a read selects the rows whose unique attribute equals a given value |
 | group lookup by an attribute | a read selects the rows whose attribute, not unique, equals a given value |
 | range lookup by an attribute | a read selects the rows whose attribute lies between given bounds |
+| min lookup by an attribute | a read gives the least value of an attribute over the rows |
 | fuzzy lookup by a text attribute | a read selects the rows some word of whose text attribute is similar enough to a given text, by shared trigrams |
 | substring lookup by a text attribute | a read selects the rows whose text attribute contains a given text |
 | join through a foreign key | a read gives, for each row it selects from one table, the rows of another table that refer to it |
@@ -67,3 +68,4 @@ output location `out`. Experiments scale by the generated queries: the initial a
 | `FuzzySearch.v` | Wagtail modelsearch `postgres.py` | unique-key check on insert; delete by a unique attribute; fuzzy lookup by a text attribute; table replaced by its indexes |
 | `TargetResolution.v` | Home Assistant `target.py` | unique-key check on insert; foreign-key check on insert; group lookup by an attribute; join through a foreign key; update by a unique attribute; update of referenced rows; delete by a unique attribute; several indexes on one table; table replaced by its indexes |
 | `UserSearch.v` | Jenkins `CollectionSearchIndex.java` | unique-key check on insert; delete by a unique attribute; point lookup by a unique attribute; substring lookup by a text attribute; several indexes on one table; table replaced by its indexes |
+| `DelayingQueue.v` | Kubernetes client-go `delaying_queue.go` | unique-key check on insert; update by a unique attribute; range lookup by an attribute; delete by a range of an attribute; min lookup by an attribute; several indexes on one table; table replaced by its indexes |

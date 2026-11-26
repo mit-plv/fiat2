@@ -1,0 +1,180 @@
+(* Inspired by: kubernetes/client-go util/workqueue/delaying_queue.go:307 @ 96596e7a
+   Motivation: a delaying work queue holds each item until its ready time, in a heap ordered by ready time
+     (:207-252) plus a map from each item to its entry (:319), both maintained by hand. An item added while
+     waiting keeps the earlier of its two ready times (insert :386-399). Each turn of the waiting loop takes
+     out every entry whose ready time has come, which the heap gives as a prefix (:328-338), and sets its
+     timer to the least ready time left, the heap's top (:340-348). Here the items are a table keyed by item,
+     the ready entries are those with a ready time up to the current time, and a tick is one turn of the
+     loop, emitting the entries it takes out and the least ready time left. An item whose delay has already
+     passed when it is added (:288-291, :362-366) waits for the next tick here, and the loop's heartbeat and
+     shutdown are left out.
+   Patterns: unique-key check on insert; update by a unique attribute; range lookup by an attribute; delete by
+     a range of an attribute; min lookup by an attribute; several indexes on one table; table replaced by its
+     indexes.
+   Expected: the ready entries are the buckets of a ranged index on the ready time up to the current time,
+     taking them out restricts that index and deletes their keys from the index on item, the least ready
+     time is the least key of the ranged index, every write maintains both indexes incrementally, and the
+     list is erased. *)
+
+Require Import fiat2.Language fiat2.Value fiat2.Interpret fiat2.TypeSystem fiat2.TypeSound fiat2.Utils fiat2.Invariant
+  fiat2.constraint.Surface fiat2.constraint.KeyCheck fiat2.index.UniqueIndex fiat2.index.DictIndex fiat2.FlatmapForms
+  fiat2.pipeline.Pipeline fiat2.eval.Run.
+Require Import coqutil.Map.Interface coqutil.Map.SortedListString coqutil.Datatypes.Result.
+From Stdlib Require Import String List ZArith.
+Import ListNotations.
+Open Scope string_scope.
+
+Definition tenv := SortedListString.map type.
+
+Definition row_tl := [("data", TString); ("ready_at", TInt)].
+
+Definition row_ty := TRecord row_tl.
+
+Definition query_ty := TRecord [("data", TString); ("now", TInt); ("op", TString); ("ready_at", TInt)].
+
+Definition out_ty := TRecord [("next", TOption TInt); ("ready", TBag row_ty)].
+
+Definition Gstore : tenv := map.put map.empty "out" (TList out_ty).
+
+Definition Genv : tenv := map.put map.empty "queries" (TList query_ty).
+
+Definition field (f : string) := EAccess (EVar "q") f.
+
+Definition op_is (op : string) := EBinop OEq (field "op") (EAtom (AString op)).
+
+Definition attr (x a : string) := EAccess (EVar x) a.
+
+Definition row_of_query := ERecord [("data", field "data"); ("ready_at", field "ready_at")].
+
+Definition sooner_row :=
+  ERecord [("data", attr "w" "data");
+           ("ready_at", EIf (EBinop OLess (field "ready_at") (attr "w" "ready_at")) (field "ready_at") (attr "w" "ready_at"))].
+
+Definition sooner :=
+  EFlatmap LikeList (ELoc "waiting") "w"
+    (EBinop OCons (EIf (EBinop OEq (attr "w" "data") (field "data")) sooner_row (EVar "w")) (EAtom (ANil None))).
+
+Definition until_now := EBinop OPlus (field "now") (EAtom (AInt 1)).
+
+Definition is_ready := EBinop OLess (attr "w" "ready_at") until_now.
+
+Definition ready := EUnop OBagOfList (flatmap_filter_list (ELoc "waiting") "w" is_ready "w" None None).
+
+Definition still_waiting := flatmap_filter_list (ELoc "waiting") "w" (EUnop ONot is_ready) "w" None None.
+
+Definition next :=
+  EACIFold AGMin (EUnop OSetOfList (EFlatmap LikeList (ELoc "waiting") "w" (EBinop OCons (attr "w" "ready_at") (EAtom (ANil None))))).
+
+Definition source : scommand :=
+  SLetConstrained "waiting" row_ty [("_r", erase_annot (unique_cond "waiting" ["data"] row_ty))]
+    (SForeach (EVar "queries") "q"
+       (SIf (op_is "add_after")
+          (SSeq (SAssign "waiting" sooner SSkip) (SAssign "waiting" (EBinop OCons row_of_query (ELoc "waiting")) SSkip))
+       (SIf (op_is "tick")
+          (SLet ready "ready"
+             (SSeq (SAssign "waiting" still_waiting SSkip)
+                (SAssign "out" (EBinop OCons (ERecord [("next", next); ("ready", EVar "ready")]) (ELoc "out")) SSkip)))
+          SSkip))).
+
+Definition rules : list rule :=
+  [ Guard; CreateIdxs "waiting" [UniqIdx ["data"]; RangeIdx "ready_at"]; UniqUpdate; FoldCons; UniqCrossDelete;
+    DictUpdate; RangeWrite; UniqDeleteWhere; AnnotateCollection; PushDownCollection; MinKey; RangeLookup; UniqLookup;
+    UniqRead; DictRead ].
+
+Definition annotated := {| program := source; passes := rules; erasures := [("waiting", "tbl")] |}.
+
+Definition idx_at (tag : string) := EAccess (EAccess (ELoc "waiting") "idx") tag.
+
+Definition row_t := Some row_ty.
+
+Definition dispatch (op : string) (c1 c2 : command) := CIf (op_is op) c1 c2.
+
+Definition write (i0 i1 : expr) := CAssign "waiting" (ERecord [("idx", ERecord [("idx0", i0); ("idx1", i1)])]).
+
+Definition key_guard :=
+  ELet row_of_query "_pk_row"
+    (EBinop OEq
+       (EOptMatch (EBinop OLookup (idx_at "idx0") (EAccess (EVar "_pk_row") "data")) (EAtom (AEmptyBag None)) "_r"
+          (EBinop OBagInsert (EAtom (AEmptyBag None)) (EVar "_r")))
+       (EAtom (AEmptyBag None))).
+
+Definition insert_into (tag : string) (body : expr) := ELet (idx_at tag) "_acc" (ELet row_of_query "_tup" body).
+
+Definition by_item (tag : string) (x : string) (body : expr) :=
+  EOptMatch (EBinop OLookup (idx_at "idx0") (field "data")) (idx_at tag) x (ELet (idx_at tag) "_acc" body).
+
+Definition up_to_now := ETernop ODictRange (idx_at "idx1") (EAtom (ANone (Some TInt))) (EUnop OSome until_now).
+
+Definition ready_rows := EFlatmap LikeBag (EUnop ODictValues up_to_now) "_b" (EVar "_b").
+
+Definition target : command :=
+  CLetMut
+    (ERecord [("idx", ERecord [("idx0", uniq_fold ["data"] (EAtom (ANil row_t)));
+                               ("idx1", dict_fold Ranged "ready_at" (EAtom (ANil row_t)))])])
+    "waiting"
+    (Some (TRecord [("idx", TRecord [("idx0", uniq_ty TString row_tl); ("idx1", dict_ty Ranged TInt row_tl)])]))
+    nil
+    (CForeach (EVar "queries") "q"
+       (dispatch "add_after"
+          (CSeq
+             (write (by_item "idx0" "_r" (ELet (ELet (EVar "_r") "w" sooner_row) "_tup" (uniq_body ["data"] "_tup" "_acc")))
+                (by_item "idx1" "_tup" (dict_update_body "ready_at" "w" sooner_row)))
+             (CIf key_guard
+                (write (insert_into "idx0" (uniq_body ["data"] "_tup" "_acc"))
+                   (insert_into "idx1" (dict_body "ready_at" "_tup" "_acc" "_b" None)))
+                CSkip))
+       (dispatch "tick"
+          (CLet ready_rows "ready"
+             (CSeq
+                (write (EFold (ESort LikeBag ready_rows) (idx_at "idx0") "_tup" "_acc" (uniq_remove_body ["data"]))
+                   (ETernop ODictRange (idx_at "idx1") (EUnop OSome until_now) (EAtom (ANone (Some TInt)))))
+                (CAssign "out"
+                   (EBinop OCons (ERecord [("next", EUnop ODictMinKey (idx_at "idx1")); ("ready", EVar "ready")]) (ELoc "out")))))
+          CSkip))).
+
+Example compiled : compile_anno Gstore Genv annotated = Success target.
+Proof. reflexivity. Qed.
+
+Definition locals := SortedListString.map value.
+
+#[local] Instance tenv_ok : map.ok tenv := SortedListString.ok type.
+
+#[local] Instance locals_ok : map.ok locals := SortedListString.ok value.
+
+Theorem target_sound :
+  well_typed Gstore Genv target /\
+    forall store env : locals, locals_wf Gstore store -> locals_wf Genv env ->
+      interp_command store env target = interp_command store env (elab nil source).
+Proof.
+  apply (compile_anno_sound Gstore Genv annotated); [ | | exact compiled ];
+    apply tenv_wf_step; try apply tenv_wf_empty; apply type_wf_comp_sound; reflexivity.
+Qed.
+
+(* A run: an item added again keeps the earlier of its ready times; a tick takes out the entries due up to now,
+   two at the same time included, and reports the least ready time left, or none; a taken item can be added
+   again *)
+Definition q (op data : string) (ready_at now : Z) :=
+  vrec [("data", vstr data); ("now", VInt now); ("op", vstr op); ("ready_at", VInt ready_at)].
+
+Definition add_after (data : string) (ready_at : Z) := q "add_after" data ready_at 0.
+
+Definition tick (now : Z) := q "tick" "" 0 now.
+
+Definition entry (data : string) (ready_at : Z) := vrec [("data", vstr data); ("ready_at", VInt ready_at)].
+
+Definition turn (next : option Z) (ready : list value) :=
+  vrec [("next", VOption (option_map VInt next)); ("ready", vbag ready)].
+
+Definition run_queries :=
+  [ add_after "a" 10; add_after "b" 5; add_after "a" 20; add_after "c" 7; add_after "b" 3; tick 2; tick 7;
+    add_after "d" 10; tick 9; tick 10; add_after "b" 15; tick 100 ].
+
+Definition expected :=
+  [ turn (Some 3%Z) []; turn (Some 10%Z) [entry "b" 3; entry "c" 7]; turn (Some 10%Z) [];
+    turn None [entry "a" 10; entry "d" 10]; turn None [entry "b" 15] ].
+
+Example source_run : outputs (elab nil source) run_queries = expected.
+Proof. vm_compute. reflexivity. Qed.
+
+Example target_run : outputs target run_queries = expected.
+Proof. vm_compute. reflexivity. Qed.
