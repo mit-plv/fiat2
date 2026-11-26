@@ -821,7 +821,24 @@ Section WithMap.
       preserve_ty Gstore (f ictx Gstore) /\
         forall store : locals, holds_all store ictx -> preserve_sem Gstore store (f ictx Gstore).
 
-  (* A gated rule whose transformation is sound only where the context holds *)
+  (* A gated rule whose transformation, which may read the context, is sound only where the context holds *)
+  Lemma ictx_gated_dep_rule_sound : forall (p : list invariant -> tenv -> expr -> bool) (f : list invariant -> expr -> expr),
+      (forall ictx (Gstore Genv : tenv) e t,
+          tenv_wf Gstore -> tenv_wf Genv -> Forall (inv_wf Gstore) ictx ->
+          p ictx Gstore e = true -> type_of Gstore Genv e t ->
+          type_of Gstore Genv (f ictx e) t /\
+            forall store env : locals,
+              holds_all store ictx -> locals_wf Gstore store -> locals_wf Genv env ->
+              interp_expr store env (f ictx e) = interp_expr store env e) ->
+      ictx_rule_sound (fun ictx Gstore e => if p ictx Gstore e then f ictx e else e).
+  Proof.
+    unfold ictx_rule_sound, preserve_ty, preserve_sem; intros * H_f ictx Gstore H_Gs H_ictx. split.
+    1:{ intros e t Genv _ H_Ge H_e.
+        destruct (p ictx Gstore e) eqn:E; [ apply (H_f ictx Gstore Genv e t); auto | exact H_e ]. }
+    1:{ intros store H_h e t Genv env _ H_Ge H_e H_str H_env.
+        destruct (p ictx Gstore e) eqn:E; [ apply (H_f ictx Gstore Genv e t); auto | reflexivity ]. }
+  Qed.
+
   Lemma ictx_gated_rule_sound : forall (p : list invariant -> tenv -> expr -> bool) f,
       (forall ictx (Gstore Genv : tenv) e t,
           tenv_wf Gstore -> tenv_wf Genv -> Forall (inv_wf Gstore) ictx ->
@@ -832,11 +849,16 @@ Section WithMap.
               interp_expr store env (f e) = interp_expr store env e) ->
       ictx_rule_sound (fun ictx Gstore e => if p ictx Gstore e then f e else e).
   Proof.
-    unfold ictx_rule_sound, preserve_ty, preserve_sem; intros * H_f ictx Gstore H_Gs H_ictx. split.
-    1:{ intros e t Genv _ H_Ge H_e.
-        destruct (p ictx Gstore e) eqn:E; [ apply (H_f ictx Gstore Genv e t); auto | exact H_e ]. }
-    1:{ intros store H_h e t Genv env _ H_Ge H_e H_str H_env.
-        destruct (p ictx Gstore e) eqn:E; [ apply (H_f ictx Gstore Genv e t); auto | reflexivity ]. }
+    intros * H_f. exact (ictx_gated_dep_rule_sound p (fun _ => f) H_f).
+  Qed.
+
+  (* A rule sound for each context it reads *)
+  Lemma ictx_expr_transf_sound : forall (f : list invariant -> expr -> expr),
+      (forall ictx, expr_transf_sound (locals := locals) (f ictx)) -> ictx_rule_sound (fun ictx _ => f ictx).
+  Proof.
+    unfold ictx_rule_sound, preserve_ty, preserve_sem, expr_transf_sound; intros * H_f ictx Gstore H_Gs _. split.
+    1: intros e t Genv _ H_Ge H_e; apply H_f; auto.
+    1: intros store _ e t Genv env _ H_Ge H_e H_str H_env; apply (H_f ictx Gstore Genv e t); auto.
   Qed.
 
   Lemma gated_rule_sound : forall (p : list invariant -> tenv -> expr -> bool) f,

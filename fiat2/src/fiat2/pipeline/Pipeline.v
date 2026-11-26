@@ -166,6 +166,10 @@ Section WithMap.
     | _ => c
     end.
 
+  (* Whether a stored index serves the rows of l satisfying p, which the write rules then read as a bag *)
+  Definition rows_served (ictx : list invariant) (l : expr) (x : string) (p : expr) : bool :=
+    dict_serves ictx l x p || range_serves ictx l x p || uniq_serves ictx l x p.
+
   Definition expr_rule_of (r : rule) : list invariant -> tenv -> expr -> expr :=
     match r with
     | Guard => guard_rule
@@ -177,8 +181,8 @@ Section WithMap.
     | DictSnoc => fun _ _ => dict_snoc_head
     | FoldCons => fun _ _ => fold_cons_head
     | DictDelete => fun _ _ => dict_delete_head
-    | DictRemove => fun _ _ => dict_remove_head
-    | DictUpdate => fun _ _ => dict_update_head
+    | DictRemove => fun ictx _ => dict_remove_head (rows_served ictx)
+    | DictUpdate => fun ictx _ => dict_update_head (rows_served ictx)
     | DictLookup => dict_lookup_rule
     | DictRead => dict_read_rule
     | RangeLookup => range_lookup_rule
@@ -186,7 +190,7 @@ Section WithMap.
     | MinKey => min_key_rule
     | UniqDelete => fun _ _ => uniq_delete_head
     | UniqCrossDelete => uniq_cross_delete_rule
-    | UniqDeleteWhere => uniq_delete_where_rule
+    | UniqDeleteWhere => uniq_delete_where_rule rows_served
     | UniqLookup => uniq_lookup_rule
     | UniqRead => uniq_read_rule
     | TriLookup => tri_lookup_rule
@@ -206,7 +210,7 @@ Section WithMap.
     match r with
     | CreateIdxs tbl ics => fun _ _ => create_at tbl ics
     | UniqUpdate => assign_rule uniq_update_rule
-    | UniqUpdateWhere => assign_rule uniq_update_where_rule
+    | UniqUpdateWhere => assign_rule (uniq_update_where_rule rows_served)
     | _ => fun _ _ c => c
     end.
 
@@ -255,6 +259,7 @@ Section WithMap.
     destruct r; cbn [expr_rule_of];
       try apply id_rule_sound; try apply guard_rule_sound; try apply dict_lookup_rule_sound;
       try apply dict_read_rule_sound; try apply range_lookup_rule_sound; try apply min_key_rule_sound; try apply uniq_cross_delete_rule_sound; try apply uniq_delete_where_rule_sound;
+      try (apply ictx_expr_transf_sound; intros; first [ apply dict_remove_head_sound | apply dict_update_head_sound ]);
       try apply uniq_lookup_rule_sound;
       try apply uniq_read_rule_sound; try apply tri_lookup_rule_sound; try apply tri_contains_rule_sound; try apply uniq_scan_rule_sound; try apply count_lookup_rule_sound; try apply count_read_rule_sound;
       try apply count_key_delete_rule_sound; try apply tri_delete_rule_sound;
@@ -267,8 +272,6 @@ Section WithMap.
     1: apply dict_snoc_head_sound.
     1: apply fold_cons_head_sound.
     1: apply dict_delete_head_sound.
-    1: apply dict_remove_head_sound.
-    1: apply dict_update_head_sound.
     1: apply range_write_head_sound.
     1: apply uniq_delete_head_sound.
     1: apply count_delete_head_sound.

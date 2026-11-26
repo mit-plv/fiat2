@@ -188,6 +188,10 @@ Definition lookup_ok (ictx : list invariant) (e : expr) : bool :=
   | None => false
   end.
 
+(* Whether a stored unique index can probe the rows of l satisfying p *)
+Definition uniq_serves (ictx : list invariant) (l : expr) (x : string) (p : expr) : bool :=
+  lookup_ok ictx (flatmap_filter_bag (EUnop OBagOfList l) x p x None None).
+
 (* The key a row written to x has, from a key on the rows at a path of x *)
 Definition post_key_of (x : string) (e : expr) (i : invariant) : option (list string * expr) :=
   match i with
@@ -261,11 +265,12 @@ Definition uniq_update_where_of (ictx : list invariant) (keys : list (list strin
   end.
 
 (* The rows the update changes all taken out of the index, then their new versions put in *)
-Definition uniq_update_where_head (ictx : list invariant) (keys : list (list string * expr)) (e : expr) : expr :=
+Definition uniq_update_where_head (served : expr -> string -> expr -> bool) (ictx : list invariant)
+  (keys : list (list string * expr)) (e : expr) : expr :=
   match uniq_update_where_of ictx keys e with
   | Some (ks, l, x, p, new, t) =>
-      EFold (rows_where l x p t t)
-        (EFold (rows_where l x p t t) (uniq_fold ks l) "_tup" "_acc" (uniq_remove_body ks))
+      EFold (rows_where served l x p t t)
+        (EFold (rows_where served l x p t t) (uniq_fold ks l) "_tup" "_acc" (uniq_remove_body ks))
         "_tup" "_acc" (uniq_insert_body ks x new)
   | None => e
   end.
@@ -278,9 +283,9 @@ Definition uniq_delete_where_of (e : expr) : option (list string * expr * string
   end.
 
 (* The rows a delete on any condition drops all taken out of the index by their keys *)
-Definition uniq_delete_where_head (e : expr) : expr :=
+Definition uniq_delete_where_head (served : expr -> string -> expr -> bool) (e : expr) : expr :=
   match uniq_delete_where_of e with
-  | Some (ks, l, x, p, t1, t2) => EFold (rows_where l x p t1 t2) (uniq_fold ks l) "_tup" "_acc" (uniq_remove_body ks)
+  | Some (ks, l, x, p, t1, t2) => EFold (rows_where served l x p t1 t2) (uniq_fold ks l) "_tup" "_acc" (uniq_remove_body ks)
   | None => e
   end.
 
@@ -1152,9 +1157,9 @@ Section WithMap.
     eexists; eauto 6.
   Qed.
 
-  Lemma uniq_update_where_head_ty : forall ictx keys (Gstore Genv : tenv) e t,
+  Lemma uniq_update_where_head_ty : forall served ictx keys (Gstore Genv : tenv) e t,
       tenv_wf Gstore -> tenv_wf Genv -> type_of Gstore Genv e t ->
-      type_of Gstore Genv (uniq_update_where_head ictx keys e) t.
+      type_of Gstore Genv (uniq_update_where_head served ictx keys e) t.
   Proof.
     unfold uniq_update_where_head; intros * H_Gs H_Ge H_e.
     destruct (uniq_update_where_of ictx keys e) as [ [ [ [ [ [ ks l ] x ] p ] new ] t0 ] | ] eqn:E; [ | exact H_e ].
@@ -1162,7 +1167,7 @@ Section WithMap.
     destruct (uniq_fold_of_ty _ _ _ _ _ _ E_f H_e) as (rt & H_u & H_a & ->).
     apply map_if_ty_inv in H_u as (tr & E_tr & H_l & H_p & H_new & H_nil). injection E_tr as <-.
     pose proof (type_of__type_wf _ _ _ _ H_Gs H_Ge H_l) as H_wf. inversion H_wf; subst.
-    assert (H_rows : type_of Gstore Genv (rows_where l x p t0 t0) (TList (TRecord rt))).
+    assert (H_rows : type_of Gstore Genv (rows_where served l x p t0 t0) (TList (TRecord rt))).
     1:{ apply rows_where_ty. apply TyEFlatmap_List with (t1 := TRecord rt); [ exact H_l | ].
         apply TyEIf; [ exact H_p | | exact H_nil ].
         apply TyEBinop with (t1 := TRecord rt) (t2 := TList (TRecord rt));
@@ -1213,12 +1218,12 @@ Section WithMap.
     reflexivity.
   Qed.
 
-  Lemma uniq_update_where_head_sem : forall ictx keys (Gstore Genv : tenv) (store env : locals) e t,
+  Lemma uniq_update_where_head_sem : forall served ictx keys (Gstore Genv : tenv) (store env : locals) e t,
       tenv_wf Gstore -> tenv_wf Genv -> type_of Gstore Genv e t ->
       locals_wf Gstore store -> locals_wf Genv env -> holds_all store ictx ->
       (forall ks u, has_post_key keys ks u = true ->
                     exists rows, interp_expr store env u = VList rows /\ NoDup (List.map (row_key_on ks) rows)) ->
-      interp_expr store env (uniq_update_where_head ictx keys e) = interp_expr store env e.
+      interp_expr store env (uniq_update_where_head served ictx keys e) = interp_expr store env e.
   Proof.
     unfold uniq_update_where_head; intros * H_Gs H_Ge H_e H_str H_env H_h H_keys.
     destruct (uniq_update_where_of ictx keys e) as [ [ [ [ [ [ ks l ] x ] p ] new ] t0 ] | ] eqn:E; [ | reflexivity ].
@@ -1233,7 +1238,7 @@ Section WithMap.
     destruct (interp_cond_in _ _ store env x p (TRecord rt) rows H_Gs H_Ge ltac:(assumption) H_str H_env H_p
                 ltac:(assumption)) as (g & H_g).
     rewrite (interp_map_if_in _ _ _ _ _ _ _ g rows E_l H_g) in E_ur. injection E_ur as <-.
-    destruct (interp_rows_where _ _ _ _ _ t0 t0 _ _ E_l H_g) as (rs & E_rs & H_rs).
+    destruct (interp_rows_where served _ _ _ _ _ t0 t0 _ _ E_l H_g) as (rs & E_rs & H_rs).
     rewrite (interp_uniq_fold_of _ _ _ _ _ E_f), (interp_map_if_in _ _ _ _ _ _ _ g rows E_l H_g).
     rewrite !interp_EFold, E_rs, (interp_uniq_fold_of _ _ _ _ _ (uniq_fold_of_uniq_fold ks l H_nd H_nn)), E_l.
     cbn [uniq_of].
@@ -1251,24 +1256,26 @@ Section WithMap.
     apply (fold_insert_dict ks (fun w => interp_expr store (map.put env x w) new)).
   Qed.
 
-  Definition uniq_update_where_rule (ictx : list invariant) (x : string) (e : expr) : expr :=
-    map_fields (uniq_update_where_head ictx (post_keys ictx x e)) e.
+  Definition uniq_update_where_rule (served : list invariant -> expr -> string -> expr -> bool)
+    (ictx : list invariant) (x : string) (e : expr) : expr :=
+    map_fields (uniq_update_where_head (served ictx) ictx (post_keys ictx x e)) e.
 
-  Theorem uniq_update_where_rule_sound : assign_rule_sound (locals := locals) uniq_update_where_rule.
+  Theorem uniq_update_where_rule_sound : forall served, assign_rule_sound (locals := locals) (uniq_update_where_rule served).
   Proof.
-    unfold assign_rule_sound, uniq_update_where_rule; intros * H_Gs H_Ge H_ictx H_x H_e. split.
+    unfold assign_rule_sound, uniq_update_where_rule; intros served * H_Gs H_Ge H_ictx H_x H_e. split.
     1:{ eapply map_fields_ty; [ | exact H_e ]. intros; apply uniq_update_where_head_ty; assumption. }
     1:{ intros store env H_store H_env H_h H_post. eapply map_fields_sem; [ | exact H_e ].
-        intros e' t' H_e'. apply (uniq_update_where_head_sem ictx _ Gstore Genv store env e' t'); try assumption.
+        intros e' t' H_e'. apply (uniq_update_where_head_sem (served ictx) ictx _ Gstore Genv store env e' t'); try assumption.
         intros ks u H_k. eapply post_keys_sound; [ exact H_e | exact H_k | exact H_post ]. }
   Qed.
 
-  Definition uniq_delete_where_rule (ictx : list invariant) (_ : tenv) (e : expr) : expr :=
-    if delete_where_ok ictx e then uniq_delete_where_head e else e.
+  Definition uniq_delete_where_rule (served : list invariant -> expr -> string -> expr -> bool)
+    (ictx : list invariant) (_ : tenv) (e : expr) : expr :=
+    if delete_where_ok ictx e then uniq_delete_where_head (served ictx) e else e.
 
-  Theorem uniq_delete_where_rule_sound : ictx_rule_sound (locals := locals) uniq_delete_where_rule.
+  Theorem uniq_delete_where_rule_sound : forall served, ictx_rule_sound (locals := locals) (uniq_delete_where_rule served).
   Proof.
-    apply (ictx_gated_rule_sound (fun ictx _ => delete_where_ok ictx)).
+    intros served. apply (ictx_gated_dep_rule_sound (fun ictx _ => delete_where_ok ictx) (fun ictx => uniq_delete_where_head (served ictx))).
     unfold delete_where_ok, uniq_delete_where_head; intros * H_Gs H_Ge _ H_ok H_e.
     destruct (uniq_delete_where_of e) as [ [ [ [ [ [ ks l ] x ] p ] t1 ] t2 ] | ] eqn:E; [ | discriminate ].
     apply uniq_delete_where_of_spec in E as E_f.
@@ -1295,7 +1302,7 @@ Section WithMap.
         pose proof (type_sound _ _ _ _ H_l H_Gs H_Ge _ _ H_str H_env) as H_v. rewrite E_l in H_v. inversion H_v; subst.
         destruct (interp_cond_in _ _ store env x p (TRecord rt) rows H_Gs H_Ge ltac:(assumption) H_str H_env H_p
                     ltac:(assumption)) as (g & H_g).
-        destruct (interp_rows_where _ _ _ _ _ t1 t2 _ _ E_l H_g) as (rs & E_rs & H_rs).
+        destruct (interp_rows_where (served ictx) _ _ _ _ _ t1 t2 _ _ E_l H_g) as (rs & E_rs & H_rs).
         rewrite (interp_uniq_fold_of _ _ _ _ _ E_f).
         rewrite (interp_filter_list_in _ _ _ _ _ _ _ (fun v => negb (g v)) rows E_l).
         2:{ intros v H_in. cbn [interp_expr]. rewrite (H_g v H_in). reflexivity. }

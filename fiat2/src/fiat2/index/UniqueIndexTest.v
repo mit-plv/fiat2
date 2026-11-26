@@ -107,7 +107,7 @@ Definition moved_idx (sc : scommand) : option expr :=
   match typecheck (tenv := tenv) map.empty map.empty (elab nil sc) with
   | Success c =>
       let c := at_letmut "users" (fun _ c => create_idx (idx := uniq_idx ["id"]) "tbl" "idx" c) (map.empty : tenv) c in
-      match fold_command_with_ictx (tenv := tenv) (fun _ _ e => e) (assign_rule uniq_update_where_rule) nil map.empty c with
+      match fold_command_with_ictx (tenv := tenv) (fun _ _ e => e) (assign_rule (uniq_update_where_rule uniq_serves)) nil map.empty c with
       | CLetMut _ _ _ _ (CIf _ (CAssign _ (ERecord [_; (_, i)])) _) => Some i
       | _ => None
       end
@@ -116,8 +116,8 @@ Definition moved_idx (sc : scommand) : option expr :=
 
 Example moved :
   moved_idx prog_move =
-    Some (EFold (rows_where tbl "x" in_team_3 (Some team_ty) (Some team_ty))
-            (EFold (rows_where tbl "x" in_team_3 (Some team_ty) (Some team_ty)) (uniq_fold ["id"] tbl) "_tup" "_acc"
+    Some (EFold (flatmap_filter_list tbl "x" in_team_3 "x" (Some team_ty) (Some team_ty))
+            (EFold (flatmap_filter_list tbl "x" in_team_3 "x" (Some team_ty) (Some team_ty)) (uniq_fold ["id"] tbl) "_tup" "_acc"
                (uniq_remove_body ["id"]))
             "_tup" "_acc" (uniq_insert_body ["id"] "x" moved_row)).
 Proof. reflexivity. Qed.
@@ -132,7 +132,7 @@ Definition disbanded_idx (sc : scommand) : option expr :=
   match typecheck (tenv := tenv) map.empty map.empty (elab nil sc) with
   | Success c =>
       let c := at_letmut "users" (fun _ c => create_idx (idx := uniq_idx ["id"]) "tbl" "idx" c) (map.empty : tenv) c in
-      match fold_command_with_ictx (tenv := tenv) uniq_delete_where_rule (fun _ _ c => c) nil map.empty c with
+      match fold_command_with_ictx (tenv := tenv) (uniq_delete_where_rule uniq_serves) (fun _ _ c => c) nil map.empty c with
       | CLetMut _ _ _ _ (CIf _ (CAssign _ (ERecord [_; (_, i)])) _) => Some i
       | _ => None
       end
@@ -141,7 +141,7 @@ Definition disbanded_idx (sc : scommand) : option expr :=
 
 Example disbanded :
   disbanded_idx prog_disband =
-    Some (EFold (rows_where tbl "x" in_team_3 (Some team_ty) (Some team_ty)) (uniq_fold ["id"] tbl) "_tup" "_acc"
+    Some (EFold (flatmap_filter_list tbl "x" in_team_3 "x" (Some team_ty) (Some team_ty)) (uniq_fold ["id"] tbl) "_tup" "_acc"
             (uniq_remove_body ["id"])).
 Proof. reflexivity. Qed.
 

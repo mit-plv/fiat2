@@ -34,7 +34,7 @@ Definition compile (sc : scommand) : option command :=
       let c := fold_command_with_ictx (tenv := tenv) guard_rule (fun _ _ c => c) nil map.empty c in
       let c := at_letmut "users" (fun _ c => create_idx (idx := dict_idx Unranged "id") "tbl" "idx" c) (map.empty : tenv) c in
       let c := fold_command_with_ictx (tenv := tenv)
-                 (fun _ _ e => annotate_collection (dict_update_head (dict_remove_head (dict_delete_head (fold_cons_head (dict_snoc_head e)))))) (fun _ _ c => c) nil map.empty c in
+                 (fun ictx _ e => annotate_collection (dict_update_head (dict_serves ictx) (dict_remove_head (dict_serves ictx) (dict_delete_head (fold_cons_head (dict_snoc_head e)))))) (fun _ _ c => c) nil map.empty c in
       let c := fold_command_with_ictx (tenv := tenv) (fun _ _ => push_down_collection) (fun _ _ c => c) nil map.empty c in
       let c := fold_command_with_ictx (tenv := tenv) dict_lookup_rule (fun _ _ c => c) nil map.empty c in
       Some (fold_command_with_ictx (tenv := tenv) dict_read_rule (fun _ _ c => c) nil map.empty c)
@@ -129,8 +129,8 @@ Example compiled_purge :
     Some (CLetMut users_init "users" (Some users_ty) [ IndexInv "users" ["tbl"] ["idx"] "_h" (dict_fold Unranged "id" (EVar "_h")) ]
             (CAssign "users"
                (ERecord [("tbl", flatmap_filter_list tbl "x" (EUnop ONot minor) "x" (Some row_ty) (Some row_ty));
-                         ("idx", EFold (ESort LikeBag (flatmap_filter_bag (EUnop OBagOfList tbl) "x" minor "x" (Some row_ty) (Some row_ty)))
-                                   idx "_tup" "_acc" (dict_remove_body "id" "_tup" "_acc" "_b"))]))).
+                         ("idx", EFold (flatmap_filter_list tbl "x" minor "x" (Some row_ty) (Some row_ty)) idx "_tup" "_acc"
+                                   (dict_remove_body "id" "_tup" "_acc" "_b"))]))).
 Proof. reflexivity. Qed.
 
 (* An update on another condition moves each changed row to the bucket of its new version *)
@@ -147,6 +147,6 @@ Example compiled_raise :
             (CAssign "users"
                (ERecord [("tbl", EFlatmap LikeList tbl "x"
                                    (EBinop OCons (EIf minor adult (EVar "x")) (EAtom (ANil (Some row_ty)))));
-                         ("idx", EFold (ESort LikeBag (flatmap_filter_bag (EUnop OBagOfList tbl) "x" minor "x" (Some row_ty) (Some row_ty)))
-                                   idx "_tup" "_acc" (dict_update_body "id" "x" adult))]))).
+                         ("idx", EFold (flatmap_filter_list tbl "x" minor "x" (Some row_ty) (Some row_ty)) idx "_tup" "_acc"
+                                   (dict_update_body "id" "x" adult))]))).
 Proof. reflexivity. Qed.

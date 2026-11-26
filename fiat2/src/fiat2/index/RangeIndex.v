@@ -535,6 +535,10 @@ Section WithMap.
     | None => false
     end.
 
+  (* Whether a stored ranged index can read the rows of l satisfying p *)
+  Definition range_serves (ictx : list invariant) (l : expr) (x : string) (p : expr) : bool :=
+    has_range_for ictx (flatmap_filter_bag (EUnop OBagOfList l) x p x None None).
+
   Definition range_lookup_rule (ictx : list invariant) (_ : tenv) (e : expr) : expr :=
     if has_range_for ictx e then range_read_head e else e.
 

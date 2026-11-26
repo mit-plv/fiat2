@@ -115,10 +115,10 @@ Definition dict_remove_of (e : expr)
   end.
 
 (* Each row the filter drops is taken out of its bucket, and an emptied bucket out of the index *)
-Definition dict_remove_head (e : expr) : expr :=
+Definition dict_remove_head (served : expr -> string -> expr -> bool) (e : expr) : expr :=
   match dict_remove_of e with
   | Some (dk, attr, l, x, p, t1, t2) =>
-      EFold (rows_where l x p t1 t2) (dict_fold dk attr l) "_tup" "_acc" (dict_remove_body attr "_tup" "_acc" "_b")
+      EFold (rows_where served l x p t1 t2) (dict_fold dk attr l) "_tup" "_acc" (dict_remove_body attr "_tup" "_acc" "_b")
   | None => e
   end.
 
@@ -136,10 +136,10 @@ Definition dict_update_body (attr x : string) (new : expr) : expr :=
     (ELet (ELet (EVar "_tup") x new) "_tup" (dict_body attr "_tup" "_acc" "_b" None)).
 
 (* Each row the update changes is taken out of its bucket, and its new version put into its own *)
-Definition dict_update_head (e : expr) : expr :=
+Definition dict_update_head (served : expr -> string -> expr -> bool) (e : expr) : expr :=
   match dict_update_of e with
   | Some (dk, attr, l, x, p, new, t) =>
-      EFold (rows_where l x p t t) (dict_fold dk attr l) "_tup" "_acc" (dict_update_body attr x new)
+      EFold (rows_where served l x p t t) (dict_fold dk attr l) "_tup" "_acc" (dict_update_body attr x new)
   | None => e
   end.
 
@@ -191,6 +191,13 @@ Definition lookup_kind (ictx : list invariant) (e : expr) : option dict_kind :=
   match eq_filter_of e with
   | Some (attr, l, _) => find (has_dict ictx attr l) [Unranged; Ranged]
   | None => None
+  end.
+
+(* Whether a stored index can probe the rows of l satisfying p *)
+Definition dict_serves (ictx : list invariant) (l : expr) (x : string) (p : expr) : bool :=
+  match lookup_kind ictx (flatmap_filter_bag (EUnop OBagOfList l) x p x None None) with
+  | Some _ => true
+  | None => false
   end.
 
 Definition bucket (k : value) (d : list (value * value)) : value :=
@@ -780,9 +787,9 @@ Section WithMap.
         destruct (fold_dict_step_sorted attr l0) as (d0 & -> & _). reflexivity. }
   Qed.
 
-  Theorem dict_remove_head_sound : expr_transf_sound (locals := locals) dict_remove_head.
+  Theorem dict_remove_head_sound : forall served, expr_transf_sound (locals := locals) (dict_remove_head served).
   Proof.
-    unfold expr_transf_sound, dict_remove_head; intros Gstore Genv e t H_Gs H_Ge H_e.
+    unfold expr_transf_sound, dict_remove_head; intros served Gstore Genv e t H_Gs H_Ge H_e.
     destruct (dict_remove_of e) as [ [ [ [ [ [ [ dk attr ] l ] x ] p ] t1 ] t2 ] | ] eqn:E;
       [ | split; [ exact H_e | intros; reflexivity ] ].
     apply dict_remove_of_spec in E as E_f.
@@ -815,7 +822,7 @@ Section WithMap.
         rewrite (interp_dict_fold_of _ _ _ _ _ _ E_f).
         rewrite (interp_filter_list_in _ _ _ _ _ _ _ (fun v => negb (g v)) vs E_l).
         2:{ intros v H_in. cbn [interp_expr]. rewrite H_g by exact H_in. reflexivity. }
-        destruct (interp_rows_where _ _ _ _ _ t1 t2 _ _ E_l H_g) as (rs & E_rs & H_rs).
+        destruct (interp_rows_where served _ _ _ _ _ t1 t2 _ _ E_l H_g) as (rs & E_rs & H_rs).
         rewrite interp_EFold, E_rs.
         rewrite (interp_dict_fold_of _ _ _ _ _ _ (dict_fold_of_dict_fold dk attr l)), E_l.
         rewrite <- (fold_dict_remove_filter _ _ _ _ H_rs). apply fold_right_ext; intros v a.
@@ -845,9 +852,9 @@ Section WithMap.
     apply interp_dict_body; [ apply map.get_put_same | rewrite map.get_put_diff by discriminate; apply map.get_put_same ].
   Qed.
 
-  Theorem dict_update_head_sound : expr_transf_sound (locals := locals) dict_update_head.
+  Theorem dict_update_head_sound : forall served, expr_transf_sound (locals := locals) (dict_update_head served).
   Proof.
-    unfold expr_transf_sound, dict_update_head; intros Gstore Genv e t H_Gs H_Ge H_e.
+    unfold expr_transf_sound, dict_update_head; intros served Gstore Genv e t H_Gs H_Ge H_e.
     destruct (dict_update_of e) as [ [ [ [ [ [ [ dk attr ] l ] x ] p ] new ] t0 ] | ] eqn:E;
       [ | split; [ exact H_e | intros; reflexivity ] ].
     apply dict_update_of_spec in E as (E_f & H_xt & H_xa & H_ft & H_fa).
@@ -896,7 +903,7 @@ Section WithMap.
                 apply locals_wf_step; assumption. }
             destruct (interp_expr store (map.put env x v) p); inversion H_t; reflexivity. }
         rewrite (interp_dict_fold_of _ _ _ _ _ _ E_f), (interp_map_if_in _ _ _ _ _ _ _ g vs E_l H_g).
-        destruct (interp_rows_where _ _ _ _ _ t0 t0 _ _ E_l H_g) as (rs & E_rs & H_rs).
+        destruct (interp_rows_where served _ _ _ _ _ t0 t0 _ _ E_l H_g) as (rs & E_rs & H_rs).
         rewrite interp_EFold, E_rs.
         rewrite (interp_dict_fold_of _ _ _ _ _ _ (dict_fold_of_dict_fold dk attr l)), E_l.
         rewrite <- (fold_dict_update_filter attr g (fun v => interp_expr store (map.put env x v) new) _ _ H_rs).
