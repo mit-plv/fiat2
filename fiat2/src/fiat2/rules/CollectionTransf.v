@@ -1,4 +1,4 @@
-Require Import fiat2.Language fiat2.Interpret fiat2.Value fiat2.TypeSystem fiat2.TypeSound fiat2.Utils fiat2.TransfUtils fiat2.TransfSound.
+Require Import fiat2.Language fiat2.Interpret fiat2.Value fiat2.TypeSystem fiat2.TypeSound fiat2.Utils fiat2.TransfUtils fiat2.TransfSound fiat2.FlatmapForms.
 Require Import coqutil.Map.Interface.
 From Stdlib Require Import List String ZArith Permutation Sorted.
 Import ListNotations.
@@ -54,6 +54,27 @@ Definition push_down_collection (e : expr) : expr :=
   | EUnop OSetOfList e => set_of e
   | _ => e
   end.
+
+(* A filter of the set of a list's elements is the set of the filtered bag of them *)
+Definition set_filter_of (e : expr) : option (expr * string * expr * option type * option type) :=
+  match e with
+  | flatmap_filter_set (EUnop OSetOfList l) x p y t1 t2 => if String.eqb x y then Some (l, x, p, t1, t2) else None
+  | _ => None
+  end.
+
+Definition set_filter_bag_head (e : expr) : expr :=
+  match set_filter_of e with
+  | Some (l, x, p, t1, t2) => EUnop OSetOfBag (flatmap_filter_bag (EUnop OBagOfList l) x p x t1 t2)
+  | None => e
+  end.
+
+Lemma set_filter_of_spec : forall e l x p t1 t2,
+    set_filter_of e = Some (l, x, p, t1, t2) -> e = flatmap_filter_set (EUnop OSetOfList l) x p x t1 t2.
+Proof.
+  unfold set_filter_of; intros * H. repeat (destruct_match_hyp; try discriminate).
+  injection H as <- <- <- <- <-. lazymatch goal with H : String.eqb _ _ = true |- _ => apply String.eqb_eq in H; subst end.
+  reflexivity.
+Qed.
 
 Definition ex : expr :=
   ESort LikeList (EFlatmap LikeList (ELoc "tbl") "x"
@@ -716,6 +737,42 @@ Section WithWord.
       unfold expr_transf_sound; intros; intuition idtac.
       1: apply push_down_collection_preserve_ty; auto.
       1: eapply push_down_collection_preserve_sem; eauto.
+    Qed.
+
+    Lemma empty_set_bag_ty : forall o t, type_of_atom (AEmptySet o) (TSet t) -> type_of_atom (AEmptyBag o) (TBag t).
+    Proof.
+      intros * H. inversion H; subst; constructor; assumption.
+    Qed.
+
+    Theorem set_filter_bag_head_sound : expr_transf_sound (locals:=locals) set_filter_bag_head.
+    Proof.
+      unfold expr_transf_sound, set_filter_bag_head; intros Gstore Genv e t H_Gs H_Ge H_e.
+      destruct (set_filter_of e) as [ [ [ [ [ l x ] p ] t1 ] t2 ] | ] eqn:E; [ | split; [ exact H_e | intros; reflexivity ] ].
+      apply set_filter_of_spec in E; subst e.
+      split.
+      1:{ inversion H_e; subst.
+          lazymatch goal with H : type_of _ _ (EUnop OSetOfList _) _ |- _ => inversion H; subst; clear H end.
+          lazymatch goal with H : type_of_unop OSetOfList _ _ |- _ => inversion H; subst; clear H end.
+          lazymatch goal with H : type_of _ _ (EIf _ _ _) _ |- _ => inversion H; subst; clear H end.
+          lazymatch goal with H : type_of _ _ (EBinop OSetInsert _ _) _ |- _ => inversion H; subst; clear H end.
+          lazymatch goal with H : type_of_binop OSetInsert _ _ _ |- _ => inversion H; subst; clear H end.
+          lazymatch goal with H : type_of _ _ (EVar _) _ |- _ => inversion H; subst; clear H end.
+          lazymatch goal with H : map.get (map.put _ ?x _) ?x = _ |- _ => rewrite map.get_put_same in H; injection H as -> end.
+          repeat lazymatch goal with H : type_of _ _ (EAtom (AEmptySet _)) _ |- _ => inversion H; subst; clear H end.
+          econstructor; [ constructor | ].
+          econstructor; [ econstructor; [ constructor | eassumption ] | ].
+          constructor; [ assumption | | ].
+          1: econstructor; [ constructor | constructor; apply empty_set_bag_ty; eassumption | constructor; apply map.get_put_same ].
+          1: constructor; apply empty_set_bag_ty; eassumption. }
+      intros store env _ _.
+      rewrite interp_flatmap_filter_set.
+      change (interp_expr store env (EUnop OSetOfBag ?e)) with (interp_unop OSetOfBag (interp_expr store env e)).
+      rewrite interp_flatmap_filter_bag.
+      change (interp_expr store env (EUnop ?o l)) with (interp_unop o (interp_expr store env l)).
+      destruct (interp_expr store env l); try reflexivity. cbn [interp_unop]. f_equal.
+      rewrite map_fst_list_to_bag, list_to_set_filter_list_to_set.
+      apply Permutation_list_to_set_eq, Permutation_filter, list_to_bag_to_list_Permutation.
+    all: intros; reflexivity.
     Qed.
   End WithMap.
 End WithWord.

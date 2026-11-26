@@ -29,7 +29,7 @@ Fixpoint idxs_from (n : nat) (ics : list index_choice) : list (string * IndexInt
 
 (* The rules a selector chooses among *)
 Variant rule :=
-  | Guard | AnnotateCollection | PushDownCollection | KeyRecord | OrientEq
+  | Guard | AnnotateCollection | PushDownCollection | SetFilterBag | KeyRecord | OrientEq
   | DictSnoc | FoldCons | DictDelete | DictRemove | DictUpdate | DictLookup | DictRead | RangeLookup | RangeWrite
   | UniqUpdate | UniqUpdateWhere | UniqDelete | UniqCrossDelete | UniqDeleteWhere | UniqLookup | UniqRead
   | TriLookup | TriDelete | TriRead
@@ -167,6 +167,7 @@ Section WithMap.
     | Guard => guard_rule
     | AnnotateCollection => fun _ _ => annotate_collection
     | PushDownCollection => fun _ _ => push_down_collection
+    | SetFilterBag => fun _ _ => set_filter_bag_head
     | KeyRecord => fun _ _ => key_record_head
     | OrientEq => fun _ _ => orient_eq_head
     | DictSnoc => fun _ _ => dict_snoc_head
@@ -247,6 +248,7 @@ Section WithMap.
       try apply tri_read_rule_sound; apply expr_transf__ictx_rule_sound.
     1: apply annotate_collection_sound.
     1: apply push_down_collection_sound.
+    1: apply set_filter_bag_head_sound.
     1: apply key_record_head_sound.
     1: apply orient_eq_head_sound.
     1: apply dict_snoc_head_sound.
