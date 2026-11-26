@@ -30,7 +30,7 @@ Fixpoint idxs_from (n : nat) (ics : list index_choice) : list (string * IndexInt
 (* The rules a selector chooses among *)
 Variant rule :=
   | Guard | AnnotateCollection | PushDownCollection | SetFilterBag | KeyRecord | OrientEq
-  | DictSnoc | FoldCons | DictDelete | DictRemove | DictUpdate | DictLookup | DictRead | RangeLookup | RangeWrite
+  | DictSnoc | FoldCons | DictDelete | DictRemove | DictUpdate | DictLookup | DictRead | RangeLookup | RangeWrite | MinKey
   | UniqUpdate | UniqUpdateWhere | UniqDelete | UniqCrossDelete | UniqDeleteWhere | UniqLookup | UniqRead
   | TriLookup | TriContains | TriDelete | TriRead | UniqScan
   | CreateIdxs (tbl : string) (ics : list index_choice).
@@ -179,6 +179,7 @@ Section WithMap.
     | DictRead => dict_read_rule
     | RangeLookup => range_lookup_rule
     | RangeWrite => fun _ _ => range_write_head
+    | MinKey => min_key_rule
     | UniqDelete => fun _ _ => uniq_delete_head
     | UniqCrossDelete => uniq_cross_delete_rule
     | UniqDeleteWhere => uniq_delete_where_rule
@@ -244,7 +245,7 @@ Section WithMap.
   Proof.
     destruct r; cbn [expr_rule_of];
       try apply id_rule_sound; try apply guard_rule_sound; try apply dict_lookup_rule_sound;
-      try apply dict_read_rule_sound; try apply range_lookup_rule_sound; try apply uniq_cross_delete_rule_sound; try apply uniq_delete_where_rule_sound;
+      try apply dict_read_rule_sound; try apply range_lookup_rule_sound; try apply min_key_rule_sound; try apply uniq_cross_delete_rule_sound; try apply uniq_delete_where_rule_sound;
       try apply uniq_lookup_rule_sound;
       try apply uniq_read_rule_sound; try apply tri_lookup_rule_sound; try apply tri_contains_rule_sound; try apply uniq_scan_rule_sound; try apply tri_delete_rule_sound;
       try apply tri_read_rule_sound; apply expr_transf__ictx_rule_sound.

@@ -1,7 +1,7 @@
 Require Import fiat2.Language fiat2.Interpret fiat2.Value fiat2.TypeSystem fiat2.TypeSound fiat2.Utils
   fiat2.TransfSound fiat2.TransfUtils fiat2.Invariant fiat2.index.IndexUtils fiat2.index.DictIndex fiat2.FlatmapForms.
 Require Import coqutil.Map.Interface coqutil.Datatypes.Result.
-From Stdlib Require Import String List Sorted Permutation ZArith.
+From Stdlib Require Import String List Sorted Permutation ZArith Lia.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope bool_scope.
@@ -76,6 +76,56 @@ Definition range_write_head (e : expr) : expr :=
   | Some (o, attr, l, lo, hi) => ETernop o (dict_fold Ranged attr l) (bound lo) (bound hi)
   | None => e
   end.
+
+(* The least of an attribute's values over rows is the least key of their ranged index on it *)
+Definition min_of (e : expr) : option (string * expr) :=
+  match e with
+  | EACIFold AGMin (flatmap_proj_set (EUnop OSetOfList l) x (EAccess (EVar x') a) _) =>
+      if String.eqb x x' then Some (a, l) else None
+  | _ => None
+  end.
+
+Definition min_key_head (e : expr) : expr :=
+  match min_of e with
+  | Some (a, l) => EUnop ODictMinKey (dict_fold Ranged a l)
+  | None => e
+  end.
+
+Lemma min_of_spec : forall e a l,
+    min_of e = Some (a, l) -> exists x t, e = EACIFold AGMin (flatmap_proj_set (EUnop OSetOfList l) x (EAccess (EVar x) a) t).
+Proof.
+  unfold min_of; intros * H. repeat (destruct_match_hyp; try discriminate).
+  injection H as <- <-. lazymatch goal with H : String.eqb _ _ = true |- _ => apply String.eqb_eq in H; subst end. eauto.
+Qed.
+
+Lemma In_keys_lookup : forall k (d : list (value * value)), In k (List.map fst d) <-> dict_lookup k d <> None.
+Proof.
+  induction d as [ | [ k' v ] d IH ]; cbn [List.map fst In dict_lookup]; [ split; [ intros [] | intros H; apply H; reflexivity ] | ].
+  destruct (value_eqb k k') eqn:E.
+  1: apply value_eqb_eq in E; subst; split; [ discriminate | left; reflexivity ].
+  rewrite <- IH. split; [ intros [ -> | H ]; [ rewrite value_eqb_refl in E; discriminate | exact H ] | right; exact H ].
+Qed.
+
+Lemma dict_wf_keys_NoDup : forall d, dict_wf d -> NoDup (List.map fst d).
+Proof.
+  induction d as [ | [ k v ] d IH ]; cbn [dict_wf List.map fst]; intros H; [ constructor | ].
+  destruct H as [ H_lt H_wf ]. constructor; [ | apply IH, H_wf ].
+  intros H_in. apply in_map_iff in H_in as ([ k' v' ] & E & H_in). cbn [fst] in E. subst k'.
+  apply H_lt, value_ltb__value_eqb_false in H_in. rewrite value_eqb_refl in H_in. discriminate.
+Qed.
+
+Lemma keys_sorted : forall d, StronglySorted (fun p p' => is_true (dict_entry_leb p p')) d ->
+                              StronglySorted (fun a b => is_true (value_leb a b)) (List.map fst d).
+Proof.
+  induction d as [ | p d IH ]; intros H; inversion H; subst; cbn [List.map]; constructor; [ apply IH; assumption | ].
+  rewrite Forall_map. eapply Forall_impl; [ | eassumption ]. intros p' H_p. exact H_p.
+Qed.
+
+Lemma value_leb_int : forall n m, value_leb (VInt n) (VInt m) = true -> (n <= m)%Z.
+Proof.
+  unfold value_leb, leb_from_compare; cbn [value_compare]; intros * H.
+  apply Z.compare_le_iff. intros E. rewrite E in H. discriminate.
+Qed.
 
 Definition bound_free (x : string) (b : option expr) : Prop :=
   match b with
@@ -397,6 +447,86 @@ Section WithMap.
             2: intros v H_v'; cbn [interp_expr]; rewrite H_in by exact H_v'; reflexivity.
             cbn [dict_of interp_ternop]. rewrite E_d.
             symmetry. apply fold_dict_step_filter with (f := fun k => negb (in_key_range LO HI k)); exact E_d. } }
+  Qed.
+
+  Lemma interp_min_sorted : forall (store env : locals) e l,
+      interp_expr store env e = VSet l -> StronglySorted (fun a b => is_true (value_leb a b)) l ->
+      Forall (fun v => exists z, v = VInt z) l ->
+      interp_expr store env (EACIFold AGMin e) = VOption (match l with nil => None | v :: _ => Some v end).
+  Proof.
+    intros * E H_s H_i. cbn [interp_expr interp_aci_aggr]. rewrite E. clear E.
+    induction l as [ | v l IH ]; cbn [fold_right]; [ reflexivity | ].
+    inversion H_s as [ | ? ? H_s' H_f ]; subst. inversion H_i as [ | ? ? [ n -> ] H_i' ]; subst.
+    rewrite IH by assumption. destruct l as [ | w l ]; [ reflexivity | ].
+    inversion H_i' as [ | ? ? [ m -> ] _ ]; subst.
+    inversion H_f as [ | ? ? H_le _ ]; subst. apply value_leb_int in H_le.
+    do 3 f_equal. lia.
+  Qed.
+
+  Theorem min_key_head_sound : expr_transf_sound (locals := locals) min_key_head.
+  Proof.
+    unfold expr_transf_sound, min_key_head; intros Gstore Genv e t H_Gs H_Ge H_e.
+    destruct (min_of e) as [ [ a l ] | ] eqn:E; [ | split; [ exact H_e | intros; reflexivity ] ].
+    apply min_of_spec in E as (x & t0 & ->).
+    inversion H_e; subst.
+    lazymatch goal with H : type_of_aci_aggr AGMin _ _ |- _ => inversion H; subst; clear H end.
+    lazymatch goal with H : type_of _ _ (EFlatmap LikeSet _ _ _) _ |- _ => inversion H; subst; clear H end.
+    lazymatch goal with H : type_of _ _ (EUnop OSetOfList l) _ |- _ => inversion H; subst; clear H end.
+    lazymatch goal with H : type_of_unop OSetOfList _ _ |- _ => inversion H; subst; clear H end.
+    lazymatch goal with H : type_of _ _ (EBinop OSetInsert _ _) _ |- _ => inversion H; subst; clear H end.
+    lazymatch goal with H : type_of_binop OSetInsert _ _ _ |- _ => inversion H; subst; clear H end.
+    lazymatch goal with H : type_of _ _ (EAccess _ _) _ |- _ => inversion H; subst; clear H end.
+    lazymatch goal with H : type_of _ _ (EVar x) _ |- _ => inversion H; subst; clear H end.
+    lazymatch goal with H : map.get (map.put _ x _) x = _ |- _ => rewrite map.get_put_same in H; injection H as -> end.
+    lazymatch goal with H : type_of _ _ l (TList _) |- _ => rename H into H_l end.
+    lazymatch goal with H : access_record _ a = Success TInt |- _ => rename H into H_a end.
+    pose proof (type_of__type_wf _ _ _ _ H_Gs H_Ge H_l) as H_wf. inversion H_wf; subst.
+    split.
+    1:{ econstructor; [ apply TyODictMinKey | ]. apply (dict_fold_ty _ _ Ranged a l tl TInt); assumption. }
+    intros store env H_str H_env.
+    pose proof (type_sound _ _ _ _ H_l H_Gs H_Ge _ _ H_str H_env) as H_v.
+    destruct (interp_expr store env l) as [ | | | | vs | | | | | ] eqn:E_l; inversion H_v; subst.
+    pose proof (rows_int_key _ _ _ _ _ _ _ _ H_Gs H_Ge H_str H_env H_l H_a E_l) as H_rows.
+    change (interp_expr store env (EUnop ODictMinKey ?e)) with (interp_unop ODictMinKey (interp_expr store env e)).
+    rewrite (interp_dict_fold_of _ _ _ _ _ _ (dict_fold_of_dict_fold Ranged a l)), E_l.
+    destruct (fold_dict_step_sorted a vs) as (d & E_d & H_s).
+    destruct (fold_dict_step_wf a vs) as (d' & E_d' & H_dwf). rewrite E_d in E_d'. injection E_d' as <-.
+    cbn [dict_of]. rewrite E_d. cbn [interp_unop].
+    set (S := list_to_set (List.map (row_key a) (list_to_set vs))).
+    assert (E_S : List.map fst d = S).
+    1:{ apply Permutation_SSorted_eq; [ | apply keys_sorted, H_s | apply list_to_set_SSorted ].
+        apply NoDup_Permutation; [ apply dict_wf_keys_NoDup, H_dwf | apply list_to_set_NoDup | ].
+        intros k. rewrite In_keys_lookup, (fold_dict_step_lookup _ _ _ _ E_d). unfold S.
+        rewrite In_list_to_set, in_map_iff. split.
+        1:{ intros H. destruct (filter _ vs) as [ | v rs ] eqn:E_f; [ contradiction H; reflexivity | ].
+            assert (H_v' : In v (filter (fun w => value_eqb (row_key a w) k) vs)) by (rewrite E_f; left; reflexivity).
+            apply filter_In in H_v' as [ H_v' E_k ]. apply value_eqb_eq in E_k.
+            exists v. split; [ exact E_k | apply (proj2 (In_list_to_set _ _)), H_v' ]. }
+        1:{ intros (v & E_k & H_v'). apply (proj1 (In_list_to_set _ _)) in H_v'.
+            assert (H_in : In v (filter (fun w => value_eqb (row_key a w) k) vs))
+              by (apply filter_In; split; [ exact H_v' | rewrite E_k; apply value_eqb_refl ]).
+            destruct (filter _ vs); [ destruct H_in | discriminate ]. } }
+    rewrite (interp_min_sorted store env _ S).
+    2:{ rewrite interp_flatmap_proj_set. cbn [interp_expr interp_unop]. rewrite E_l. f_equal. unfold S. f_equal.
+        apply map_ext. intros v. unfold get_local. rewrite map.get_put_same. reflexivity. }
+    2: apply list_to_set_SSorted.
+    2:{ apply Forall_forall. intros k H_k. unfold S in H_k. apply (proj1 (In_list_to_set _ _)), in_map_iff in H_k as (v & <- & H_v').
+        apply (proj1 (In_list_to_set _ _)) in H_v'. destruct (H_rows v H_v') as [ _ [ z H_z ] ]. eauto. }
+    rewrite <- E_S. destruct d as [ | [ k w ] d ]; reflexivity.
+  Qed.
+
+  Definition has_min_for (ictx : list invariant) (e : expr) : bool :=
+    match min_of e with
+    | Some (a, l) => has_dict ictx a l Ranged
+    | None => false
+    end.
+
+  Definition min_key_rule (ictx : list invariant) (_ : tenv) (e : expr) : expr :=
+    if has_min_for ictx e then min_key_head e else e.
+
+  Theorem min_key_rule_sound : ictx_rule_sound (locals := locals) min_key_rule.
+  Proof.
+    apply (gated_rule_sound (fun ictx _ e => has_min_for ictx e)). exact min_key_head_sound.
   Qed.
 
   Definition has_range_for (ictx : list invariant) (e : expr) : bool :=

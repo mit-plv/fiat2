@@ -78,16 +78,19 @@ Proof.
   injection H as <- <- <-. split_conds. eauto.
 Qed.
 
-Definition is_eq_cond (p : expr) : bool :=
+Definition index_cond (p : expr) : bool :=
   match p with
   | EBinop OEq (EAccess (EVar _) _) _ => true
+  | EBinop OLess (EAccess (EVar _) _) _ => true
+  | EUnop ONot (EBinop OLess (EAccess (EVar _) _) _) => true
+  | EBinop OAnd (EUnop ONot (EBinop OLess (EAccess (EVar _) _) _)) (EBinop OLess (EAccess (EVar _) _) _) => true
   | _ => false
   end.
 
 (* The rows of l satisfying p, for a fold that does not see their order: as a bag
-   when p is an equality on an attribute, so that an index may serve them *)
+   when p is an equality or a range on an attribute, so that an index may serve them *)
 Definition rows_where (l : expr) (x : string) (p : expr) (t1 t2 : option type) : expr :=
-  if is_eq_cond p then ESort LikeBag (flatmap_filter_bag (EUnop OBagOfList l) x p x t1 t2)
+  if index_cond p then ESort LikeBag (flatmap_filter_bag (EUnop OBagOfList l) x p x t1 t2)
   else flatmap_filter_list l x p x t1 t2.
 
 (* The rows of l satisfying p replaced by new, which reads the row as x, with x
@@ -311,7 +314,7 @@ Section WithMap.
       (forall v, In v vs -> interp_expr store (map.put env x v) p = VBool (g v)) ->
       exists rs, interp_expr store env (rows_where l x p t1 t2) = VList rs /\ Permutation rs (filter g vs).
   Proof.
-    intros * E H. unfold rows_where. destruct (is_eq_cond p).
+    intros * E H. unfold rows_where. destruct (index_cond p).
     1:{ eexists; split; [ | apply list_to_bag_to_list_Permutation ].
         change (interp_expr store env (ESort LikeBag ?e))
           with (match interp_expr store env e with VBag b => VList (bag_to_list b) | _ => VUnit end).
@@ -323,7 +326,7 @@ Section WithMap.
       type_of Gstore Genv (flatmap_filter_list l x p x t1 t2) (TList tr) ->
       type_of Gstore Genv (rows_where l x p t1 t2) (TList tr).
   Proof.
-    intros * H. unfold rows_where. destruct (is_eq_cond p); [ | exact H ].
+    intros * H. unfold rows_where. destruct (index_cond p); [ | exact H ].
     inversion H; subst.
     lazymatch goal with H : type_of _ _ (EIf _ _ _) _ |- _ => inversion H; subst; clear H end.
     lazymatch goal with H : type_of _ _ (EBinop OCons _ _) _ |- _ => inversion H; subst; clear H end.

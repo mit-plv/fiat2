@@ -129,8 +129,8 @@ Example compiled_purge :
     Some (CLetMut users_init "users" (Some users_ty) [ IndexInv "users" ["tbl"] ["idx"] "_h" (dict_fold Unranged "id" (EVar "_h")) ]
             (CAssign "users"
                (ERecord [("tbl", flatmap_filter_list tbl "x" (EUnop ONot minor) "x" (Some row_ty) (Some row_ty));
-                         ("idx", EFold (flatmap_filter_list tbl "x" minor "x" (Some row_ty) (Some row_ty)) idx "_tup" "_acc"
-                                   (dict_remove_body "id" "_tup" "_acc" "_b"))]))).
+                         ("idx", EFold (ESort LikeBag (flatmap_filter_bag (EUnop OBagOfList tbl) "x" minor "x" (Some row_ty) (Some row_ty)))
+                                   idx "_tup" "_acc" (dict_remove_body "id" "_tup" "_acc" "_b"))]))).
 Proof. reflexivity. Qed.
 
 (* An update on another condition moves each changed row to the bucket of its new version *)
@@ -147,6 +147,6 @@ Example compiled_raise :
             (CAssign "users"
                (ERecord [("tbl", EFlatmap LikeList tbl "x"
                                    (EBinop OCons (EIf minor adult (EVar "x")) (EAtom (ANil (Some row_ty)))));
-                         ("idx", EFold (flatmap_filter_list tbl "x" minor "x" (Some row_ty) (Some row_ty)) idx "_tup" "_acc"
-                                   (dict_update_body "id" "x" adult))]))).
+                         ("idx", EFold (ESort LikeBag (flatmap_filter_bag (EUnop OBagOfList tbl) "x" minor "x" (Some row_ty) (Some row_ty)))
+                                   idx "_tup" "_acc" (dict_update_body "id" "x" adult))]))).
 Proof. reflexivity. Qed.

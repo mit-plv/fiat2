@@ -36,3 +36,12 @@ Proof. reflexivity. Qed.
 Example unranged :
   let e := dict_fold Unranged "age" (flatmap_filter_list rows "x" two_sided "x" None None) in range_write_head e = e.
 Proof. reflexivity. Qed.
+
+Example least_age :
+  min_key_head (EACIFold AGMin (flatmap_proj_set (EUnop OSetOfList rows) "x" (EAccess (EVar "x") "age") None)) =
+    EUnop ODictMinKey (dict_fold Ranged "age" rows).
+Proof. reflexivity. Qed.
+
+Example least_of_other :
+  let e := EACIFold AGMin (flatmap_proj_set (EUnop OSetOfList rows) "x" (EAccess (EVar "y") "age") None) in min_key_head e = e.
+Proof. reflexivity. Qed.

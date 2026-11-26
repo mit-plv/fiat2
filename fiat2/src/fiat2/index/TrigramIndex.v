@@ -84,26 +84,6 @@ Proof.
   cbn [set_insert]. rewrite E_lt, E_eq, IH. reflexivity.
 Qed.
 
-Lemma In_set_insert : forall p v (l : list value), In p (set_insert v l) <-> p = v \/ In p l.
-Proof.
-  intros. split; [ apply set_insert_incl | ].
-  induction l as [ | v' l IH ]; cbn [set_insert In]; intros H.
-  1: destruct H as [ -> | [] ]; left; reflexivity.
-  destruct (value_ltb v v'); [ destruct H as [ -> | H ]; [ left; reflexivity | right; exact H ] | ].
-  destruct (value_eqb v v') eqn:E.
-  1: apply value_eqb_eq in E; subst v'; destruct H as [ -> | H ]; [ left; reflexivity | exact H ].
-  destruct H as [ -> | [ -> | H ] ].
-  1: right; apply IH; left; reflexivity.
-  1: left; reflexivity.
-  1: right; apply IH; right; exact H.
-Qed.
-
-Lemma In_list_to_set : forall p (l : list value), In p (list_to_set l) <-> In p l.
-Proof.
-  induction l as [ | v l IH ]; cbn [list_to_set fold_right In]; [ reflexivity | ].
-  fold (list_to_set l). rewrite In_set_insert, IH. split; intros [ -> | H ]; auto.
-Qed.
-
 Lemma lookup_fold_gram_insert : forall k gs d kv,
     dict_wf d ->
     dict_lookup kv (fold_right (gram_insert k) d gs) =
