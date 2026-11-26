@@ -34,7 +34,7 @@ output location `out`. Experiments scale by the generated queries: the initial a
 |---|---|
 | unique-key check on insert | an insert is guarded by a uniqueness constraint on some attributes |
 | unique-key check on update | an update is guarded by a uniqueness constraint on some attributes |
-| key on several attributes | a uniqueness constraint covers a combination of attributes |
+| key on several attributes | a uniqueness constraint covers a combination of attributes, which a lookup gives all of |
 | foreign-key check on insert | an insert is guarded by a constraint that an attribute, if set, is the key of a row of another table |
 | point lookup by a unique attribute | a read selects the rows whose unique attribute equals a given value |
 | group lookup by an attribute | a read selects the rows whose attribute, not unique, equals a given value |

@@ -28,10 +28,17 @@ Definition key_record_of (e : expr) : option (string * list (string * expr)) :=
   | _ => None
   end.
 
-Definition key_record_head (e : expr) : expr :=
-  match key_record_of e with
+Definition key_record_cond (p : expr) : expr :=
+  match key_record_of p with
   | Some (x, ps) => EBinop OEq (key_at (List.map fst ps) (EVar x)) (key_val ps)
-  | None => e
+  | None => p
+  end.
+
+(* Only a whole condition, since the rewrite goes bottom up *)
+Definition key_record_head (e : expr) : expr :=
+  match e with
+  | EIf p e1 e2 => EIf (key_record_cond p) e1 e2
+  | _ => e
   end.
 
 Lemma key_conj_of_spec : forall x p ps, key_conj_of x p = Some ps -> p = key_conj x ps /\ ps <> nil.
@@ -92,9 +99,9 @@ Section WithMap.
     rewrite H_x in H_x'. injection H_x' as <-. exists rt. split; [ exact H_x | ]. constructor; [ split; assumption | exact H_rest ].
   Qed.
 
-  Theorem key_record_head_sound : expr_transf_sound (locals := locals) key_record_head.
+  Lemma key_record_cond_sound : expr_transf_sound (locals := locals) key_record_cond.
   Proof.
-    unfold expr_transf_sound, key_record_head; intros Gstore Genv e t H_Gs H_Ge H_e.
+    unfold expr_transf_sound, key_record_cond; intros Gstore Genv e t H_Gs H_Ge H_e.
     destruct (key_record_of e) as [ [ x ps ] | ] eqn:E; [ | split; [ exact H_e | intros; reflexivity ] ].
     apply key_record_of_spec in E as (-> & H_ne & H_nd).
     assert (E_t : t = TBool).
@@ -126,5 +133,15 @@ Section WithMap.
             apply (map_pairs_eq_iff _ fst) in E_v. exact E_v. }
         1:{ apply Bool.not_true_iff_false. intros H. apply (map_pairs_eq_iff _ fst) in H.
             apply value_eqb_neq in E_v. apply E_v. rewrite H. reflexivity. } }
+  Qed.
+
+  Theorem key_record_head_sound : expr_transf_sound (locals := locals) key_record_head.
+  Proof.
+    unfold expr_transf_sound, key_record_head; intros Gstore Genv e t H_Gs H_Ge H_e.
+    destruct e; try (split; [ exact H_e | intros; reflexivity ]).
+    inversion H_e; subst.
+    lazymatch goal with H : type_of _ _ e1 TBool |- _ => destruct (key_record_cond_sound _ _ _ _ H_Gs H_Ge H) as [ H_c E_c ] end.
+    split; [ constructor; assumption | ].
+    intros store env H_str H_env. cbn [interp_expr]. rewrite E_c by assumption. reflexivity.
   Qed.
 End WithMap.

@@ -29,6 +29,8 @@ Definition field_is (attr : string) (new e : expr) : bool :=
 (* A record that copies attr from the row bound to x *)
 Definition keeps_attr (x attr : string) (new : expr) : bool := field_is attr new (EAccess (EVar x) attr).
 
+Definition keeps_key (x : string) (ks : list string) (new : expr) : bool := forallb (fun a => keeps_attr x a new) ks.
+
 (* A fold over the rows of a probe, which has at most one *)
 Definition single_row_head (e : expr) : expr :=
   match e with
@@ -38,21 +40,25 @@ Definition single_row_head (e : expr) : expr :=
   | _ => e
   end.
 
-Definition keep_key_rows_of (e : expr) : option (expr * expr * string * string * expr) :=
+Definition keep_key_rows_of (e : expr) : option (expr * expr * list string * string * expr) :=
   match e with
-  | EFold rows (EFold _ d _ _ _) _ _ (ELet (ELet _ x new) _ (ETernop _ _ (EAccess _ attr) _)) =>
-      if expr_eqb e (EFold rows (EFold rows d "_tup" "_acc" (uniq_remove_body [attr])) "_tup" "_acc"
-                       (uniq_insert_body [attr] x new))
-         && keeps_attr x attr new && negb (String.eqb x "_tup") && negb (String.eqb x "_acc")
-         && negb (free_immut_in "_tup" new) && negb (free_immut_in "_acc" new)
-      then Some (rows, d, attr, x, new) else None
+  | EFold rows (EFold _ d _ _ _) _ _ (ELet (ELet _ x new) _ (ETernop _ _ kx _)) =>
+      match key_at_of "_tup" kx with
+      | Some ks =>
+          if expr_eqb e (EFold rows (EFold rows d "_tup" "_acc" (uniq_remove_body ks)) "_tup" "_acc"
+                           (uniq_insert_body ks x new))
+             && keeps_key x ks new && negb (String.eqb x "_tup") && negb (String.eqb x "_acc")
+             && negb (free_immut_in "_tup" new) && negb (free_immut_in "_acc" new)
+          then Some (rows, d, ks, x, new) else None
+      | None => None
+      end
   | _ => None
   end.
 
 (* Rows taken out of a unique index and put back under the same keys need only be put back *)
 Definition keep_key_rows_head (e : expr) : expr :=
   match keep_key_rows_of e with
-  | Some (rows, d, attr, x, new) => EFold rows d "_tup" "_acc" (uniq_insert_body [attr] x new)
+  | Some (rows, d, ks, x, new) => EFold rows d "_tup" "_acc" (uniq_insert_body ks x new)
   | None => e
   end.
 
@@ -80,28 +86,31 @@ Definition same_bucket_head (e : expr) : expr :=
   | None => e
   end.
 
-(* The row bound to r, changed by new and put into the unique index acc under attr *)
-Definition insert_new_of (rest : expr) : option (string * string * expr * string * string * string) :=
+(* The row bound to r, changed by new and put into the unique index acc under its key on ks *)
+Definition insert_new_of (rest : expr) : option (string * string * expr * string * string * list string) :=
   match rest with
-  | ELet (ELet (EVar r) x new) tup (ETernop OInsert (EVar acc) (EAccess (EVar tup1) attr) (EVar tup2)) =>
-      if String.eqb tup tup1 && String.eqb tup tup2 then Some (r, x, new, tup, acc, attr) else None
+  | ELet (ELet (EVar r) x new) tup (ETernop OInsert (EVar acc) kx (EVar tup2)) =>
+      match key_at_of tup kx with
+      | Some ks => if String.eqb tup tup2 then Some (r, x, new, tup, acc, ks) else None
+      | None => None
+      end
   | _ => None
   end.
 
-Definition keep_key_ok (acc : string) (rest : expr) : option (string * string) :=
+Definition keep_key_ok (acc : string) (rest : expr) : option (string * list string) :=
   match insert_new_of rest with
-  | Some (r, x, new, tup, acc', attr) =>
+  | Some (r, x, new, tup, acc', ks) =>
       if String.eqb acc acc' && negb (String.eqb acc tup) && negb (String.eqb r acc) && negb (String.eqb x acc)
-         && negb (free_immut_in acc new) && keeps_attr x attr new
-      then Some (r, attr) else None
+         && negb (free_immut_in acc new) && keeps_key x ks new
+      then Some (r, ks) else None
   | None => None
   end.
 
 Definition keep_key_of (e : expr) : option (expr * string * expr) :=
   match e with
-  | ELet (EBinop ODelete d (EAccess (EVar r) attr)) acc rest =>
+  | ELet (EBinop ODelete d kr) acc rest =>
       match keep_key_ok acc rest with
-      | Some (r', attr') => if String.eqb r r' && String.eqb attr attr' then Some (d, acc, rest) else None
+      | Some (r, ks) => if expr_eqb kr (key_at ks (EVar r)) then Some (d, acc, rest) else None
       | None => None
       end
   | _ => None
@@ -127,13 +136,13 @@ Definition keep_key_head (e : expr) : expr :=
       end
   end.
 
-(* The stored unique index on attr, as a path in the store *)
-Definition uniq_stored (ictx : list invariant) (d : expr) (attr : string) : bool :=
+(* The stored unique index on ks, as a path in the store *)
+Definition uniq_stored (ictx : list invariant) (d : expr) (ks : list string) : bool :=
   existsb (fun i => match i with
                     | IndexInv tbl _ aux_path h ti =>
                         match uniq_fold_of ti with
-                        | Some (ks, EVar h') =>
-                            names_eqb [attr] ks && String.eqb h h' && expr_eqb d (access_path (ELoc tbl) aux_path)
+                        | Some (ks', EVar h') =>
+                            names_eqb ks ks' && String.eqb h h' && expr_eqb d (access_path (ELoc tbl) aux_path)
                         | _ => false
                         end
                     | _ => false
@@ -143,9 +152,9 @@ Definition keep_probed_key_ok (ictx : list invariant) (e : expr) : bool :=
   match e with
   | EOptMatch (EBinop OLookup d k) _ r (ELet (EBinop ODelete d' k') acc rest) =>
       match keep_key_ok acc rest with
-      | Some (r', attr) =>
+      | Some (r', ks) =>
           expr_eqb d d' && expr_eqb k k' && String.eqb r r' && negb (free_immut_in r d) && negb (free_immut_in r k)
-          && uniq_stored ictx d attr
+          && uniq_stored ictx d ks
       | None => false
       end
   | _ => false
@@ -302,6 +311,14 @@ Section WithMap.
     unfold keeps_attr; intros * H H_x. rewrite (field_is_sound _ _ _ store env H). apply interp_row_key, H_x.
   Qed.
 
+  Lemma keeps_key_sound : forall x ks new (store env : locals) v,
+      keeps_key x ks new = true -> map.get env x = Some v ->
+      row_key_on ks (interp_expr store env new) = row_key_on ks v.
+  Proof.
+    unfold keeps_key, row_key_on; intros * H H_x. rewrite forallb_forall in H. f_equal.
+    apply map_ext_in. intros a H_a. f_equal. apply (keeps_attr_sound x a new store env v (H a H_a) H_x).
+  Qed.
+
   Lemma typed_dict : forall (Gstore Genv : tenv) e dk kt vt (store env : locals),
       tenv_wf Gstore -> tenv_wf Genv -> locals_wf Gstore store -> locals_wf Genv env ->
       type_of Gstore Genv e (TDict dk kt vt) ->
@@ -350,11 +367,11 @@ Section WithMap.
   Theorem keep_key_rows_head_sound : expr_transf_sound (locals := locals) keep_key_rows_head.
   Proof.
     unfold expr_transf_sound, keep_key_rows_head; intros Gstore Genv e t H_Gs H_Ge H_e.
-    destruct (keep_key_rows_of e) as [ [ [ [ [ rows d ] attr ] x ] new ] | ] eqn:E;
+    destruct (keep_key_rows_of e) as [ [ [ [ [ rows d ] ks ] x ] new ] | ] eqn:E;
       [ | split; [ exact H_e | intros; reflexivity ] ].
-    assert (E_e : e = EFold rows (EFold rows d "_tup" "_acc" (uniq_remove_body [attr])) "_tup" "_acc"
-                        (uniq_insert_body [attr] x new)
-            /\ keeps_attr x attr new = true /\ x <> "_tup" /\ x <> "_acc"
+    assert (E_e : e = EFold rows (EFold rows d "_tup" "_acc" (uniq_remove_body ks)) "_tup" "_acc"
+                        (uniq_insert_body ks x new)
+            /\ keeps_key x ks new = true /\ x <> "_tup" /\ x <> "_acc"
             /\ free_immut_in "_tup" new = false /\ free_immut_in "_acc" new = false).
     1:{ unfold keep_key_rows_of in E.
         repeat (destruct_match_hyp; try discriminate).
@@ -383,68 +400,68 @@ Section WithMap.
     destruct H_dict as (D & E_d & H_wf). rewrite E_d.
     set (g := fun w => interp_expr store (map.put env x w) new).
     assert (H_ins : forall X, fold_right (fun w a => interp_expr store (map.put (map.put env "_tup" w) "_acc" a)
-                                                     (uniq_insert_body [attr] x new)) (VDict X) L
-                         = VDict (fold_right (fun v d => dict_insert (row_key attr v) (g v) d) X L)).
-    1:{ intros X. rewrite (fold_right_ext _ _ _ (fun w a => interp_ternop OInsert a (row_key_on [attr] (g w)) (g w))).
+                                                     (uniq_insert_body ks x new)) (VDict X) L
+                         = VDict (fold_right (fun v d => dict_insert (row_key_on ks v) (g v) d) X L)).
+    1:{ intros X. rewrite (fold_right_ext _ _ _ (fun w a => interp_ternop OInsert a (row_key_on ks (g w)) (g w))).
         2: intros w a; apply interp_uniq_insert_body; assumption.
-        rewrite (fold_insert_dict [attr]). f_equal. apply fold_right_ext. intros w a. unfold g.
-        cbn [row_key_on key_of_pairs List.map]. rewrite (keeps_attr_sound x attr new store (map.put env x w) w H_k (map.get_put_same _ _ _)). reflexivity. }
-    rewrite (fold_right_ext _ _ (fun w a => interp_expr store (map.put (map.put env "_tup" w) "_acc" a) (uniq_remove_body [attr]))
-               (fun w a => interp_binop ODelete a (row_key attr w))).
-    2:{ intros w a. unfold uniq_remove_body. cbn [key_at interp_expr]. unfold get_local.
-        rewrite map.get_put_same, map.get_put_diff, map.get_put_same by discriminate. reflexivity. }
-    rewrite (fold_delete_dict [attr]), !H_ins, fold_insert_delete by exact H_wf. reflexivity.
+        rewrite (fold_insert_dict ks). f_equal. apply fold_right_ext. intros w a. unfold g.
+        rewrite (keeps_key_sound x ks new store (map.put env x w) w H_k (map.get_put_same _ _ _)). reflexivity. }
+    rewrite (fold_right_ext _ _ (fun w a => interp_expr store (map.put (map.put env "_tup" w) "_acc" a) (uniq_remove_body ks))
+               (fun w a => interp_binop ODelete a (row_key_on ks w))).
+    2:{ intros w a. unfold uniq_remove_body. cbn [interp_expr]. unfold get_local.
+        rewrite map.get_put_same, (interp_key_at _ _ _ _ w) by (rewrite map.get_put_diff, map.get_put_same by discriminate; reflexivity).
+        reflexivity. }
+    rewrite (fold_delete_dict ks), !H_ins, fold_insert_delete by exact H_wf. reflexivity.
   Qed.
 
-  Lemma insert_new_of_spec : forall rest r x new tup acc attr,
-      insert_new_of rest = Some (r, x, new, tup, acc, attr) ->
-      rest = ELet (ELet (EVar r) x new) tup (ETernop OInsert (EVar acc) (EAccess (EVar tup) attr) (EVar tup)).
+  Lemma insert_new_of_spec : forall rest r x new tup acc ks,
+      insert_new_of rest = Some (r, x, new, tup, acc, ks) ->
+      rest = ELet (ELet (EVar r) x new) tup (ETernop OInsert (EVar acc) (key_at ks (EVar tup)) (EVar tup)) /\
+        NoDup ks /\ ks <> nil.
   Proof.
     unfold insert_new_of; intros * H. repeat (destruct_match_hyp; try discriminate).
-    lazymatch goal with H : String.eqb _ _ && String.eqb _ _ = true |- _ =>
-      apply Bool.andb_true_iff in H as [ H_t1 H_t2 ] end.
-    apply String.eqb_eq in H_t1, H_t2. subst.
-    injection H as <- <- <- <- <- <-. reflexivity.
+    lazymatch goal with E : key_at_of _ _ = Some _ |- _ => apply key_at_of_spec in E as (-> & ? & ?) end.
+    lazymatch goal with E : String.eqb _ _ = true |- _ => apply String.eqb_eq in E; subst end.
+    injection H as <- <- <- <- <- <-. auto.
   Qed.
 
-  Lemma keep_key_ok_spec : forall acc rest r attr,
-      keep_key_ok acc rest = Some (r, attr) ->
+  Lemma keep_key_ok_spec : forall acc rest r ks,
+      keep_key_ok acc rest = Some (r, ks) ->
       exists x new tup,
-        rest = ELet (ELet (EVar r) x new) tup (ETernop OInsert (EVar acc) (EAccess (EVar tup) attr) (EVar tup)) /\
-          acc <> tup /\ r <> acc /\ x <> acc /\ free_immut_in acc new = false /\ keeps_attr x attr new = true.
+        rest = ELet (ELet (EVar r) x new) tup (ETernop OInsert (EVar acc) (key_at ks (EVar tup)) (EVar tup)) /\
+          acc <> tup /\ r <> acc /\ x <> acc /\ free_immut_in acc new = false /\ keeps_key x ks new = true /\
+          NoDup ks /\ ks <> nil.
   Proof.
     unfold keep_key_ok; intros * H.
-    destruct (insert_new_of rest) as [ [ [ [ [ [ r' x ] new ] tup ] acc' ] attr' ] | ] eqn:E; [ | discriminate ].
-    apply insert_new_of_spec in E as ->.
+    destruct (insert_new_of rest) as [ [ [ [ [ [ r' x ] new ] tup ] acc' ] ks' ] | ] eqn:E; [ | discriminate ].
+    apply insert_new_of_spec in E as (-> & ? & ?).
     destruct (_ && _) eqn:E_c; [ | discriminate ]. injection H as <- <-.
     repeat lazymatch goal with H : _ && _ = true |- _ => apply Bool.andb_true_iff in H as [ ? ? ] end.
     repeat lazymatch goal with H : negb _ = true |- _ => apply Bool.negb_true_iff in H end.
     repeat lazymatch goal with H : String.eqb _ _ = false |- _ => apply String.eqb_neq in H end.
     lazymatch goal with H : String.eqb _ _ = true |- _ => apply String.eqb_eq in H; subst end.
-    eexists _, _, _; eauto 7.
+    eexists _, _, _; eauto 9.
   Qed.
 
-  Lemma keep_key_sem : forall acc rest r attr (store env : locals) d k rv D,
-      keep_key_ok acc rest = Some (r, attr) -> map.get env r = Some rv ->
-      interp_expr store env d = VDict D -> dict_wf D -> interp_expr store env k = row_key attr rv ->
+  Lemma keep_key_sem : forall acc rest r ks (store env : locals) d k rv D,
+      keep_key_ok acc rest = Some (r, ks) -> map.get env r = Some rv ->
+      interp_expr store env d = VDict D -> dict_wf D -> interp_expr store env k = row_key_on ks rv ->
       interp_expr store env (ELet (EBinop ODelete d k) acc rest) = interp_expr store env (ELet d acc rest).
   Proof.
     intros * H H_r E_d H_wf E_k.
-    apply keep_key_ok_spec in H as (x & new & tup & -> & H_at & H_ra & H_xa & H_fa & H_k).
+    apply keep_key_ok_spec in H as (x & new & tup & -> & H_at & H_ra & H_xa & H_fa & H_k & _).
     assert (H_rest : forall A, interp_expr store (map.put env acc A)
-                                 (ELet (ELet (EVar r) x new) tup (ETernop OInsert (EVar acc) (EAccess (EVar tup) attr) (EVar tup)))
-                               = interp_ternop OInsert A (row_key attr rv) (interp_expr store (map.put env x rv) new)).
+                                 (ELet (ELet (EVar r) x new) tup (ETernop OInsert (EVar acc) (key_at ks (EVar tup)) (EVar tup)))
+                               = interp_ternop OInsert A (row_key_on ks rv) (interp_expr store (map.put env x rv) new)).
     1:{ intros A.
         change (interp_expr store ?env' (ELet ?e1 ?y ?e2)) with (interp_expr store (map.put env' y (interp_expr store env' e1)) e2).
         change (interp_expr store ?env' (ELet ?e1 ?y ?e2)) with (interp_expr store (map.put env' y (interp_expr store env' e1)) e2).
-        cbn [interp_expr]. unfold get_local.
+        cbn [interp_expr]. erewrite interp_key_at by apply map.get_put_same. unfold get_local.
         rewrite map.get_put_diff with (k' := acc) by congruence. rewrite H_r.
         rewrite (Properties.map.put_put_diff _ acc x) by congruence.
         rewrite <- (not_free_immut_put_sem new acc store _ _ H_fa).
         rewrite map.get_put_same, map.get_put_diff, map.get_put_same by congruence.
-        change (match interp_expr store (map.put env x rv) new with VRecord l => record_proj attr l | _ => VUnit end)
-          with (row_key attr (interp_expr store (map.put env x rv) new)).
-        rewrite (keeps_attr_sound x attr new store (map.put env x rv) rv H_k (map.get_put_same _ _ _)). reflexivity. }
+        rewrite (keeps_key_sound x ks new store (map.put env x rv) rv H_k (map.get_put_same _ _ _)). reflexivity. }
     change (interp_expr store env (ELet ?e1 ?y ?e2)) with (interp_expr store (map.put env y (interp_expr store env e1)) e2).
     rewrite !H_rest. cbn [interp_expr interp_binop]. rewrite E_d, E_k. cbn [interp_ternop].
     rewrite dict_insert_delete_same by exact H_wf. reflexivity.
@@ -490,9 +507,9 @@ Section WithMap.
     1:{ rewrite dict_lookup_insert_same, dict_insert_insert_same by exact H_wf. reflexivity. }
   Qed.
 
-  Lemma uniq_stored_sound : forall ictx d attr (store env : locals),
-      uniq_stored ictx d attr = true -> holds_all store ictx ->
-      exists tv, interp_expr store env d = uniq_of [attr] tv.
+  Lemma uniq_stored_sound : forall ictx d ks (store env : locals),
+      uniq_stored ictx d ks = true -> holds_all store ictx ->
+      exists tv, interp_expr store env d = uniq_of ks tv.
   Proof.
     unfold uniq_stored; intros * H H_h. apply existsb_exists in H as (i & H_in & H_i).
     destruct i; try discriminate.
@@ -604,11 +621,11 @@ Section WithMap.
 
   Lemma keep_key_of_spec : forall e d acc rest,
       keep_key_of e = Some (d, acc, rest) ->
-      exists r attr, e = ELet (EBinop ODelete d (EAccess (EVar r) attr)) acc rest /\ keep_key_ok acc rest = Some (r, attr).
+      exists r ks, e = ELet (EBinop ODelete d (key_at ks (EVar r))) acc rest /\ keep_key_ok acc rest = Some (r, ks).
   Proof.
     unfold keep_key_of; intros * H. repeat (destruct_match_hyp; try discriminate).
-    lazymatch goal with H : String.eqb _ _ && String.eqb _ _ = true |- _ => apply Bool.andb_true_iff in H as [ H_1 H_2 ] end.
-    apply String.eqb_eq in H_1, H_2. subst. injection H as <- <- <-. eauto.
+    lazymatch goal with H : expr_eqb _ _ = true |- _ => apply expr_eqb_true in H end. subst.
+    injection H as <- <- <-. eauto.
   Qed.
 
   Lemma keep_new_key_of_spec : forall e d acc rest,
@@ -661,24 +678,24 @@ Section WithMap.
         split; [ exact H_ty | ]. intros store env H_str H_env.
         destruct (typed_dict _ _ _ _ _ _ store env H_Gs H_Ge H_str H_env H_d) as (D & E_d & H_wf).
         symmetry. eapply keep_new_key_sem; eassumption. }
-    apply keep_key_of_spec in E as (r & attr & -> & E_ok).
+    apply keep_key_of_spec in E as (r & ks & -> & E_ok).
+    pose proof E_ok as E_ok'. apply keep_key_ok_spec in E_ok' as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & H_nn).
     destruct (keep_key_ty _ _ _ _ _ _ _ H_e) as [ H_ty (dk & kt & vt & H_d & H_k) ].
     split; [ exact H_ty | ]. intros store env H_str H_env.
-    inversion H_k; subst.
-    lazymatch goal with H : type_of _ _ (EVar r) _ |- _ => inversion H; subst end.
-    lazymatch goal with H : map.get Genv r = Some _ |- _ => pose proof (H_env _ _ H) as H_rv end.
+    destruct (key_at_var_record _ _ _ _ _ H_nn H_k) as [ rt E_rt ].
+    pose proof (H_env _ _ E_rt) as H_rv.
     destruct (map.get env r) as [ rv | ] eqn:E_r; [ | contradiction ].
     destruct (typed_dict _ _ _ _ _ _ store env H_Gs H_Ge H_str H_env H_d) as (D & E_d & H_wf).
-    symmetry. apply (keep_key_sem acc rest r attr store env d _ rv D E_ok E_r E_d H_wf).
-    apply interp_row_key, E_r.
+    symmetry. apply (keep_key_sem acc rest r ks store env d _ rv D E_ok E_r E_d H_wf).
+    apply interp_key_at, E_r.
   Qed.
 
   Lemma keep_probed_key_ok_spec : forall ictx e,
       keep_probed_key_ok ictx e = true ->
-      exists d k n r acc rest attr,
+      exists d k n r acc rest ks,
         e = EOptMatch (EBinop OLookup d k) n r (ELet (EBinop ODelete d k) acc rest) /\
-          keep_key_ok acc rest = Some (r, attr) /\ free_immut_in r d = false /\ free_immut_in r k = false /\
-          uniq_stored ictx d attr = true.
+          keep_key_ok acc rest = Some (r, ks) /\ free_immut_in r d = false /\ free_immut_in r k = false /\
+          uniq_stored ictx d ks = true.
   Proof.
     unfold keep_probed_key_ok; intros * H. repeat (destruct_match_hyp; try discriminate).
     repeat lazymatch goal with H : _ && _ = true |- _ => apply Bool.andb_true_iff in H as [ ? ? ] end.
@@ -695,7 +712,7 @@ Section WithMap.
   Proof.
     apply (ictx_gated_rule_sound (fun ictx _ => keep_probed_key_ok ictx)).
     intros * H_Gs H_Ge _ H_ok H_e.
-    apply keep_probed_key_ok_spec in H_ok as (d & k & n & r & acc & rest & attr & -> & E_ok & H_fd & H_fk & H_st).
+    apply keep_probed_key_ok_spec in H_ok as (d & k & n & r & acc & rest & ks & -> & E_ok & H_fd & H_fk & H_st).
     cbn [keep_probed_key_head].
     inversion H_e; subst.
     lazymatch goal with H : type_of _ _ (ELet _ _ _) _ |- _ => destruct (keep_key_ty _ _ _ _ _ _ _ H) as [ H_ty _ ] end.
@@ -708,11 +725,11 @@ Section WithMap.
             | _ => VUnit
             end).
     destruct (interp_expr store env (EBinop OLookup d k)) as [ | | | [ v | ] | | | | | | ] eqn:E_l; try reflexivity.
-    destruct (uniq_stored_sound ictx d attr store env H_st H_h) as (tv & E_d).
+    destruct (uniq_stored_sound ictx d ks store env H_st H_h) as (tv & E_d).
     cbn [interp_expr] in E_l. rewrite E_d in E_l.
     destruct tv as [ | | | | rows | | | | | ]; cbn [uniq_of interp_binop] in E_l; try discriminate.
     injection E_l as E_l. apply uniq_lookup_Some in E_l as [ _ E_key ].
-    symmetry. apply (keep_key_sem acc rest r attr store _ d k v (uniq_entries [attr] rows) E_ok).
+    symmetry. apply (keep_key_sem acc rest r ks store _ d k v (uniq_entries ks rows) E_ok).
     1: apply map.get_put_same.
     1: rewrite <- (not_free_immut_put_sem d r store env v H_fd), E_d; reflexivity.
     1: apply uniq_entries_wf.
