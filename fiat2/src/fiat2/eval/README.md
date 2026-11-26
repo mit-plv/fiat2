@@ -44,6 +44,7 @@ output location `out`. Experiments scale by the generated queries: the initial a
 | min lookup by an attribute | a read gives the least value of an attribute over the rows |
 | count by an attribute | a read gives the number of rows whose attribute equals a given value |
 | count of all rows | a read gives the number of rows |
+| nearest lookup by a point | a read selects the rows nearest a given point, among those within a given distance of it |
 | fuzzy lookup by a text attribute | a read selects the rows some word of whose text attribute is similar enough to a given text, by shared trigrams |
 | substring lookup by a text attribute | a read selects the rows whose text attribute contains a given text |
 | join through a foreign key | a read gives, for each row it selects from one table, the rows of another table that refer to it |
@@ -72,3 +73,4 @@ output location `out`. Experiments scale by the generated queries: the initial a
 | `UserSearch.v` | Jenkins `CollectionSearchIndex.java` | unique-key check on insert; delete by a unique attribute; point lookup by a unique attribute; substring lookup by a text attribute; several indexes on one table; table replaced by its indexes |
 | `DelayingQueue.v` | Kubernetes client-go `delaying_queue.go` | unique-key check on insert; update by a unique attribute; range lookup by an attribute; delete by a range of an attribute; min lookup by an attribute; several indexes on one table; table replaced by its indexes |
 | `InFlightRequests.v` | Kafka `InFlightRequests.java` | unique-key check on insert; delete by a unique attribute; delete by an attribute; count by an attribute; count of all rows; several indexes on one table; table replaced by its indexes |
+| `MarkerGrid.v` | Leaflet.markercluster `DistanceGrid.js` | unique-key check on insert; delete by a unique attribute; update by a unique attribute; nearest lookup by a point; several indexes on one table; table replaced by its indexes |

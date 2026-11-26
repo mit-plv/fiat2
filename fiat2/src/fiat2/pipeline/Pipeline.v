@@ -1,16 +1,16 @@
 Require Import fiat2.Language fiat2.Interpret fiat2.Value fiat2.TypeSystem fiat2.TypeSound fiat2.Utils
   fiat2.TransfSound fiat2.Invariant fiat2.constraint.Surface fiat2.constraint.GuardRules
-  fiat2.index.IndexInterface fiat2.index.CompoIndex fiat2.index.DictIndex fiat2.index.RangeIndex fiat2.index.TrigramIndex fiat2.index.UniqueIndex fiat2.index.CountIndex fiat2.index.Cleanup
+  fiat2.index.IndexInterface fiat2.index.CompoIndex fiat2.index.DictIndex fiat2.index.RangeIndex fiat2.index.TrigramIndex fiat2.index.UniqueIndex fiat2.index.CountIndex fiat2.index.GridIndex fiat2.index.Cleanup
   fiat2.rules.CollectionTransf fiat2.rules.BoolTransf fiat2.rules.EraseField fiat2.rules.KeyRecord fiat2.rules.OrientEq.
 Require Import coqutil.Map.Interface coqutil.Datatypes.Result.
-From Stdlib Require Import List String DecimalString DecimalNat FinFun.
+From Stdlib Require Import List String ZArith DecimalString DecimalNat FinFun.
 
 (* The compiler: typecheck the elaborated program, run the passes that keep the
    invariant context, then the passes that only keep well-typedness. *)
 
 Variant index_choice :=
   DictIdx (attr : string) | RangeIdx (attr : string) | UniqIdx (ks : list string) | TriIdx (attr pk seps : string)
-  | CountIdx (ks : list string).
+  | CountIdx (ks : list string) | GridIdx (ax ay : string) (cs : Z).
 
 Definition index_of (ic : index_choice) : IndexInterface.index :=
   match ic with
@@ -19,6 +19,7 @@ Definition index_of (ic : index_choice) : IndexInterface.index :=
   | UniqIdx ks => uniq_idx ks
   | TriIdx attr pk seps => tri_idx attr pk seps
   | CountIdx ks => count_idx ks
+  | GridIdx ax ay cs => grid_idx ax ay cs
   end.
 
 Definition tag_of (n : nat) : string := String.append "idx" (NilEmpty.string_of_uint (Nat.to_uint n)).
@@ -36,6 +37,7 @@ Variant rule :=
   | UniqUpdate | UniqUpdateWhere | UniqDelete | UniqCrossDelete | UniqDeleteWhere | UniqLookup | UniqRead
   | TriLookup | TriContains | TriDelete | TriRead | UniqScan
   | CountLookup | CountRead | CountDelete | CountKeyDelete | CountSub
+  | GridRemove | GridUpdate | GridNear | GridRead
   | CreateIdxs (tbl : string) (ics : list index_choice).
 
 (* Rewrites that never slow a program down, all run in this order after the chosen rules *)
@@ -147,11 +149,12 @@ Section WithMap.
 
   Lemma idxs_from_ok : forall ics n, Forall (fun '(_, idx) => IndexInterface.ok idx) (idxs_from n ics).
   Proof.
-    induction ics as [ | [ attr | attr | attr | attr pk seps | ks ] ics IH ]; intros; constructor; try apply IH.
+    induction ics as [ | [ attr | attr | attr | attr pk seps | ks | ax ay cs ] ics IH ]; intros; constructor; try apply IH.
     1,2: apply dict_idx_ok.
     1: apply uniq_idx_ok.
     1: apply tri_idx_ok.
     1: apply count_idx_ok.
+    1: apply grid_idx_ok.
   Qed.
 
   Lemma idxs_from_holes : forall ics n, Forall (fun '(_, idx) => @hole idx = "_h") (idxs_from n ics).
@@ -203,6 +206,10 @@ Section WithMap.
     | CountDelete => fun _ _ => count_delete_head
     | CountKeyDelete => count_key_delete_rule
     | CountSub => fun _ _ => count_sub_head
+    | GridRemove => fun ictx _ => grid_remove_head (rows_served ictx)
+    | GridUpdate => fun ictx _ => grid_update_head (rows_served ictx)
+    | GridNear => grid_near_rule
+    | GridRead => grid_read_rule
     | CreateIdxs _ _ | UniqUpdate | UniqUpdateWhere => fun _ _ e => e
     end.
 
@@ -259,10 +266,11 @@ Section WithMap.
     destruct r; cbn [expr_rule_of];
       try apply id_rule_sound; try apply guard_rule_sound; try apply dict_lookup_rule_sound;
       try apply dict_read_rule_sound; try apply range_lookup_rule_sound; try apply min_key_rule_sound; try apply uniq_cross_delete_rule_sound; try apply uniq_delete_where_rule_sound;
-      try (apply ictx_expr_transf_sound; intros; first [ apply dict_remove_head_sound | apply dict_update_head_sound ]);
+      try (apply ictx_expr_transf_sound; intros;
+           first [ apply dict_remove_head_sound | apply dict_update_head_sound | apply grid_remove_head_sound | apply grid_update_head_sound ]);
       try apply uniq_lookup_rule_sound;
       try apply uniq_read_rule_sound; try apply tri_lookup_rule_sound; try apply tri_contains_rule_sound; try apply uniq_scan_rule_sound; try apply count_lookup_rule_sound; try apply count_read_rule_sound;
-      try apply count_key_delete_rule_sound; try apply tri_delete_rule_sound;
+      try apply count_key_delete_rule_sound; try apply grid_near_rule_sound; try apply grid_read_rule_sound; try apply tri_delete_rule_sound;
       try apply tri_read_rule_sound; apply expr_transf__ictx_rule_sound.
     1: apply annotate_collection_sound.
     1: apply push_down_collection_sound.

@@ -1,6 +1,6 @@
 # Reading guide
 
-Paths are relative to `src/fiat2/`. Line numbers are as of commit a579477.
+Paths are relative to `src/fiat2/`. Line numbers are as of commit a579477; the grid index came after.
 
 ## Order
 
@@ -81,6 +81,9 @@ You can skim `Utils.v`, `TypeSound.v`, `StringFacts.v` and `Substitute.v`. They 
 | unique | `UniqIdx ks` | `key_at ks x` (attribute, or record of attributes) | one row | `uniq_fold ks` | `UniqueIndex.v` |
 | trigram | `TriIdx a pk seps` | each trigram of each word of `x.a` | set of primary keys | `tri_fold` | `TrigramIndex.v:29` |
 | count | `CountIdx ks` | `key_at ks x`; `nil` gives the total | number of rows | `count_fold ks` | `CountIndex.v:20` |
+| grid | `GridIdx ax ay cs` | the cell `{cx: x.ax / cs, cy: x.ay / cs}` | bag of rows | `grid_fold` | `GridIndex.v` |
+
+The dictionary and grid indexes share their insert, remove and update steps (`key_body`, `key_remove_body`, `key_update_body` in `DictIndex.v`), which are parametrized by the key expression; the value-level lemmas take the key as a function `kf`.
 
 ## Rule catalogue
 
@@ -116,6 +119,7 @@ You can skim `Utils.v`, `TypeSound.v`, `StringFacts.v` and `Substitute.v`. They 
 | CountDelete | `count_delete_head` (`CountIndex.v:112`) | count index of a delete by its own key → `ODelete` | — |
 | CountKeyDelete | `count_key_delete_head` (`:137`) | count index of a delete by a unique key → decrement the row's key, found through the unique index | key declared |
 | CountSub | `count_sub_head` (`:163`) | total count of any delete → total minus the count of the removed rows | — |
+| GridRemove, GridUpdate | `grid_remove_head`, `grid_update_head` (`GridIndex.v`) | grid index of a delete or update → move each touched row out of, or between, cells | `rows_served` |
 
 **Reads**
 
@@ -129,8 +133,9 @@ You can skim `Utils.v`, `TypeSound.v`, `StringFacts.v` and `Substitute.v`. They 
 | TriLookup | `tri_lookup_rule` (`TrigramIndex.v:950`) | word-similarity filter → count prefilter over buckets, recheck | stored trigram index + key |
 | TriContains | `tri_contains_rule` (`:1270`) | substring filter → guarded probe of all the pattern's trigrams, recheck; scan otherwise | same |
 | CountLookup | `count_lookup_rule` (`CountIndex.v:606`) | count of a key filter, or of all rows → lookup | stored count index |
+| GridNear | `grid_near_rule` (`GridIndex.v`) | rows within distance r of a point → the 2x2 cells from the cell of the point less r, rechecked | stored grid index with cells at least 2r wide |
 
-**Index reads** (the second stage): DictRead, UniqRead, TriRead and CountRead replace each fold with the stored aux.
+**Index reads** (the second stage): DictRead, UniqRead, TriRead, CountRead and GridRead replace each fold with the stored aux.
 
 **Cleanups** (`index/Cleanup.v`, `BoolTransf.v`). These run after the chosen rules, always, in a fixed order. Each saves a constant amount of work:
 - **ReuseLookup** (`:191`): reuses a repeated lookup.
@@ -163,6 +168,7 @@ All examples use Guard (except WindowStore), CreateIdxs, FoldCons, AnnotateColle
 | UserSearch | Uniq id, Tri name | UniqDelete, TriDelete, TriContains, SetFilterBag, UniqLookup, UniqScan, reads |
 | DelayingQueue | Uniq data, Range ready_at | UniqUpdate, UniqCrossDelete, DictUpdate, RangeWrite, UniqDeleteWhere, MinKey, RangeLookup, UniqLookup, reads |
 | InFlightRequests | Uniq id, Dict node, Count node, Count total | UniqDelete, UniqDeleteWhere, DictDelete, DictRemove, CountDelete, CountKeyDelete, CountSub, CountLookup, lookups, reads |
+| MarkerGrid | Uniq id, Grid (x, y) with cells 160 wide | UniqUpdate, UniqDelete, GridRemove, GridUpdate, GridNear, UniqLookup, reads |
 
 Every example lists its rules in the same shape:
 1. Guard, then KeyRecord, then CreateIdxs;
@@ -183,6 +189,7 @@ Every example lists its rules in the same shape:
 | UserSearch | no case folding, no id order |
 | DelayingQueue | an already-due item waits for the next tick; no heartbeat or shutdown |
 | InFlightRequests | a completion is by correlation id, not the node's oldest request; canSendMore's last-send check left out |
+| MarkerGrid | integer coordinates at one zoom level; all markers at the least distance are emitted, not the first scanned; clustering itself left out |
 
 ## Open questions to settle while reading
 
