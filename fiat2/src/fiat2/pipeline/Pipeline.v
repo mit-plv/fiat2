@@ -1,7 +1,7 @@
 Require Import fiat2.Language fiat2.Interpret fiat2.Value fiat2.TypeSystem fiat2.TypeSound fiat2.Utils
   fiat2.TransfSound fiat2.Invariant fiat2.constraint.Surface fiat2.constraint.GuardRules
   fiat2.index.IndexInterface fiat2.index.CompoIndex fiat2.index.DictIndex fiat2.index.RangeIndex fiat2.index.TrigramIndex fiat2.index.UniqueIndex fiat2.index.Cleanup
-  fiat2.rules.CollectionTransf fiat2.rules.BoolTransf fiat2.rules.EraseField fiat2.rules.KeyRecord.
+  fiat2.rules.CollectionTransf fiat2.rules.BoolTransf fiat2.rules.EraseField fiat2.rules.KeyRecord fiat2.rules.OrientEq.
 Require Import coqutil.Map.Interface coqutil.Datatypes.Result.
 From Stdlib Require Import List String DecimalString DecimalNat FinFun.
 
@@ -29,7 +29,7 @@ Fixpoint idxs_from (n : nat) (ics : list index_choice) : list (string * IndexInt
 
 (* The rules a selector chooses among *)
 Variant rule :=
-  | Guard | AnnotateCollection | PushDownCollection | KeyRecord
+  | Guard | AnnotateCollection | PushDownCollection | KeyRecord | OrientEq
   | DictSnoc | FoldCons | DictDelete | DictRemove | DictUpdate | DictLookup | DictRead | RangeLookup | RangeWrite
   | UniqUpdate | UniqUpdateWhere | UniqDelete | UniqCrossDelete | UniqDeleteWhere | UniqLookup | UniqRead
   | TriLookup | TriDelete | TriRead
@@ -168,6 +168,7 @@ Section WithMap.
     | AnnotateCollection => fun _ _ => annotate_collection
     | PushDownCollection => fun _ _ => push_down_collection
     | KeyRecord => fun _ _ => key_record_head
+    | OrientEq => fun _ _ => orient_eq_head
     | DictSnoc => fun _ _ => dict_snoc_head
     | FoldCons => fun _ _ => fold_cons_head
     | DictDelete => fun _ _ => dict_delete_head
@@ -247,6 +248,7 @@ Section WithMap.
     1: apply annotate_collection_sound.
     1: apply push_down_collection_sound.
     1: apply key_record_head_sound.
+    1: apply orient_eq_head_sound.
     1: apply dict_snoc_head_sound.
     1: apply fold_cons_head_sound.
     1: apply dict_delete_head_sound.
