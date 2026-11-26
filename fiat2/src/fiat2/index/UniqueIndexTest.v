@@ -144,3 +144,20 @@ Example disbanded :
     Some (EFold (rows_where tbl "x" in_team_3 (Some team_ty) (Some team_ty)) (uniq_fold ["id"] tbl) "_tup" "_acc"
             (uniq_remove_body ["id"])).
 Proof. reflexivity. Qed.
+
+(* A scan of a table with a stored index on its key reads the index's values *)
+Definition everyone := EUnop OBagOfList (ELoc "users").
+
+Definition prog_scan : scommand := SLetConstrained "users" row_ty [("_r", key)] (SLet everyone "all" SSkip).
+
+Definition scanned (sc : scommand) : option command :=
+  match typecheck (tenv := tenv) map.empty map.empty (elab nil sc) with
+  | Success c =>
+      let c := at_letmut "users" (fun _ c => create_idx (idx := uniq_idx ["id"]) "tbl" "idx" c) (map.empty : tenv) c in
+      Some (fold_command_with_ictx (tenv := tenv) uniq_scan_rule (fun _ _ c => c) nil map.empty c)
+  | Failure _ => None
+  end.
+
+Example scan_values :
+  scanned prog_scan = Some (CLetMut users_init "users" (Some users_ty) users_invs (CLet (EUnop ODictValues idx) "all" CSkip)).
+Proof. reflexivity. Qed.

@@ -608,10 +608,9 @@ Definition tri_filter_of (e : expr) : option (expr * string * expr) :=
   | _ => None
   end.
 
-(* A word similar enough to the query has at least tn/td of the query's trigrams, so only the rows of the keys
-   in that many of their buckets are read, each rechecked *)
-Definition tri_probe (attr pk seps : string) (l q : expr) (tn td : Z) (r : string) (p : expr) : expr :=
-  ELet (EUnop OSetOfList (EUnop OTrigrams (pad_expr q))) "_qs"
+(* The rows of the keys in at least tn/td of the buckets of the trigrams grams, each rechecked *)
+Definition tri_probe (grams : expr) (attr pk seps : string) (l : expr) (tn td : Z) (r : string) (p : expr) : expr :=
+  ELet (EUnop OSetOfList grams) "_qs"
     (EFlatmap LikeSet (EUnop OSetOfBag (EUnop ODictValues (counts (EVar "_qs") (tri_fold attr pk seps l)))) "_e"
        (EIf (EUnop ONot (EBinop OLess (EBinop OTimes (EAccess (EVar "_e") "n") (EAtom (AInt td)))
                            (EBinop OTimes (EAtom (AInt tn)) (EUnop OSetSize (EVar "_qs")))))
@@ -623,7 +622,7 @@ Definition tri_lookup_head (pk : string) (e : expr) : expr :=
   match tri_filter_of e with
   | Some (l, r, p) =>
       match sim_of r p with
-      | Some (attr, seps, q, tn, td) => tri_probe attr pk seps l q tn td r p
+      | Some (attr, seps, q, tn, td) => tri_probe (EUnop OTrigrams (pad_expr q)) attr pk seps l tn td r p
       | None => e
       end
   | None => e
@@ -662,6 +661,70 @@ Definition tri_lookup_pk (ictx : list invariant) (e : expr) : option string :=
                  && negb (free_immut_in "_e" p) && negb (free_immut_in "_qs" p)
                  && forallb (fun x => negb (free_immut_in x l)) ["_qs"; "_g"; "_c"; "_e"]
               then Some pk else None
+          | None => None
+          end
+      | None => None
+      end
+  | None => None
+  end.
+
+Definition contains_of (r : string) (p : expr) : option (string * expr) :=
+  match p with
+  | EBinop OStrContains (EAccess (EVar r') attr) q =>
+      if String.eqb r r' && negb (free_immut_in r q) then Some (attr, q) else None
+  | _ => None
+  end.
+
+Definition tri_index_of (attr : string) (l : expr) (i : invariant) : option (string * string) :=
+  match i with
+  | IndexInv tbl id_path _ h ti =>
+      match tri_fold_of ti with
+      | Some (attr', pk, seps, EVar h') =>
+          if String.eqb attr attr' && String.eqb h h' && expr_eqb l (access_path (ELoc tbl) id_path)
+          then Some (pk, seps) else None
+      | _ => None
+      end
+  | _ => None
+  end.
+
+(* The key and separators of a stored trigram index on attr of the rows l *)
+Fixpoint tri_index (ictx : list invariant) (attr : string) (l : expr) : option (string * string) :=
+  match ictx with
+  | nil => None
+  | i :: ictx => match tri_index_of attr l i with
+                 | Some r => Some r
+                 | None => tri_index ictx attr l
+                 end
+  end.
+
+(* A pattern with a trigram and no separator in it lies inside one word of a text that contains it *)
+Definition substr_guard (seps : string) (q : expr) : expr :=
+  EBinop OAnd (EBinop OLess (EAtom (AInt 0)) (EUnop OSetSize (EUnop OSetOfList (EUnop OTrigrams q))))
+    (EBinop OEq (EBinop OWords (EAtom (AString seps)) q) (EBinop OCons q (EAtom (ANil None)))).
+
+(* A substring filter answered by the rows of the keys in the buckets of all the pattern's trigrams, each
+   rechecked, when the pattern has a trigram and no separator, and by the filter otherwise *)
+Definition tri_contains_head (pk seps : string) (e : expr) : expr :=
+  match tri_filter_of e with
+  | Some (l, r, p) =>
+      match contains_of r p with
+      | Some (attr, q) => EIf (substr_guard seps q) (tri_probe (EUnop OTrigrams q) attr pk seps l 1 1 r p) e
+      | None => e
+      end
+  | None => e
+  end.
+
+Definition tri_contains_pk (ictx : list invariant) (e : expr) : option (string * string) :=
+  match tri_filter_of e with
+  | Some (l, r, p) =>
+      match contains_of r p with
+      | Some (attr, _) =>
+          match tri_index ictx attr l with
+          | Some (pk, seps) =>
+              if has_key ictx [pk] l && negb (String.eqb r "_e") && negb (String.eqb r "_qs")
+                 && negb (free_immut_in "_e" p) && negb (free_immut_in "_qs" p)
+                 && forallb (fun x => negb (free_immut_in x l)) ["_qs"; "_g"; "_c"; "_e"]
+              then Some (pk, seps) else None
           | None => None
           end
       | None => None
@@ -832,6 +895,40 @@ Proof.
   eauto.
 Qed.
 
+Lemma contains_of_spec : forall r p attr q,
+    contains_of r p = Some (attr, q) -> p = EBinop OStrContains (EAccess (EVar r) attr) q /\ free_immut_in r q = false.
+Proof.
+  unfold contains_of; intros * H. repeat (destruct_match_hyp; try discriminate).
+  injection H as <- <-.
+  repeat lazymatch goal with H : _ && _ = true |- _ => apply Bool.andb_true_iff in H as [ ? ? ] end.
+  lazymatch goal with H : String.eqb _ _ = true |- _ => apply String.eqb_eq in H; subst end.
+  lazymatch goal with H : negb _ = true |- _ => apply Bool.negb_true_iff in H end. auto.
+Qed.
+
+Lemma tri_index_spec : forall ictx attr l pk seps,
+    tri_index ictx attr l = Some (pk, seps) ->
+    exists tbl id_path aux_path h,
+      In (IndexInv tbl id_path aux_path h (tri_fold attr pk seps (EVar h))) ictx /\ l = access_path (ELoc tbl) id_path.
+Proof.
+  induction ictx as [ | i ictx IH ]; cbn [tri_index]; intros * H; [ discriminate | ].
+  destruct (tri_index_of attr l i) as [ [ pk' seps' ] | ] eqn:E.
+  1:{ injection H as <- <-. unfold tri_index_of in E. destruct i; try discriminate.
+      destruct (tri_fold_of to_idx) as [ [ [ [ attr' pk0 ] seps0 ] [ ] ] | ] eqn:E_f; try discriminate.
+      destruct (_ && _) eqn:E_c; [ | discriminate ]. injection E as <- <-.
+      repeat lazymatch goal with H : _ && _ = true |- _ => apply Bool.andb_true_iff in H as [ ? ? ] end.
+      repeat lazymatch goal with H : String.eqb _ _ = true |- _ => apply String.eqb_eq in H; subst end.
+      lazymatch goal with H : expr_eqb _ _ = true |- _ => apply expr_eqb_true in H; subst end.
+      apply tri_fold_of_spec in E_f. subst. do 4 eexists; split; [ left; reflexivity | reflexivity ]. }
+  1:{ apply IH in H as (tbl & id_path & aux_path & h & H_in & H_l).
+      do 4 eexists; split; [ right; exact H_in | exact H_l ]. }
+Qed.
+
+Lemma filter_all : forall A (f : A -> bool) l, (forall y, In y l -> f y = true) -> filter f l = l.
+Proof.
+  induction l as [ | a l IH ]; cbn [filter]; intros H; [ reflexivity | ].
+  rewrite (H a (or_introl eq_refl)), IH by (intros; apply H; right; assumption). reflexivity.
+Qed.
+
 Section WithMap4.
   Context {tenv : map.map string type} {tenv_ok : map.ok tenv}.
   Context {locals : map.map string value} {locals_ok : map.ok locals}.
@@ -880,7 +977,7 @@ Section WithMap4.
       tri_lookup_pk ictx e = Some pk ->
       exists l r p attr seps q tn td qs qn w f ws sh t1 t2 tbl id_path aux_path h,
         e = flatmap_filter_set (EUnop OSetOfList l) r p r t1 t2 /\
-          tri_lookup_head pk e = tri_probe attr pk seps l q tn td r p /\
+          tri_lookup_head pk e = tri_probe (EUnop OTrigrams (pad_expr q)) attr pk seps l tn td r p /\
           p = sim_cond r attr seps q tn td qs qn w f ws sh /\ NoDup [r; qs; qn; w; f; ws; sh] /\
           free_immut_in r q = false /\ (0 < tn)%Z /\
           In (IndexInv tbl id_path aux_path h (tri_fold attr pk seps (EVar h))) ictx /\ l = access_path (ELoc tbl) id_path /\
@@ -894,7 +991,7 @@ Section WithMap4.
     destruct (sim_of r p) as [ [ [ [ [ attr seps ] q ] tn ] td ] | ] eqn:E_s; [ | discriminate ].
     destruct (tri_key ictx attr seps l) as [ pk' | ] eqn:E_k; [ | discriminate ].
     destruct (_ && _) eqn:E_c; [ | discriminate ]. injection H as <-.
-    assert (E_h : tri_lookup_head pk' e = tri_probe attr pk' seps l q tn td r p)
+    assert (E_h : tri_lookup_head pk' e = tri_probe (EUnop OTrigrams (pad_expr q)) attr pk' seps l tn td r p)
       by (unfold tri_lookup_head; rewrite E_f, E_s; reflexivity).
     apply tri_filter_of_spec in E_f as (t1 & t2 & E_e).
     apply sim_of_spec in E_s as (qs & qn & w & f & ws & sh & E_p & H_nd & H_rq & H_tn).
@@ -927,6 +1024,194 @@ Section WithMap4.
 
   Lemma count_rec_n : forall k n, match count_rec k n with VRecord l => record_proj "n" l | _ => VUnit end = n.
   Proof. reflexivity. Qed.
+
+  Lemma probe_tri_free : forall x attr pk seps l, x <> "_tup" -> x <> "_acc" -> free_immut_in x l = false ->
+                                                 free_immut_in x (tri_fold attr pk seps l) = false.
+  Proof.
+    intros * H1 H2 H3. unfold tri_fold, tri_body, pad_expr. cbn [free_immut_in]. rewrite H3.
+    apply String.eqb_neq in H1, H2. rewrite H1, H2. cbn [negb andb orb].
+    destruct (String.eqb x "_w"), (String.eqb x "_wacc"), (String.eqb x "_g"), (String.eqb x "_gacc"),
+      (String.eqb x "_s"); reflexivity.
+  Qed.
+
+  Lemma probe_uniq_free : forall x pk l, x <> "_tup" -> x <> "_acc" -> free_immut_in x l = false ->
+                                         free_immut_in x (uniq_fold [pk] l) = false.
+  Proof.
+    intros * H1 H2 H3. unfold uniq_fold, uniq_body; cbn [free_immut_in key_at]. rewrite H3.
+    apply String.eqb_neq in H1, H2. rewrite H1, H2. reflexivity.
+  Qed.
+
+  Lemma tri_probe_ty : forall (Gstore Genv : tenv) grams attr pk seps l tn td r p rt kt,
+      type_wf (TRecord rt) -> access_record rt attr = Success TString -> access_record rt pk = Success kt ->
+      type_of Gstore Genv l (TList (TRecord rt)) -> type_of Gstore Genv grams (TList TString) ->
+      type_of Gstore (map.put Genv r (TRecord rt)) p TBool ->
+      r <> "_e" -> r <> "_qs" -> free_immut_in "_e" p = false -> free_immut_in "_qs" p = false ->
+      free_immut_in "_qs" l = false -> free_immut_in "_g" l = false -> free_immut_in "_c" l = false ->
+      free_immut_in "_e" l = false ->
+      type_of Gstore Genv (tri_probe grams attr pk seps l tn td r p) (TSet (TRecord rt)).
+  Proof.
+    intros * H_rwf H_a H_pk H_l H_gr H_p H_re H_rqs H_ep H_qp H_ql H_gl H_cl H_el.
+    pose proof (access_record_ty_wf _ _ _ H_rwf H_pk) as H_kt.
+    destruct (key_ok_single _ _ _ H_pk) as [ H_kok E_kt ].
+    set (CT := TRecord [("k", kt); ("n", TInt)]).
+    assert (H_nd2 : NoDup (List.map fst [("k", kt); ("n", TInt)])) by (repeat constructor; cbn [In]; intuition discriminate).
+    assert (H_ss : StronglySorted (fun a b => is_true (record_entry_leb a b)) [("k", kt); ("n", TInt)]) by repeat constructor.
+    assert (H_ct : type_wf CT) by (constructor; [ exact H_nd2 | exact H_ss | repeat constructor; exact H_kt ]).
+    assert (H_ty_n : forall G, map.get G "_e" = Some CT -> type_of Gstore G (EAccess (EVar "_e") "n") TInt)
+      by (intros; apply TyEAccess with (tl := [("k", kt); ("n", TInt)]); [ constructor; assumption | reflexivity ]).
+    assert (H_ty_k : forall G, map.get G "_e" = Some CT -> type_of Gstore G (EAccess (EVar "_e") "k") kt)
+      by (intros; apply TyEAccess with (tl := [("k", kt); ("n", TInt)]); [ constructor; assumption | reflexivity ]).
+    apply TyELet with (t1 := TSet TString); [ apply TyEUnop with (t1 := TList TString); [ constructor | exact H_gr ] | ].
+    apply TyEFlatmap_Set with (t1 := CT).
+    1:{ apply TyEUnop with (t1 := TBag CT); [ constructor | ].
+        apply TyEUnop with (t1 := TDict Unranged kt CT); [ constructor | ].
+        unfold counts. apply TyEFold with (t1 := TString).
+        1: apply TyESort_Set; constructor; get_var.
+        1: apply TyEAtom; constructor; assumption.
+        apply TyEOptMatch with (t1 := TSet kt).
+        1:{ apply TyEBinop with (t1 := tri_ty kt) (t2 := TString); [ constructor | | constructor; get_var ].
+            apply not_free_immut_put_ty2; [ apply probe_tri_free; [ discriminate | discriminate | exact H_cl ] | ].
+            apply not_free_immut_put_ty2; [ apply probe_tri_free; [ discriminate | discriminate | exact H_gl ] | ].
+            apply not_free_immut_put_ty2; [ apply probe_tri_free; [ discriminate | discriminate | exact H_ql ] | ].
+            apply tri_fold_ty with (rt := rt); assumption. }
+        1: constructor; get_var.
+        unfold count_keys. apply TyEFold with (t1 := kt).
+        1: apply TyESort_Set; constructor; get_var.
+        1: constructor; get_var.
+        apply TyETernop with (t1 := TDict Unranged kt CT) (t2 := kt) (t3 := CT); [ constructor | constructor; get_var | constructor; get_var | ].
+        apply TyERecord with (tl := [("k", kt); ("n", TInt)]); [ reflexivity | | apply Permutation_refl | exact H_nd2 | exact H_ss ].
+        cbn [List.map snd]. constructor; [ constructor; get_var | constructor; [ | constructor ] ].
+        apply TyEBinop with (t1 := TInt) (t2 := TInt); [ constructor | | repeat constructor ].
+        apply TyEOptMatch with (t1 := CT).
+        1: apply TyEBinop with (t1 := TDict Unranged kt CT) (t2 := kt); [ constructor | constructor; get_var | constructor; get_var ].
+        1: repeat constructor.
+        1: apply TyEAccess with (tl := [("k", kt); ("n", TInt)]); [ constructor; get_var | reflexivity ]. }
+    apply TyEIf.
+    1:{ apply TyEUnop with (t1 := TBool); [ constructor | ].
+        apply TyEBinop with (t1 := TInt) (t2 := TInt); [ constructor | | ].
+        1: apply TyEBinop with (t1 := TInt) (t2 := TInt); [ constructor | apply H_ty_n; get_var | repeat constructor ].
+        1: apply TyEBinop with (t1 := TInt) (t2 := TInt);
+             [ constructor | repeat constructor | apply TyEUnop with (t1 := TSet TString); [ constructor | constructor; get_var ] ]. }
+    2: apply TyEAtom; constructor; exact H_rwf.
+    apply TyEOptMatch with (t1 := TRecord rt).
+    1:{ apply TyEBinop with (t1 := uniq_ty kt rt) (t2 := kt); [ constructor | | apply H_ty_k; get_var ].
+        apply not_free_immut_put_ty2; [ apply probe_uniq_free; [ discriminate | discriminate | exact H_el ] | ].
+        apply not_free_immut_put_ty2; [ apply probe_uniq_free; [ discriminate | discriminate | exact H_ql ] | ].
+        rewrite E_kt. apply uniq_fold_ty; assumption. }
+    1: apply TyEAtom; constructor; exact H_rwf.
+    apply TyEIf.
+    1:{ rewrite Properties.map.put_put_diff by congruence. apply not_free_immut_put_ty2; [ exact H_ep | ].
+        rewrite Properties.map.put_put_diff by congruence. apply not_free_immut_put_ty2; [ exact H_qp | exact H_p ]. }
+    1: apply TyEBinop with (t1 := TSet (TRecord rt)) (t2 := TRecord rt);
+         [ constructor | apply TyEAtom; constructor; exact H_rwf | constructor; apply map.get_put_same ].
+    1: apply TyEAtom; constructor; exact H_rwf.
+  Qed.
+
+  Definition gram_of (attr seps : string) (x y : value) : bool :=
+    match y with
+    | VString g => has_gram attr seps g x
+    | _ => false
+    end.
+
+  (* The probe finds every row the filter keeps, provided each such row has, among the query's trigrams, enough
+     for the count test *)
+  Lemma interp_tri_probe : forall (store env : locals) grams GS attr pk seps l rows tn td r p t1 t2,
+      interp_expr store env l = VList rows -> NoDup (List.map (row_key_on [pk]) rows) ->
+      (forall x, In x rows -> exists s, row_key attr x = VString s) ->
+      interp_expr store env grams = VList GS ->
+      r <> "_e" -> r <> "_qs" -> free_immut_in "_e" p = false -> free_immut_in "_qs" p = false ->
+      free_immut_in "_qs" l = false -> free_immut_in "_g" l = false -> free_immut_in "_c" l = false ->
+      free_immut_in "_e" l = false ->
+      (forall x, In x rows -> interp_expr store (map.put env r x) p = VBool true ->
+                 forall m, (List.length (filter (gram_of attr seps x) (list_to_set GS)) <= m)%nat ->
+                           (0 < m)%nat /\ (tn * Z.of_nat (List.length (list_to_set GS)) <= Z.of_nat m * td)%Z) ->
+      interp_expr store env (tri_probe grams attr pk seps l tn td r p)
+      = interp_expr store env (flatmap_filter_set (EUnop OSetOfList l) r p r t1 t2).
+  Proof.
+    intros * E_rows H_rnd H_text E_gr H_re H_rqs H_ep H_qp H_ql H_gl H_cl H_el H_complete.
+    set (D := tri_of attr pk seps rows).
+    assert (E_tri : interp_expr store env (tri_fold attr pk seps l) = VDict D)
+      by (apply interp_tri_fold; [ exact E_rows | apply Forall_forall; exact H_text ]).
+    set (QS := list_to_set GS) in *.
+    rewrite interp_flatmap_filter_set.
+    replace (interp_expr store env (EUnop OSetOfList l)) with (VSet (list_to_set rows))
+      by (cbn [interp_expr]; rewrite E_rows; reflexivity).
+    unfold tri_probe.
+    change (interp_expr store env (ELet ?a ?x ?b)) with (interp_expr store (map.put env x (interp_expr store env a)) b).
+    replace (interp_expr store env (EUnop OSetOfList grams)) with (VSet QS) by (cbn [interp_expr]; rewrite E_gr; reflexivity).
+    assert (E_C : interp_expr store (map.put env "_qs" (VSet QS)) (counts (EVar "_qs") (tri_fold attr pk seps l))
+                  = VDict (counts_val D QS)).
+    1:{ apply interp_counts.
+        1: cbn [interp_expr]; unfold get_local; rewrite map.get_put_same; reflexivity.
+        1: rewrite <- not_free_immut_put_sem; [ exact E_tri | apply probe_tri_free; [ discriminate | discriminate | exact H_ql ] ].
+        1: apply tri_of_canon.
+        1,2: apply probe_tri_free; [ discriminate | discriminate | assumption ]. }
+    change (interp_expr store ?E (EFlatmap LikeSet ?e1 ?x ?e2))
+      with (match interp_expr store E e1 with
+            | VSet l1 => VSet (list_to_set (flat_map (fun v => match interp_expr store (map.put E x v) e2 with
+                                                            | VSet l2 => l2
+                                                            | _ => nil
+                                                            end) l1))
+            | _ => VUnit
+            end).
+    replace (interp_expr store (map.put env "_qs" (VSet QS))
+               (EUnop OSetOfBag (EUnop ODictValues (counts (EVar "_qs") (tri_fold attr pk seps l)))))
+      with (VSet (List.map fst (list_to_bag (List.map snd (counts_val D QS))))) by (cbn [interp_expr]; rewrite E_C; reflexivity).
+    f_equal. apply list_to_set_ext. intros x.
+    assert (E_U : forall v, interp_expr store (map.put (map.put env "_qs" (VSet QS)) "_e" v) (uniq_fold [pk] l)
+                            = VDict (uniq_entries [pk] rows)).
+    1:{ intros v. rewrite <- (not_free_immut_put_sem _ _ _ _ _ (probe_uniq_free "_e" pk l ltac:(discriminate) ltac:(discriminate) H_el)).
+        rewrite <- (not_free_immut_put_sem _ _ _ _ _ (probe_uniq_free "_qs" pk l ltac:(discriminate) ltac:(discriminate) H_ql)).
+        rewrite (interp_uniq_fold_of _ [pk] l store env (uniq_fold_of_uniq_fold [pk] l ltac:(repeat constructor; intros []) ltac:(discriminate))).
+        rewrite E_rows. reflexivity. }
+    assert (E_P : forall v y, interp_expr store (map.put (map.put (map.put env "_qs" (VSet QS)) "_e" v) r y) p
+                              = interp_expr store (map.put env r y) p).
+    1:{ intros. transitivity (interp_expr store (map.put (map.put env "_qs" (VSet QS)) r y) p).
+        1: rewrite Properties.map.put_put_diff by congruence; symmetry; apply not_free_immut_put_sem; exact H_ep.
+        1: rewrite Properties.map.put_put_diff by congruence; symmetry; apply not_free_immut_put_sem; exact H_qp. }
+    rewrite in_flat_map, filter_In, In_list_to_set. split.
+    1:{ intros (e & H_e' & H_x). apply (In_counts _ _ _ (tri_of_canon _ _ _ _)) in H_e' as (k & _ & ->).
+        cbn [interp_expr interp_unop interp_binop interp_atom] in H_x. unfold get_local in H_x.
+        repeat first [ rewrite map.get_put_same in H_x | rewrite map.get_put_diff in H_x by discriminate ].
+        rewrite count_rec_n, count_rec_k, E_U in H_x. cbn [interp_binop apply_int_binop] in H_x.
+        destruct (negb _); [ | destruct H_x ].
+        destruct (dict_lookup k (uniq_entries [pk] rows)) as [ y | ] eqn:E_y; [ | destruct H_x ].
+        rewrite E_P in H_x. apply uniq_lookup_Some in E_y as [ H_y _ ].
+        destruct (interp_expr store (map.put env r y) p) as [ | [ | ] | | | | | | | | ] eqn:E_py;
+          cbn [interp_binop interp_atom set_insert] in H_x; try solve [ destruct H_x ].
+        unfold get_local in H_x. rewrite map.get_put_same in H_x.
+        destruct H_x as [ <- | [] ]. rewrite E_py. auto. }
+    1:{ intros [ H_x H_px ].
+        destruct (interp_expr store (map.put env r x) p) as [ | [ | ] | | | | | | | | ] eqn:E_px; try discriminate.
+        set (k := row_key pk x).
+        set (m := List.length (filter (in_bucket D k) QS)).
+        assert (H_m : (List.length (filter (gram_of attr seps x) QS) <= m)%nat).
+        1:{ apply filter_length_le. intros y _ H_y. destruct y; try discriminate. cbn [gram_of] in H_y.
+            unfold in_bucket, D. rewrite tri_of_lookup.
+            replace (existsb (has_gram attr seps s) rows) with true by (symmetry; apply existsb_exists; exists x; auto).
+            apply existsb_exists. exists k. split; [ | apply value_eqb_refl ].
+            apply In_list_to_set, in_map, filter_In. auto. }
+        destruct (H_complete x H_x E_px m H_m) as [ H_pos H_pass ].
+        exists (count_rec k (VInt (Z.of_nat m))). split.
+        1: apply (In_counts _ _ _ (tri_of_canon _ _ _ _)); exists k; split; [ exact H_pos | reflexivity ].
+        assert (E_lk : dict_lookup k (uniq_entries [pk] rows) = Some x).
+        1:{ pose proof (uniq_lookup_filter [pk] k rows H_rnd) as E_f.
+            assert (H_in_f : In x (filter (fun v => value_eqb (row_key_on [pk] v) k) rows))
+              by (apply filter_In; split; [ exact H_x | apply value_eqb_refl ]).
+            rewrite E_f in H_in_f. destruct (dict_lookup _ _); [ destruct H_in_f as [ -> | [] ]; reflexivity | destruct H_in_f ]. }
+        cbn [interp_expr interp_unop interp_binop interp_atom]. unfold get_local.
+        repeat first [ rewrite map.get_put_same | rewrite map.get_put_diff by discriminate ].
+        rewrite count_rec_n, count_rec_k, E_U. cbn [interp_binop apply_int_binop].
+        replace (Z.ltb (Z.of_nat m * td) (tn * Z.of_nat (List.length QS))) with false by (symmetry; apply Z.ltb_ge; lia).
+        cbn [negb]. rewrite E_lk, E_P, E_px. cbn [interp_binop interp_atom set_insert]. unfold get_local.
+        rewrite map.get_put_same. left; reflexivity. }
+  Qed.
+
+  Lemma list_to_set_not_nil : forall l : list value, l <> nil -> (0 < List.length (list_to_set l))%nat.
+  Proof.
+    intros [ | v l ] H; [ contradiction | ]. cbn [list_to_set fold_right].
+    destruct (set_insert _ _) eqn:E; [ apply set_insert_not_nil in E; contradiction | cbn [List.length]; lia ].
+  Qed.
 
   Theorem tri_lookup_rule_sound : ictx_rule_sound (locals := locals) tri_lookup_rule.
   Proof.
@@ -963,78 +1248,14 @@ Section WithMap4.
     lazymatch goal with H : Some _ = Some _ |- _ => injection H as -> end.
     pose proof (type_of__type_wf _ _ _ _ H_Gs H_Ge H_l) as H_wf. inversion H_wf; subst.
     lazymatch goal with H : type_wf (TRecord rt) |- _ => rename H into H_rwf end.
-    pose proof (access_record_ty_wf _ _ _ H_rwf H_pk) as H_kt.
     pose proof (sim_cond_q_ty _ _ _ _ _ _ _ _ _ _ _ _ _ _ H_p) as H_q.
     apply not_free_immut_put_ty in H_q; [ | exact H_rq ].
-    destruct (key_ok_single _ _ _ H_pk) as [ H_kok E_kt ].
     clearbody l.
-    assert (H_tri_free : forall x, x <> "_tup" -> x <> "_acc" -> free_immut_in x l = false ->
-                                   free_immut_in x (tri_fold attr pk seps l) = false).
-    1:{ intros x H1 H2 H3. unfold tri_fold, tri_body, pad_expr. cbn [free_immut_in]. rewrite H3.
-        apply String.eqb_neq in H1, H2. rewrite H1, H2. cbn [negb andb orb].
-        destruct (String.eqb x "_w"), (String.eqb x "_wacc"), (String.eqb x "_g"), (String.eqb x "_gacc"),
-          (String.eqb x "_s"); reflexivity. }
-    assert (H_u_free : forall x, x <> "_tup" -> x <> "_acc" -> free_immut_in x l = false ->
-                                 free_immut_in x (uniq_fold [pk] l) = false).
-    1:{ intros x H1 H2 H3. unfold uniq_fold, uniq_body; cbn [free_immut_in key_at]. rewrite H3.
-        apply String.eqb_neq in H1, H2. rewrite H1, H2. reflexivity. }
-    set (CT := TRecord [("k", kt); ("n", TInt)]).
-    assert (H_nd2 : NoDup (List.map fst [("k", kt); ("n", TInt)])) by (repeat constructor; cbn [In]; intuition discriminate).
-    assert (H_ss : StronglySorted (fun a b => is_true (record_entry_leb a b)) [("k", kt); ("n", TInt)]) by repeat constructor.
-    assert (H_ct : type_wf CT) by (constructor; [ exact H_nd2 | exact H_ss | repeat constructor; exact H_kt ]).
-    assert (H_ty_n : forall G, map.get G "_e" = Some CT -> type_of Gstore G (EAccess (EVar "_e") "n") TInt)
-      by (intros; apply TyEAccess with (tl := [("k", kt); ("n", TInt)]); [ constructor; assumption | reflexivity ]).
-    assert (H_ty_k : forall G, map.get G "_e" = Some CT -> type_of Gstore G (EAccess (EVar "_e") "k") kt)
-      by (intros; apply TyEAccess with (tl := [("k", kt); ("n", TInt)]); [ constructor; assumption | reflexivity ]).
     split.
-    1:{ apply TyELet with (t1 := TSet TString).
-        1:{ apply TyEUnop with (t1 := TList TString); [ constructor | ].
-            apply TyEUnop with (t1 := TString); [ constructor | ]. unfold pad_expr.
-            apply TyEBinop with (t1 := TString) (t2 := TString); [ constructor | repeat constructor | ].
-            apply TyEBinop with (t1 := TString) (t2 := TString); [ constructor | exact H_q | repeat constructor ]. }
-        apply TyEFlatmap_Set with (t1 := CT).
-        1:{ apply TyEUnop with (t1 := TBag CT); [ constructor | ].
-            apply TyEUnop with (t1 := TDict Unranged kt CT); [ constructor | ].
-            unfold counts. apply TyEFold with (t1 := TString).
-            1: apply TyESort_Set; constructor; get_var.
-            1: apply TyEAtom; constructor; assumption.
-            apply TyEOptMatch with (t1 := TSet kt).
-            1:{ apply TyEBinop with (t1 := tri_ty kt) (t2 := TString); [ constructor | | constructor; get_var ].
-                apply not_free_immut_put_ty2; [ apply H_tri_free; [ discriminate | discriminate | exact H_cl ] | ].
-                apply not_free_immut_put_ty2; [ apply H_tri_free; [ discriminate | discriminate | exact H_gl ] | ].
-                apply not_free_immut_put_ty2; [ apply H_tri_free; [ discriminate | discriminate | exact H_ql ] | ].
-                apply tri_fold_ty with (rt := rt); assumption. }
-            1: constructor; get_var.
-            unfold count_keys. apply TyEFold with (t1 := kt).
-            1: apply TyESort_Set; constructor; get_var.
-            1: constructor; get_var.
-            apply TyETernop with (t1 := TDict Unranged kt CT) (t2 := kt) (t3 := CT); [ constructor | constructor; get_var | constructor; get_var | ].
-            apply TyERecord with (tl := [("k", kt); ("n", TInt)]); [ reflexivity | | apply Permutation_refl | exact H_nd2 | exact H_ss ].
-            cbn [List.map snd]. constructor; [ constructor; get_var | constructor; [ | constructor ] ].
-            apply TyEBinop with (t1 := TInt) (t2 := TInt); [ constructor | | repeat constructor ].
-            apply TyEOptMatch with (t1 := CT).
-            1: apply TyEBinop with (t1 := TDict Unranged kt CT) (t2 := kt); [ constructor | constructor; get_var | constructor; get_var ].
-            1: repeat constructor.
-            1: apply TyEAccess with (tl := [("k", kt); ("n", TInt)]); [ constructor; get_var | reflexivity ]. }
-        apply TyEIf.
-        1:{ apply TyEUnop with (t1 := TBool); [ constructor | ].
-            apply TyEBinop with (t1 := TInt) (t2 := TInt); [ constructor | | ].
-            1: apply TyEBinop with (t1 := TInt) (t2 := TInt); [ constructor | apply H_ty_n; get_var | repeat constructor ].
-            1: apply TyEBinop with (t1 := TInt) (t2 := TInt);
-                 [ constructor | repeat constructor | apply TyEUnop with (t1 := TSet TString); [ constructor | constructor; get_var ] ]. }
-        2: apply TyEAtom; constructor; exact H_rwf.
-        apply TyEOptMatch with (t1 := TRecord rt).
-        1:{ apply TyEBinop with (t1 := uniq_ty kt rt) (t2 := kt); [ constructor | | apply H_ty_k; get_var ].
-            apply not_free_immut_put_ty2; [ apply H_u_free; [ discriminate | discriminate | exact H_el ] | ].
-            apply not_free_immut_put_ty2; [ apply H_u_free; [ discriminate | discriminate | exact H_ql ] | ].
-            rewrite E_kt. apply uniq_fold_ty; assumption. }
-        1: apply TyEAtom; constructor; exact H_rwf.
-        apply TyEIf.
-        1:{ rewrite Properties.map.put_put_diff by congruence. apply not_free_immut_put_ty2; [ exact H_ep | ].
-            rewrite Properties.map.put_put_diff by congruence. apply not_free_immut_put_ty2; [ exact H_qp | exact H_p ]. }
-        1: apply TyEBinop with (t1 := TSet (TRecord rt)) (t2 := TRecord rt);
-             [ constructor | apply TyEAtom; constructor; exact H_rwf | constructor; apply map.get_put_same ].
-        1: apply TyEAtom; constructor; exact H_rwf. }
+    1:{ apply tri_probe_ty with (kt := kt); try assumption.
+        apply TyEUnop with (t1 := TString); [ constructor | ]. unfold pad_expr.
+        apply TyEBinop with (t1 := TString) (t2 := TString); [ constructor | repeat constructor | ].
+        apply TyEBinop with (t1 := TString) (t2 := TString); [ constructor | exact H_q | repeat constructor ]. }
     intros store env H_hold H_str H_env.
     destruct (has_key_sound _ _ _ store env H_key H_hold) as (rows & E_rows & H_rnd).
     pose proof (type_sound _ _ _ _ H_l H_Gs H_Ge _ _ H_str H_env) as H_v. rewrite E_rows in H_v.
@@ -1043,102 +1264,170 @@ Section WithMap4.
     pose proof (typed_rows_text rows rt attr H_rwf H_rows H_a) as H_text. rewrite Forall_forall in H_text.
     pose proof (type_sound _ _ _ _ H_q H_Gs H_Ge _ _ H_str H_env) as H_qv.
     destruct (interp_expr store env q) as [ | | qv | | | | | | | ] eqn:E_q; inversion H_qv; subst.
-    set (D := tri_of attr pk seps rows).
-    assert (E_tri : interp_expr store env (tri_fold attr pk seps l) = VDict D)
-      by (apply interp_tri_fold; [ exact E_rows | apply Forall_forall; exact H_text ]).
-    set (QS := list_to_set (List.map VString (trigrams (pad qv)))).
-    rewrite interp_flatmap_filter_set.
-    replace (interp_expr store env (EUnop OSetOfList l)) with (VSet (list_to_set rows))
-      by (cbn [interp_expr]; rewrite E_rows; reflexivity).
-    unfold tri_probe.
-    change (interp_expr store env (ELet ?a ?x ?b)) with (interp_expr store (map.put env x (interp_expr store env a)) b).
-    replace (interp_expr store env (EUnop OSetOfList (EUnop OTrigrams (pad_expr q)))) with (VSet QS)
-      by (cbn [interp_expr]; rewrite (interp_pad _ _ q qv E_q); reflexivity).
-    assert (E_C : interp_expr store (map.put env "_qs" (VSet QS)) (counts (EVar "_qs") (tri_fold attr pk seps l))
-                  = VDict (counts_val D QS)).
-    1:{ apply interp_counts.
-        1: cbn [interp_expr]; unfold get_local; rewrite map.get_put_same; reflexivity.
-        1: rewrite <- not_free_immut_put_sem; [ exact E_tri | apply H_tri_free; [ discriminate | discriminate | exact H_ql ] ].
-        1: apply tri_of_canon.
-        1,2: apply H_tri_free; [ discriminate | discriminate | assumption ]. }
-    change (interp_expr store ?E (EFlatmap LikeSet ?e1 ?x ?e2))
-      with (match interp_expr store E e1 with
-            | VSet l1 => VSet (list_to_set (flat_map (fun v => match interp_expr store (map.put E x v) e2 with
-                                                            | VSet l2 => l2
-                                                            | _ => nil
-                                                            end) l1))
+    apply (interp_tri_probe store env _ (List.map VString (trigrams (pad qv))) attr pk seps l rows); try assumption.
+    1: cbn [interp_expr]; rewrite (interp_pad _ _ q qv E_q); reflexivity.
+    intros x H_x E_px m H_m.
+    destruct (H_text x H_x) as [ sx E_sx ].
+    destruct (sim_cond_shared _ _ _ _ _ _ _ _ _ _ _ _ _ _ x sx qv H_nd H_rq H_tn E_q E_sx E_px) as (wd & H_wd & H_sh).
+    set (QS := list_to_set (List.map VString (trigrams (pad qv)))) in *.
+    set (WS := list_to_set (List.map VString (trigrams (pad wd)))) in H_sh.
+    assert (H_n : (List.length (filter (fun y => set_mem y WS) QS) <= List.length (filter (gram_of attr seps x) QS))%nat).
+    1:{ apply filter_length_le. intros y _ H_y. apply existsb_exists in H_y as (z & H_z & E_z).
+        apply value_eqb_eq in E_z. subst z. unfold WS in H_z. apply In_list_to_set, in_map_iff in H_z as (g & <- & H_g).
+        cbn [gram_of]. unfold has_gram. apply inb_true_iff. unfold row_grams. rewrite E_sx. apply in_flat_map. eauto. }
+    assert (H_QS : (0 < List.length QS)%nat)
+      by (apply list_to_set_not_nil; intros E; apply map_eq_nil in E; revert E;
+          apply trigrams_not_nil; rewrite length_pad; lia).
+    set (n0 := List.length (filter (fun y => set_mem y WS) QS)) in *. clearbody n0.
+    assert (H_qp0 : (0 < tn * Z.of_nat (List.length QS))%Z) by (apply Z.mul_pos_pos; lia).
+    assert (H_n0 : (0 < n0)%nat) by (destruct n0; [ cbn [Z.of_nat] in H_sh; lia | lia ]).
+    assert (H_td : (0 < td)%Z)
+      by (destruct (Z.le_gt_cases td 0); [ pose proof (Z.mul_nonneg_nonpos (Z.of_nat n0) td ltac:(lia) ltac:(lia)); lia | lia ]).
+    split; [ lia | ].
+    pose proof (Z.mul_le_mono_nonneg_r (Z.of_nat n0) (Z.of_nat m) td ltac:(lia) ltac:(lia)). lia.
+  Qed.
+
+  Definition tri_contains_rule (ictx : list invariant) (_ : tenv) (e : expr) : expr :=
+    match tri_contains_pk ictx e with
+    | Some (pk, seps) => tri_contains_head pk seps e
+    | None => e
+    end.
+
+  Lemma tri_contains_pk_spec : forall ictx e pk seps,
+      tri_contains_pk ictx e = Some (pk, seps) ->
+      exists l r attr q t1 t2 tbl id_path aux_path h,
+        e = flatmap_filter_set (EUnop OSetOfList l) r (EBinop OStrContains (EAccess (EVar r) attr) q) r t1 t2 /\
+          tri_contains_head pk seps e =
+            EIf (substr_guard seps q)
+              (tri_probe (EUnop OTrigrams q) attr pk seps l 1 1 r (EBinop OStrContains (EAccess (EVar r) attr) q)) e /\
+          free_immut_in r q = false /\
+          In (IndexInv tbl id_path aux_path h (tri_fold attr pk seps (EVar h))) ictx /\ l = access_path (ELoc tbl) id_path /\
+          has_key ictx [pk] l = true /\ r <> "_e" /\ r <> "_qs" /\
+          free_immut_in "_e" (EBinop OStrContains (EAccess (EVar r) attr) q) = false /\
+          free_immut_in "_qs" (EBinop OStrContains (EAccess (EVar r) attr) q) = false /\
+          free_immut_in "_qs" l = false /\ free_immut_in "_g" l = false /\ free_immut_in "_c" l = false /\
+          free_immut_in "_e" l = false.
+  Proof.
+    unfold tri_contains_pk; intros * H.
+    destruct (tri_filter_of e) as [ [ [ l r ] p ] | ] eqn:E_f; [ | discriminate ].
+    destruct (contains_of r p) as [ [ attr q ] | ] eqn:E_s; [ | discriminate ].
+    destruct (tri_index ictx attr l) as [ [ pk' seps' ] | ] eqn:E_k; [ | discriminate ].
+    destruct (_ && _) eqn:E_c; [ | discriminate ]. injection H as <- <-.
+    assert (E_h : tri_contains_head pk' seps' e =
+                    EIf (substr_guard seps' q) (tri_probe (EUnop OTrigrams q) attr pk' seps' l 1 1 r p) e)
+      by (unfold tri_contains_head; rewrite E_f, E_s; reflexivity).
+    apply tri_filter_of_spec in E_f as (t1 & t2 & E_e).
+    apply contains_of_spec in E_s as [ E_p H_rq ].
+    apply tri_index_spec in E_k as (tbl & id_path & aux_path & h & H_in & E_l).
+    repeat lazymatch goal with H : _ && _ = true |- _ => apply Bool.andb_true_iff in H as [ ? ? ] end.
+    repeat lazymatch goal with H : negb _ = true |- _ => apply Bool.negb_true_iff in H end.
+    repeat lazymatch goal with H : String.eqb _ _ = false |- _ => apply String.eqb_neq in H end.
+    lazymatch goal with H : forallb _ _ = true |- _ => cbn [forallb] in H end.
+    repeat lazymatch goal with H : _ && _ = true |- _ => apply Bool.andb_true_iff in H as [ ? ? ] end.
+    repeat lazymatch goal with H : negb _ = true |- _ => apply Bool.negb_true_iff in H end.
+    subst p. exists l, r, attr, q, t1, t2, tbl, id_path, aux_path, h.
+    subst. intuition auto.
+  Qed.
+
+  Theorem tri_contains_rule_sound : ictx_rule_sound (locals := locals) tri_contains_rule.
+  Proof.
+    unfold ictx_rule_sound, preserve_ty, preserve_sem, tri_contains_rule.
+    intros ictx Gstore H_Gs H_ictx.
+    assert (H_core : forall Genv e t pk seps, tenv_wf Genv -> tri_contains_pk ictx e = Some (pk, seps) ->
+                                              type_of Gstore Genv e t ->
+                                              type_of Gstore Genv (tri_contains_head pk seps e) t /\
+                                                forall store env, holds_all store ictx -> locals_wf Gstore store -> locals_wf Genv env ->
+                                                                  interp_expr store env (tri_contains_head pk seps e) = interp_expr store env e).
+    2:{ split.
+        1:{ intros e t Genv _ H_Ge H_e. destruct (tri_contains_pk ictx e) as [ [ ] | ] eqn:E; [ | exact H_e ].
+            eapply H_core; eassumption. }
+        1:{ intros store H_h e t Genv env _ H_Ge H_e H_str H_env.
+            destruct (tri_contains_pk ictx e) as [ [ ] | ] eqn:E; [ | reflexivity ].
+            eapply (H_core Genv e t); eassumption. } }
+    intros Genv e t pk seps H_Ge E H_e.
+    pose proof E as E'.
+    apply tri_contains_pk_spec in E
+        as (l & r & attr & q & t1 & t2 & tbl & id_path & aux_path & h &
+            E_e & -> & H_rq & H_in & E_l & H_key & H_re & H_rqs & H_ep & H_qp & H_ql & H_gl & H_cl & H_el).
+    rewrite E_e in H_e |- *.
+    subst l. set (l := access_path (ELoc tbl) id_path) in *.
+    inversion H_e; subst t.
+    lazymatch goal with H : type_of _ _ (EUnop OSetOfList l) _ |- _ => inversion H; subst; clear H end.
+    lazymatch goal with H : type_of_unop OSetOfList _ _ |- _ => inversion H; subst; clear H end.
+    lazymatch goal with H : type_of _ _ (EIf _ _ _) _ |- _ => inversion H; subst; clear H end.
+    lazymatch goal with H : type_of _ _ (EBinop OSetInsert _ _) _ |- _ => inversion H; subst; clear H end.
+    lazymatch goal with H : type_of_binop OSetInsert _ _ _ |- _ => inversion H; subst; clear H end.
+    lazymatch goal with H : type_of _ _ (EVar r) _ |- _ => inversion H; subst; clear H end.
+    lazymatch goal with H : map.get (map.put _ r _) r = _ |- _ => rewrite map.get_put_same in H; injection H as -> end.
+    lazymatch goal with H : type_of _ _ l (TList ?t) |- _ => rename H into H_l end.
+    lazymatch goal with H : type_of _ _ (EBinop OStrContains _ _) TBool |- _ => rename H into H_p end.
+    pose proof H_p as H_p'.
+    inversion H_p'; subst.
+    lazymatch goal with H : type_of_binop OStrContains _ _ _ |- _ => inversion H; subst; clear H end.
+    lazymatch goal with H : type_of _ _ q TString |- _ => rename H into H_q end.
+    apply not_free_immut_put_ty in H_q; [ | exact H_rq ].
+    rewrite Forall_forall in H_ictx.
+    destruct (index_inv_ty _ _ _ _ _ _ _ _ (H_ictx _ H_in) H_l) as (t_aux & _ & H_t).
+    destruct (tri_fold_ty_inv _ _ _ _ _ _ _ H_t) as (rt & kt & H_h & H_a & H_pk & _).
+    inversion H_h; subst. rewrite map.get_put_same in *.
+    lazymatch goal with H : Some _ = Some _ |- _ => injection H as -> end.
+    pose proof (type_of__type_wf _ _ _ _ H_Gs H_Ge H_l) as H_wf. inversion H_wf; subst.
+    lazymatch goal with H : type_wf (TRecord rt) |- _ => rename H into H_rwf end.
+    clearbody l.
+    assert (H_g : type_of Gstore Genv (substr_guard seps q) TBool).
+    1:{ unfold substr_guard. apply TyEBinop with (t1 := TBool) (t2 := TBool); [ constructor | | ].
+        1: apply TyEBinop with (t1 := TInt) (t2 := TInt); [ constructor | repeat constructor | ].
+        1: apply TyEUnop with (t1 := TSet TString); [ constructor | ].
+        1: apply TyEUnop with (t1 := TList TString); [ constructor | ].
+        1: apply TyEUnop with (t1 := TString); [ constructor | exact H_q ].
+        apply TyEBinop with (t1 := TList TString) (t2 := TList TString); [ constructor | | ].
+        1: apply TyEBinop with (t1 := TString) (t2 := TString); [ constructor | repeat constructor | exact H_q ].
+        apply TyEBinop with (t1 := TString) (t2 := TList TString); [ constructor | exact H_q | repeat constructor ]. }
+    split.
+    1:{ apply TyEIf; [ exact H_g | | exact H_e ].
+        apply tri_probe_ty with (kt := kt); try assumption.
+        apply TyEUnop with (t1 := TString); [ constructor | exact H_q ]. }
+    intros store env H_hold H_str H_env.
+    pose proof (type_sound _ _ _ _ H_g H_Gs H_Ge _ _ H_str H_env) as H_gv.
+    change (interp_expr store env (EIf ?c ?a ?b))
+      with (match interp_expr store env c with
+            | VBool b0 => if b0 then interp_expr store env a else interp_expr store env b
             | _ => VUnit
             end).
-    replace (interp_expr store (map.put env "_qs" (VSet QS))
-               (EUnop OSetOfBag (EUnop ODictValues (counts (EVar "_qs") (tri_fold attr pk seps l)))))
-      with (VSet (List.map fst (list_to_bag (List.map snd (counts_val D QS))))) by (cbn [interp_expr]; rewrite E_C; reflexivity).
-    f_equal. apply list_to_set_ext. intros x.
-    set (P := sim_cond r attr seps q tn td qs qn w f ws sh).
-    assert (E_U : forall v, interp_expr store (map.put (map.put env "_qs" (VSet QS)) "_e" v) (uniq_fold [pk] l)
-                            = VDict (uniq_entries [pk] rows)).
-    1:{ intros v. rewrite <- (not_free_immut_put_sem _ _ _ _ _ (H_u_free "_e" ltac:(discriminate) ltac:(discriminate) H_el)).
-        rewrite <- (not_free_immut_put_sem _ _ _ _ _ (H_u_free "_qs" ltac:(discriminate) ltac:(discriminate) H_ql)).
-        rewrite (interp_uniq_fold_of _ [pk] l store env (uniq_fold_of_uniq_fold [pk] l ltac:(repeat constructor; intros []) ltac:(discriminate))).
-        rewrite E_rows. reflexivity. }
-    assert (E_P : forall v y, interp_expr store (map.put (map.put (map.put env "_qs" (VSet QS)) "_e" v) r y) P
-                              = interp_expr store (map.put env r y) P).
-    1:{ intros. transitivity (interp_expr store (map.put (map.put env "_qs" (VSet QS)) r y) P).
-        1: rewrite Properties.map.put_put_diff by congruence; symmetry; apply not_free_immut_put_sem; exact H_ep.
-        1: rewrite Properties.map.put_put_diff by congruence; symmetry; apply not_free_immut_put_sem; exact H_qp. }
-    rewrite in_flat_map, filter_In, In_list_to_set. split.
-    1:{ intros (e & H_e' & H_x). apply (In_counts _ _ _ (tri_of_canon _ _ _ _)) in H_e' as (k & _ & ->).
-        cbn [interp_expr interp_unop interp_binop interp_atom] in H_x. unfold get_local in H_x.
-        repeat first [ rewrite map.get_put_same in H_x | rewrite map.get_put_diff in H_x by discriminate ].
-        rewrite count_rec_n, count_rec_k, E_U in H_x. cbn [interp_binop apply_int_binop] in H_x.
-        destruct (negb _); [ | destruct H_x ].
-        destruct (dict_lookup k (uniq_entries [pk] rows)) as [ y | ] eqn:E_y; [ | destruct H_x ].
-        rewrite E_P in H_x. apply uniq_lookup_Some in E_y as [ H_y _ ].
-        destruct (interp_expr store (map.put env r y) P) as [ | [ | ] | | | | | | | | ] eqn:E_py;
-          cbn [interp_binop interp_atom set_insert] in H_x; try solve [ destruct H_x ].
-        unfold get_local in H_x. rewrite map.get_put_same in H_x.
-        destruct H_x as [ <- | [] ]. rewrite E_py. auto. }
-    1:{ intros [ H_x H_px ].
-        destruct (interp_expr store (map.put env r x) P) as [ | [ | ] | | | | | | | | ] eqn:E_px; try discriminate.
-        destruct (H_text x H_x) as [ sx E_sx ].
-        destruct (sim_cond_shared _ _ _ _ _ _ _ _ _ _ _ _ _ _ x sx qv H_nd H_rq H_tn E_q E_sx E_px) as (wd & H_wd & H_sh).
-        fold QS in H_sh.
-        set (WS := list_to_set (List.map VString (trigrams (pad wd)))) in H_sh.
-        set (k := row_key pk x).
-        set (m := List.length (filter (in_bucket D k) QS)).
-        assert (H_m : (List.length (filter (fun y => set_mem y WS) QS) <= m)%nat).
-        1:{ apply filter_length_le. intros y _ H_y. apply existsb_exists in H_y as (z & H_z & E_z).
-            apply value_eqb_eq in E_z. subst z. unfold WS in H_z. apply In_list_to_set, in_map_iff in H_z as (g & <- & H_g).
-            unfold in_bucket, D. rewrite tri_of_lookup.
-            assert (H_has : has_gram attr seps g x = true).
-            1:{ unfold has_gram. apply inb_true_iff. unfold row_grams. rewrite E_sx. apply in_flat_map. eauto. }
-            replace (existsb (has_gram attr seps g) rows) with true by (symmetry; apply existsb_exists; exists x; auto).
-            apply existsb_exists. exists k. split; [ | apply value_eqb_refl ].
-            apply In_list_to_set, in_map, filter_In. auto. }
-        assert (H_QS : (0 < List.length QS)%nat).
-        1:{ unfold QS. pose proof (trigrams_not_nil (pad qv) ltac:(rewrite length_pad; lia)) as H_tg.
-            destruct (trigrams (pad qv)); [ contradiction | cbn [List.map list_to_set fold_right] ].
-            destruct (set_insert _ _) eqn:E_si; [ apply set_insert_not_nil in E_si; contradiction | cbn [List.length]; lia ]. }
-        set (n0 := List.length (filter (fun y => set_mem y WS) QS)) in *. clearbody n0.
-        assert (H_qp0 : (0 < tn * Z.of_nat (List.length QS))%Z) by (apply Z.mul_pos_pos; lia).
-        assert (H_n0 : (0 < n0)%nat) by (destruct n0; [ cbn [Z.of_nat] in H_sh; lia | lia ]).
-        assert (H_td : (0 < td)%Z)
-          by (destruct (Z.le_gt_cases td 0); [ pose proof (Z.mul_nonneg_nonpos (Z.of_nat n0) td ltac:(lia) ltac:(lia)); lia | lia ]).
-        assert (H_pass : (tn * Z.of_nat (List.length QS) <= Z.of_nat m * td)%Z)
-          by (pose proof (Z.mul_le_mono_nonneg_r (Z.of_nat n0) (Z.of_nat m) td ltac:(lia) ltac:(lia)); lia).
-        assert (H_pos : (0 < m)%nat) by lia.
-        exists (count_rec k (VInt (Z.of_nat m))). split.
-        1: apply (In_counts _ _ _ (tri_of_canon _ _ _ _)); exists k; split; [ exact H_pos | reflexivity ].
-        assert (E_lk : dict_lookup k (uniq_entries [pk] rows) = Some x).
-        1:{ pose proof (uniq_lookup_filter [pk] k rows H_rnd) as E_f.
-            assert (H_in_f : In x (filter (fun v => value_eqb (row_key_on [pk] v) k) rows))
-              by (apply filter_In; split; [ exact H_x | apply value_eqb_refl ]).
-            rewrite E_f in H_in_f. destruct (dict_lookup _ _); [ destruct H_in_f as [ -> | [] ]; reflexivity | destruct H_in_f ]. }
-        cbn [interp_expr interp_unop interp_binop interp_atom]. unfold get_local.
-        repeat first [ rewrite map.get_put_same | rewrite map.get_put_diff by discriminate ].
-        rewrite count_rec_n, count_rec_k, E_U. cbn [interp_binop apply_int_binop].
-        replace (Z.ltb (Z.of_nat m * td) (tn * Z.of_nat (List.length QS))) with false by (symmetry; apply Z.ltb_ge; lia).
-        cbn [negb]. rewrite E_lk, E_P, E_px. cbn [interp_binop interp_atom set_insert]. unfold get_local.
-        rewrite map.get_put_same. left; reflexivity. }
+    destruct (interp_expr store env (substr_guard seps q)) as [ | [ | ] | | | | | | | | ] eqn:E_g; inversion H_gv; [ | reflexivity ].
+    clear H_gv.
+    destruct (has_key_sound _ _ _ store env H_key H_hold) as (rows & E_rows & H_rnd).
+    pose proof (type_sound _ _ _ _ H_l H_Gs H_Ge _ _ H_str H_env) as H_v. rewrite E_rows in H_v.
+    inversion H_v; subst.
+    lazymatch goal with H : Forall _ rows |- _ => rename H into H_rows end.
+    pose proof (typed_rows_text rows rt attr H_rwf H_rows H_a) as H_text. rewrite Forall_forall in H_text.
+    pose proof (type_sound _ _ _ _ H_q H_Gs H_Ge _ _ H_str H_env) as H_qv.
+    destruct (interp_expr store env q) as [ | | qv | | | | | | | ] eqn:E_q; inversion H_qv; subst.
+    set (QS := list_to_set (List.map VString (trigrams qv))).
+    unfold substr_guard in E_g. cbn [interp_expr interp_binop interp_unop interp_atom] in E_g. rewrite E_q in E_g.
+    cbn [interp_binop interp_unop apply_bool_binop] in E_g. fold QS in E_g.
+    injection E_g as E_g. apply Bool.andb_true_iff in E_g as [ E_len E_w ].
+    apply Z.ltb_lt in E_len. apply value_eqb_eq in E_w. injection E_w as E_w.
+    assert (E_words : words seps qv = [qv]).
+    1:{ destruct (words seps qv) as [ | w0 [ | w1 ws ] ]; cbn [List.map] in E_w; try discriminate.
+        injection E_w as ->. reflexivity. }
+    apply (interp_tri_probe store env _ (List.map VString (trigrams qv)) attr pk seps l rows); try assumption.
+    1: cbn [interp_expr interp_unop]; rewrite E_q; reflexivity.
+    intros x H_x E_px m H_m. fold QS in H_m |- *.
+    destruct (H_text x H_x) as [ sx E_sx ].
+    cbn [interp_expr interp_binop] in E_px. unfold get_local in E_px. rewrite map.get_put_same in E_px.
+    change (match x with VRecord l0 => record_proj attr l0 | _ => VUnit end) with (row_key attr x) in E_px.
+    rewrite <- (not_free_immut_put_sem q r store env x H_rq), E_q, E_sx in E_px.
+    cbn [interp_binop] in E_px.
+    destruct (String.index 0 qv sx) as [ n | ] eqn:E_i; [ | discriminate ].
+    destruct (index_decomp _ _ _ _ E_i) as (a & b & E_s).
+    rewrite filter_all in H_m.
+    1:{ split; lia. }
+    intros y H_y. unfold QS in H_y. apply In_list_to_set, in_map_iff in H_y as (g & <- & H_g').
+    destruct (trigrams_inside_word seps qv a b g (words_singleton__sep_free _ _ E_words)
+                (In_trigrams_nonempty _ _ H_g') H_g') as (w' & H_w' & H_gw).
+    cbn [gram_of]. unfold has_gram. apply inb_true_iff. unfold row_grams. rewrite E_sx, E_s.
+    apply in_flat_map. eauto.
   Qed.
 End WithMap4.
 

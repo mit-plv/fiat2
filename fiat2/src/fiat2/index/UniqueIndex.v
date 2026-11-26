@@ -607,6 +607,64 @@ Proof.
   rewrite IH. reflexivity.
 Qed.
 
+(* The stored unique index of the rows l on a key they are declared to have, if there is one *)
+Fixpoint uniq_scan_aux (ictx all : list invariant) (l : expr) : option expr :=
+  match ictx with
+  | nil => None
+  | IndexInv _ _ _ _ ti :: ictx =>
+      match uniq_fold_of ti with
+      | Some (ks, _) =>
+          if has_key all ks l then
+            match uniq_aux all ks l with
+            | Some aux => Some aux
+            | None => uniq_scan_aux ictx all l
+            end
+          else uniq_scan_aux ictx all l
+      | None => uniq_scan_aux ictx all l
+      end
+  | _ :: ictx => uniq_scan_aux ictx all l
+  end.
+
+(* A scan of rows with a key is a scan of the values of their index on it *)
+Definition uniq_scan_head (ictx : list invariant) (e : expr) : expr :=
+  match e with
+  | EUnop OBagOfList l =>
+      match uniq_scan_aux ictx ictx l with
+      | Some aux => EUnop ODictValues aux
+      | None => e
+      end
+  | _ => e
+  end.
+
+Lemma uniq_scan_aux_spec : forall ictx all l aux,
+    uniq_scan_aux ictx all l = Some aux -> exists ks, has_key all ks l = true /\ uniq_aux all ks l = Some aux.
+Proof.
+  induction ictx as [ | i ictx IH ]; cbn [uniq_scan_aux]; intros * H; [ discriminate | ].
+  destruct i; try (apply IH; exact H).
+  destruct (uniq_fold_of to_idx) as [ [ ks ? ] | ]; [ | apply IH; exact H ].
+  destruct (has_key all ks l) eqn:E_k; [ | apply IH; exact H ].
+  destruct (uniq_aux all ks l) eqn:E_a; [ injection H as ->; eauto | apply IH; exact H ].
+Qed.
+
+Lemma dict_insert_absent_perm : forall k v (d : list (value * value)),
+    dict_lookup k d = None -> Permutation (List.map snd (dict_insert k v d)) (v :: List.map snd d).
+Proof.
+  induction d as [ | [ k' v' ] d IH ]; cbn [dict_insert dict_lookup List.map snd]; intros H; [ reflexivity | ].
+  destruct (value_ltb k k'); [ reflexivity | ].
+  destruct (value_eqb k k') eqn:E; [ discriminate | ]. cbn [List.map snd].
+  rewrite (IH H). apply perm_swap.
+Qed.
+
+Lemma uniq_entries_values : forall ks rows,
+    NoDup (List.map (row_key_on ks) rows) -> Permutation (List.map snd (uniq_entries ks rows)) rows.
+Proof.
+  induction rows as [ | v rows IH ]; cbn [uniq_entries List.map]; intros H_nd; [ reflexivity | ].
+  inversion H_nd as [ | ? ? H_nin H_nd' ]; subst.
+  rewrite dict_insert_absent_perm; [ apply perm_skip, IH, H_nd' | ].
+  destruct (dict_lookup _ _) as [ r | ] eqn:E; [ exfalso | reflexivity ].
+  apply uniq_lookup_Some in E as [ H_r E_k ]. apply H_nin. rewrite <- E_k. apply in_map; exact H_r.
+Qed.
+
 Section WithMap.
   Context {tenv : map.map string type} {tenv_ok : map.ok tenv}.
   Context {locals : map.map string value} {locals_ok : map.ok locals}.
@@ -1249,5 +1307,45 @@ Section WithMap.
             rewrite map.get_put_same, (interp_key_at _ _ _ _ w) by (rewrite map.get_put_diff, map.get_put_same by discriminate; reflexivity).
             reflexivity. }
         rewrite fold_delete_dict, uniq_entries_delete_rows, (filter_rows_in _ _ _ _ H_rnd H_rs). reflexivity. }
+  Qed.
+
+  Definition uniq_scan_rule (ictx : list invariant) (_ : tenv) : expr -> expr := uniq_scan_head ictx.
+
+  Theorem uniq_scan_rule_sound : ictx_rule_sound (locals := locals) uniq_scan_rule.
+  Proof.
+    unfold ictx_rule_sound, preserve_ty, preserve_sem, uniq_scan_rule, uniq_scan_head.
+    intros ictx Gstore H_Gs H_ictx.
+    assert (H_ty : forall Genv l aux t, uniq_scan_aux ictx ictx l = Some aux -> type_of Gstore Genv l (TList t) ->
+                                        exists ks rt, t = TRecord rt /\ has_key ictx ks l = true /\
+                                                        type_of Gstore Genv aux (uniq_ty (key_ty rt ks) rt) /\
+                                                        forall store env, holds_all store ictx ->
+                                                                          interp_expr store env aux = uniq_of ks (interp_expr store env l)).
+    1:{ intros * E H_l. apply uniq_scan_aux_spec in E as (ks & H_k & E_a).
+        pose proof E_a as E_a'. apply uniq_aux_spec in E_a' as (tbl & id_path & aux_path & h & ti & H_in & H_ti & E_l & _).
+        rewrite Forall_forall in H_ictx.
+        subst l. destruct (index_inv_ty _ _ _ _ _ _ _ _ (H_ictx _ H_in) H_l) as (t_aux & _ & H_t).
+        destruct (uniq_fold_of_ty _ _ _ _ _ _ H_ti H_t) as (rt & H_h & _ & _).
+        inversion H_h; subst. rewrite map.get_put_same in *.
+        lazymatch goal with H : Some _ = Some _ |- _ => injection H as -> end.
+        exists ks, rt. split; [ reflexivity | split; [ exact H_k | ] ].
+        apply (uniq_aux_correct _ _ _ _ _ _ _ (proj2 (Forall_forall _ _) H_ictx) E_a H_l). }
+    split.
+    1:{ intros e t Genv _ H_Ge H_e. destruct e; try exact H_e. destruct o; try exact H_e.
+        destruct (uniq_scan_aux ictx ictx e) as [ aux | ] eqn:E; [ | exact H_e ].
+        inversion H_e; subst.
+        lazymatch goal with H : type_of_unop OBagOfList _ _ |- _ => inversion H; subst; clear H end.
+        lazymatch goal with H : type_of _ _ e (TList _) |- _ => rename H into H_l end.
+        destruct (H_ty _ _ _ _ E H_l) as (ks & rt & -> & _ & H_aux & _).
+        econstructor; [ constructor | exact H_aux ]. }
+    1:{ intros store H_h e t Genv env _ H_Ge H_e H_str H_env.
+        destruct e; try reflexivity. destruct o; try reflexivity.
+        destruct (uniq_scan_aux ictx ictx e) as [ aux | ] eqn:E; [ | reflexivity ].
+        inversion H_e; subst.
+        lazymatch goal with H : type_of_unop OBagOfList _ _ |- _ => inversion H; subst; clear H end.
+        lazymatch goal with H : type_of _ _ e (TList _) |- _ => rename H into H_l end.
+        destruct (H_ty _ _ _ _ E H_l) as (ks & rt & -> & H_k & _ & E_aux).
+        destruct (has_key_sound _ _ _ store env H_k H_h) as (rows & E_rows & H_rnd).
+        cbn [interp_expr]. rewrite (E_aux store env H_h), E_rows. cbn [uniq_of interp_unop].
+        f_equal. apply Permutation_list_to_bag_eq, uniq_entries_values, H_rnd. }
   Qed.
 End WithMap.

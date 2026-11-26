@@ -32,7 +32,7 @@ Variant rule :=
   | Guard | AnnotateCollection | PushDownCollection | SetFilterBag | KeyRecord | OrientEq
   | DictSnoc | FoldCons | DictDelete | DictRemove | DictUpdate | DictLookup | DictRead | RangeLookup | RangeWrite
   | UniqUpdate | UniqUpdateWhere | UniqDelete | UniqCrossDelete | UniqDeleteWhere | UniqLookup | UniqRead
-  | TriLookup | TriDelete | TriRead
+  | TriLookup | TriContains | TriDelete | TriRead | UniqScan
   | CreateIdxs (tbl : string) (ics : list index_choice).
 
 (* Rewrites that never slow a program down, all run in this order after the chosen rules *)
@@ -185,8 +185,10 @@ Section WithMap.
     | UniqLookup => uniq_lookup_rule
     | UniqRead => uniq_read_rule
     | TriLookup => tri_lookup_rule
+    | TriContains => tri_contains_rule
     | TriDelete => tri_delete_rule
     | TriRead => tri_read_rule
+    | UniqScan => uniq_scan_rule
     | CreateIdxs _ _ | UniqUpdate | UniqUpdateWhere => fun _ _ e => e
     end.
 
@@ -244,7 +246,7 @@ Section WithMap.
       try apply id_rule_sound; try apply guard_rule_sound; try apply dict_lookup_rule_sound;
       try apply dict_read_rule_sound; try apply range_lookup_rule_sound; try apply uniq_cross_delete_rule_sound; try apply uniq_delete_where_rule_sound;
       try apply uniq_lookup_rule_sound;
-      try apply uniq_read_rule_sound; try apply tri_lookup_rule_sound; try apply tri_delete_rule_sound;
+      try apply uniq_read_rule_sound; try apply tri_lookup_rule_sound; try apply tri_contains_rule_sound; try apply uniq_scan_rule_sound; try apply tri_delete_rule_sound;
       try apply tri_read_rule_sound; apply expr_transf__ictx_rule_sound.
     1: apply annotate_collection_sound.
     1: apply push_down_collection_sound.
