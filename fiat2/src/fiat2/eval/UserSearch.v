@@ -1,0 +1,170 @@
+(* Inspired by: jenkinsci/jenkins core/src/main/java/hudson/search/CollectionSearchIndex.java:64
+     @ 81dc9a3e13a3ec4c4f74bedb772e3382b8de0760; the users at core/src/main/java/jenkins/model/Jenkins.java:2438
+     and core/src/main/java/hudson/model/User.java:1106
+   Motivation: Jenkins' search box suggests the users whose display name contains the typed token, by a scan of
+     all users (CollectionSearchIndex.java:64-76, for users at Jenkins.java:2438; the display name is the full
+     name, User.java:757), and finds a user by id through the map the user registry keeps by id (:1106), which
+     a user is put into if absent (:1197) and removed from (:1189). Here the substring read is answered from a
+     trigram index on the whole name, as pg_trgm answers a LIKE '%token%' from one: the users having all of
+     the token's trigrams are candidates, each rechecked, and a token shorter than three characters, which has
+     no trigram, is answered by a scan. The case folding of the token and the names (:65-71) and the id order
+     of the results (User.java:694) are left out.
+   Patterns: unique-key check on insert; delete by a unique attribute; point lookup by a unique attribute;
+     substring lookup by a text attribute; several indexes on one table; table replaced by its indexes.
+   Expected: a token with a trigram is looked up in the buckets of its trigrams, and the users of the keys in
+     all of them are read through the index on id and rechecked; a shorter token scans the index on id; the
+     find is a probe; every write maintains both indexes incrementally, and the list is erased. *)
+
+Require Import fiat2.Language fiat2.Value fiat2.Interpret fiat2.TypeSystem fiat2.TypeSound fiat2.Utils fiat2.Invariant
+  fiat2.constraint.Surface fiat2.constraint.KeyCheck fiat2.index.UniqueIndex fiat2.index.TrigramIndex fiat2.FlatmapForms
+  fiat2.pipeline.Pipeline fiat2.eval.Run.
+Require Import coqutil.Map.Interface coqutil.Map.SortedListString coqutil.Datatypes.Result.
+From Stdlib Require Import String List ZArith.
+Import ListNotations.
+Open Scope string_scope.
+
+Definition tenv := SortedListString.map type.
+
+Definition row_tl := [("id", TString); ("name", TString)].
+
+Definition row_ty := TRecord row_tl.
+
+Definition query_ty := TRecord [("id", TString); ("name", TString); ("op", TString); ("token", TString)].
+
+Definition Gstore : tenv := map.put map.empty "out" (TList (TSet row_ty)).
+
+Definition Genv : tenv := map.put map.empty "queries" (TList query_ty).
+
+Definition field (f : string) := EAccess (EVar "q") f.
+
+Definition op_is (op : string) := EBinop OEq (field "op") (EAtom (AString op)).
+
+Definition row_of_query := ERecord [("id", field "id"); ("name", field "name")].
+
+Definition users_where (p : expr) := EUnop OSetOfList (flatmap_filter_list (ELoc "users") "u" p "u" None None).
+
+Definition contains_token := EBinop OStrContains (EAccess (EVar "u") "name") (field "token").
+
+Definition emit (e : expr) := SAssign "out" (EBinop OCons e (ELoc "out")) SSkip.
+
+Definition source : scommand :=
+  SLetConstrained "users" row_ty [("_r", erase_annot (unique_cond "users" ["id"] row_ty))]
+    (SForeach (EVar "queries") "q"
+       (SIf (op_is "add") (SAssign "users" (EBinop OCons row_of_query (ELoc "users")) SSkip)
+       (SIf (op_is "remove")
+          (SAssign "users"
+             (flatmap_filter_list (ELoc "users") "u" (EUnop ONot (EBinop OEq (EAccess (EVar "u") "id") (field "id"))) "u"
+                None None) SSkip)
+       (SIf (op_is "find") (emit (users_where (EBinop OEq (EAccess (EVar "u") "id") (field "token"))))
+       (SIf (op_is "suggest") (emit (users_where contains_token))
+          SSkip))))).
+
+Definition rules : list rule :=
+  [ Guard; CreateIdxs "users" [UniqIdx ["id"]; TriIdx "name" "id" ""];
+    FoldCons; UniqDelete; TriDelete; AnnotateCollection; PushDownCollection; TriContains; SetFilterBag; UniqLookup;
+    UniqScan; UniqRead; TriRead ].
+
+Definition annotated := {| program := source; passes := rules; erasures := [("users", "tbl")] |}.
+
+Definition idx_at (tag : string) := EAccess (EAccess (ELoc "users") "idx") tag.
+
+Definition row_t := Some row_ty.
+
+Definition dispatch (op : string) (c1 c2 : command) := CIf (op_is op) c1 c2.
+
+Definition write (i0 i1 : expr) := CAssign "users" (ERecord [("idx", ERecord [("idx0", i0); ("idx1", i1)])]).
+
+Definition emitted (e : expr) := CAssign "out" (EBinop OCons e (ELoc "out")).
+
+Definition key_guard :=
+  ELet row_of_query "_pk_row"
+    (EBinop OEq
+       (EOptMatch (EBinop OLookup (idx_at "idx0") (EAccess (EVar "_pk_row") "id")) (EAtom (AEmptyBag None)) "_r"
+          (EBinop OBagInsert (EAtom (AEmptyBag None)) (EVar "_r")))
+       (EAtom (AEmptyBag None))).
+
+Definition insert_into (tag : string) (body : expr) := ELet (idx_at tag) "_acc" (ELet row_of_query "_tup" body).
+
+Definition probe :=
+  ELet (EUnop OSetOfList (EUnop OTrigrams (field "token"))) "_qs"
+    (EFlatmap LikeSet (EUnop OSetOfBag (EUnop ODictValues (counts (EVar "_qs") (idx_at "idx1")))) "_e"
+       (EIf (EUnop ONot (EBinop OLess (EBinop OTimes (EAccess (EVar "_e") "n") (EAtom (AInt 1)))
+                           (EBinop OTimes (EAtom (AInt 1)) (EUnop OSetSize (EVar "_qs")))))
+          (EOptMatch (EBinop OLookup (idx_at "idx0") (EAccess (EVar "_e") "k")) (EAtom (AEmptySet None)) "u"
+             (EIf contains_token (EBinop OSetInsert (EAtom (AEmptySet None)) (EVar "u")) (EAtom (AEmptySet None))))
+          (EAtom (AEmptySet None)))).
+
+Definition scan :=
+  EUnop OSetOfBag (flatmap_filter_bag (EUnop ODictValues (idx_at "idx0")) "u" contains_token "u" row_t row_t).
+
+Definition target : command :=
+  CLetMut
+    (ERecord [("idx", ERecord [("idx0", uniq_fold ["id"] (EAtom (ANil row_t)));
+                               ("idx1", tri_fold "name" "id" "" (EAtom (ANil row_t)))])])
+    "users"
+    (Some (TRecord [("idx", TRecord [("idx0", uniq_ty TString row_tl); ("idx1", tri_ty TString)])]))
+    nil
+    (CForeach (EVar "queries") "q"
+       (dispatch "add"
+          (CIf key_guard (write (insert_into "idx0" (uniq_body ["id"] "_tup" "_acc")) (insert_into "idx1" (tri_body "name" "id" "")))
+             CSkip)
+       (dispatch "remove"
+          (write (EBinop ODelete (idx_at "idx0") (field "id"))
+             (EOptMatch (EBinop OLookup (idx_at "idx0") (field "id")) (idx_at "idx1") "_r"
+                (tri_remove "name" "id" "" (idx_at "idx1"))))
+       (dispatch "find"
+          (emitted
+             (EUnop OSetOfBag
+                (EOptMatch (EBinop OLookup (idx_at "idx0") (field "token")) (EAtom (AEmptyBag None)) "_r"
+                   (EBinop OBagInsert (EAtom (AEmptyBag None)) (EVar "_r")))))
+       (dispatch "suggest" (emitted (EIf (substr_guard "" (field "token")) probe scan))
+          CSkip))))).
+
+Example compiled : compile_anno Gstore Genv annotated = Success target.
+Proof. reflexivity. Qed.
+
+Definition locals := SortedListString.map value.
+
+#[local] Instance tenv_ok : map.ok tenv := SortedListString.ok type.
+
+#[local] Instance locals_ok : map.ok locals := SortedListString.ok value.
+
+Theorem target_sound :
+  well_typed Gstore Genv target /\
+    forall store env : locals, locals_wf Gstore store -> locals_wf Genv env ->
+      interp_command store env target = interp_command store env (elab nil source).
+Proof.
+  apply (compile_anno_sound Gstore Genv annotated); [ | | exact compiled ];
+    apply tenv_wf_step; try apply tenv_wf_empty; apply type_wf_comp_sound; reflexivity.
+Qed.
+
+(* A run: a token is found inside a name and across its blank; a duplicate id is rejected; a two-letter
+   token, which has no trigram, and the empty token are answered by the scan; a removed user is no longer
+   found *)
+Definition q (op id name token : string) := vrec [("id", vstr id); ("name", vstr name); ("op", vstr op); ("token", vstr token)].
+
+Definition user (id name : string) := vrec [("id", vstr id); ("name", vstr name)].
+
+Definition suggest (token : string) := q "suggest" "" "" token.
+
+Definition run_queries :=
+  [ q "add" "alice" "Alice Smith" ""; q "add" "bob" "Bob Smithers" ""; q "add" "carol" "Carol Jones" "";
+    q "add" "bob" "Robert" ""; suggest "Smith"; suggest "mith"; suggest "e S"; suggest "Jo"; suggest "";
+    suggest "xyz"; q "find" "" "" "carol"; q "remove" "alice" "" ""; suggest "Smith"; q "find" "" "" "alice" ].
+
+Definition expected :=
+  [ vset [user "alice" "Alice Smith"; user "bob" "Bob Smithers"];
+    vset [user "alice" "Alice Smith"; user "bob" "Bob Smithers"];
+    vset [user "alice" "Alice Smith"];
+    vset [user "carol" "Carol Jones"];
+    vset [user "alice" "Alice Smith"; user "bob" "Bob Smithers"; user "carol" "Carol Jones"];
+    vset [];
+    vset [user "carol" "Carol Jones"];
+    vset [user "bob" "Bob Smithers"];
+    vset [] ].
+
+Example source_run : outputs (elab nil source) run_queries = expected.
+Proof. vm_compute. reflexivity. Qed.
+
+Example target_run : outputs target run_queries = expected.
+Proof. vm_compute. reflexivity. Qed.

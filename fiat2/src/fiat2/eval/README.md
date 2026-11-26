@@ -42,6 +42,7 @@ output location `out`. Experiments scale by the generated queries: the initial a
 | group lookup by an attribute | a read selects the rows whose attribute, not unique, equals a given value |
 | range lookup by an attribute | a read selects the rows whose attribute lies between given bounds |
 | fuzzy lookup by a text attribute | a read selects the rows some word of whose text attribute is similar enough to a given text, by shared trigrams |
+| substring lookup by a text attribute | a read selects the rows whose text attribute contains a given text |
 | join through a foreign key | a read gives, for each row it selects from one table, the rows of another table that refer to it |
 | update by a unique attribute | a write changes the row whose unique attribute equals a given value |
 | update by an attribute | a write changes the rows whose attribute, not unique, equals a given value |
@@ -65,3 +66,4 @@ output location `out`. Experiments scale by the generated queries: the initial a
 | `WindowStore.v` | Kafka Streams `InMemoryWindowStore.java` | range lookup by an attribute; delete by a range of an attribute; table replaced by its indexes |
 | `FuzzySearch.v` | Wagtail modelsearch `postgres.py` | unique-key check on insert; delete by a unique attribute; fuzzy lookup by a text attribute; table replaced by its indexes |
 | `TargetResolution.v` | Home Assistant `target.py` | unique-key check on insert; foreign-key check on insert; group lookup by an attribute; join through a foreign key; update by a unique attribute; update of referenced rows; delete by a unique attribute; several indexes on one table; table replaced by its indexes |
+| `UserSearch.v` | Jenkins `CollectionSearchIndex.java` | unique-key check on insert; delete by a unique attribute; point lookup by a unique attribute; substring lookup by a text attribute; several indexes on one table; table replaced by its indexes |
