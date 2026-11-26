@@ -4,15 +4,16 @@
      common, at least 0.3 (:63, :744, :775), each word padded with two blanks in front and one behind
      before its trigrams are taken. Entries are added and removed as objects are saved and deleted, keyed
      by object id. The project builds a GIN trigram index on the title (enable_trigram.py), the kind of
-     index pg_trgm answers such a filter from: the entries sharing a trigram with the query are candidates,
-     and each is rechecked. Here the whole words are compared, where pg_trgm's word similarity may also
-     match the inside of a word, words are separated by blanks only, the threshold is the exact 3/10, and
-     the ranking of the results is left out.
+     index pg_trgm answers such a filter from: an entry is a candidate when it has enough of the query's
+     trigrams for the threshold to be reachable (gin_trgm_consistent), and each candidate is rechecked.
+     Here the whole words are compared, where pg_trgm's word similarity may also match the inside of a
+     word, words are separated by blanks only, the threshold is the exact 3/10, and the ranking of the
+     results is left out.
    Patterns: unique-key check on insert; delete by a unique attribute; fuzzy lookup by a text attribute;
      table replaced by its indexes.
-   Expected: the fuzzy lookup reads the trigram index's buckets of the query's trigrams and rechecks the
-     entries of their keys, read through the index on id; every write maintains both indexes
-     incrementally, and the list is erased. *)
+   Expected: the fuzzy lookup counts, for each key in the trigram index's buckets of the query's trigrams,
+     the buckets it is in, and rechecks only the entries of the keys in enough of them, read through the
+     index on id; every write maintains both indexes incrementally, and the list is erased. *)
 
 Require Import fiat2.Language fiat2.Value fiat2.Interpret fiat2.TypeSystem fiat2.TypeSound fiat2.Utils fiat2.Invariant
   fiat2.constraint.Surface fiat2.constraint.KeyCheck fiat2.index.UniqueIndex fiat2.index.TrigramIndex fiat2.FlatmapForms
@@ -95,9 +96,13 @@ Definition target : command :=
        (dispatch "search"
           (CAssign "out"
              (EBinop OCons
-                (EFlatmap LikeSet (cands (field "qtext") (idx_at "idx1")) "_k"
-                   (EOptMatch (EBinop OLookup (idx_at "idx0") (EVar "_k")) (EAtom (AEmptySet None)) "e"
-                      (EIf similar (EBinop OSetInsert (EAtom (AEmptySet None)) (EVar "e")) (EAtom (AEmptySet None)))))
+                (ELet (EUnop OSetOfList (EUnop OTrigrams (pad_expr (field "qtext")))) "_qs"
+                   (EFlatmap LikeSet (EUnop OSetOfBag (EUnop ODictValues (counts (EVar "_qs") (idx_at "idx1")))) "_e"
+                      (EIf (EUnop ONot (EBinop OLess (EBinop OTimes (EAccess (EVar "_e") "n") (EAtom (AInt 10)))
+                                          (EBinop OTimes (EAtom (AInt 3)) (EUnop OSetSize (EVar "_qs")))))
+                         (EOptMatch (EBinop OLookup (idx_at "idx0") (EAccess (EVar "_e") "k")) (EAtom (AEmptySet None)) "e"
+                            (EIf similar (EBinop OSetInsert (EAtom (AEmptySet None)) (EVar "e")) (EAtom (AEmptySet None))))
+                         (EAtom (AEmptySet None)))))
                 (ELoc "out")))
           CSkip)))).
 
