@@ -11,7 +11,7 @@
      the live start times, a put inserts into the index, and the list is erased. *)
 
 Require Import fiat2.Language fiat2.Value fiat2.Interpret fiat2.TypeSystem fiat2.TypeSound fiat2.Utils fiat2.Invariant fiat2.constraint.Surface
-  fiat2.index.DictIndex fiat2.FlatmapForms fiat2.pipeline.Pipeline.
+  fiat2.index.DictIndex fiat2.FlatmapForms fiat2.pipeline.Pipeline fiat2.eval.Run.
 Require Import coqutil.Map.Interface coqutil.Map.SortedListString coqutil.Datatypes.Result.
 From Stdlib Require Import String List ZArith.
 Import ListNotations.
@@ -99,3 +99,34 @@ Proof.
   apply (compile_anno_sound Gstore Genv annotated); [ | | exact compiled ];
     apply tenv_wf_step; try apply tenv_wf_empty; apply type_wf_comp_sound; reflexivity.
 Qed.
+
+(* A run: a duplicate put is kept, the upper bound of a fetch is exclusive, an empty range reads nothing,
+   expiry drops the windows that start before the oldest live time, and a later put may start before it *)
+Definition q (op key : string) (start : Z) (value : string) (from until min_live : Z) :=
+  vrec [("from", VInt from); ("key", vstr key); ("min_live", VInt min_live); ("op", vstr op); ("start", VInt start);
+        ("until", VInt until); ("value", vstr value)].
+
+Definition put (key : string) (start : Z) (value : string) := q "put" key start value 0 0 0.
+
+Definition fetch (from until : Z) := q "fetch_all" "" 0 "" from until 0.
+
+Definition expire (min_live : Z) := q "expire" "" 0 "" 0 0 min_live.
+
+Definition window (key : string) (start : Z) (value : string) := vrec [("key", vstr key); ("start", VInt start); ("value", vstr value)].
+
+Definition run_queries :=
+  [ put "k1" 10 "a"; put "k1" 20 "b"; put "k2" 10 "c"; put "k1" 10 "a"; fetch 10 20; fetch 15 30;
+    expire 15; fetch 0 100; put "k3" 5 "d"; fetch 0 10; fetch 20 20 ].
+
+Definition expected :=
+  [ vbag [window "k1" 10 "a"; window "k2" 10 "c"; window "k1" 10 "a"];
+    vbag [window "k1" 20 "b"];
+    vbag [window "k1" 20 "b"];
+    vbag [window "k3" 5 "d"];
+    vbag [] ].
+
+Example source_run : outputs (elab nil source) run_queries = expected.
+Proof. vm_compute. reflexivity. Qed.
+
+Example target_run : outputs target run_queries = expected.
+Proof. vm_compute. reflexivity. Qed.

@@ -21,7 +21,7 @@
      six indexes incrementally, and both lists are erased. *)
 
 Require Import fiat2.Language fiat2.Value fiat2.Interpret fiat2.TypeSystem fiat2.TypeSound fiat2.Utils fiat2.Invariant fiat2.constraint.Surface fiat2.constraint.KeyCheck
-  fiat2.index.UniqueIndex fiat2.index.DictIndex fiat2.index.Cleanup fiat2.FlatmapForms fiat2.KeyForms fiat2.pipeline.Pipeline.
+  fiat2.index.UniqueIndex fiat2.index.DictIndex fiat2.index.Cleanup fiat2.FlatmapForms fiat2.KeyForms fiat2.pipeline.Pipeline fiat2.eval.Run.
 Require Import coqutil.Map.Interface coqutil.Map.SortedListString coqutil.Datatypes.Result.
 From Stdlib Require Import String List ZArith.
 Import ListNotations.
@@ -266,3 +266,59 @@ Proof.
   apply (compile_anno_sound Gstore Genv annotated); [ | | exact compiled ];
     apply tenv_wf_step; try apply tenv_wf_empty; apply type_wf_comp_sound; reflexivity.
 Qed.
+
+(* A run: a duplicate triple or entity id is rejected, as is an entity of a missing config entry; clearing an
+   area moves its entities to no area; removing a config entry removes its entities, after which an entity
+   of that entry is rejected *)
+Definition no_query :=
+  [("area_id", vnone); ("config_entry_id", vnone); ("device_id", vnone); ("domain", vstr ""); ("entity_id", vstr "");
+   ("entry_domain", vstr ""); ("entry_id", vstr ""); ("platform", vstr ""); ("unique_id", vstr "")].
+
+Definition q (op : string) (fs : list (string * value)) :=
+  vrec (("op", vstr op) :: fs ++ filter (fun f => negb (existsb (fun g => String.eqb (fst f) (fst g)) fs)) no_query).
+
+Definition ent_fields (eid dom plat uid : string) (entry dev area : value) :=
+  [("area_id", area); ("config_entry_id", entry); ("device_id", dev); ("domain", vstr dom); ("entity_id", vstr eid);
+   ("platform", vstr plat); ("unique_id", vstr uid)].
+
+Definition create (eid dom plat uid : string) (entry dev area : value) := q "create" (ent_fields eid dom plat uid entry dev area).
+
+Definition ent (eid dom plat uid : string) (entry dev area : value) := vrec (ent_fields eid dom plat uid entry dev area).
+
+Definition run_queries :=
+  [ q "add_config_entry" [("entry_id", vstr "e1"); ("entry_domain", vstr "hue")];
+    create "light.a" "light" "hue" "u1" (vsome "e1") (vsome "d1") (vsome "kitchen");
+    create "light.b" "light" "hue" "u2" (vsome "e1") (vsome "d1") (vsome "kitchen");
+    create "light.c" "light" "hue" "u1" (vsome "e1") vnone vnone;
+    create "sensor.x" "sensor" "zha" "z1" (vsome "e9") vnone vnone;
+    create "sensor.y" "sensor" "zha" "z1" vnone vnone (vsome "kitchen");
+    create "sensor.y" "sensor" "zha" "z2" vnone vnone vnone;
+    q "by_triple" [("domain", vstr "light"); ("platform", vstr "hue"); ("unique_id", vstr "u1")];
+    q "by_area" [("area_id", vsome "kitchen")];
+    q "update" [("entity_id", vstr "light.b"); ("area_id", vsome "bedroom")];
+    q "area_removed" [("area_id", vsome "kitchen")];
+    q "by_area" [("area_id", vnone)];
+    q "by_area" [("area_id", vsome "bedroom")];
+    q "remove_config_entry" [("entry_id", vstr "e1")];
+    q "by_device" [("device_id", vsome "d1")];
+    q "by_entity_id" [("entity_id", vstr "sensor.y")];
+    create "light.d" "light" "hue" "u4" (vsome "e1") vnone vnone;
+    q "by_config_entry" [("config_entry_id", vsome "e1")] ].
+
+Definition expected :=
+  [ vbag [ent "light.a" "light" "hue" "u1" (vsome "e1") (vsome "d1") (vsome "kitchen")];
+    vbag [ent "light.a" "light" "hue" "u1" (vsome "e1") (vsome "d1") (vsome "kitchen");
+          ent "light.b" "light" "hue" "u2" (vsome "e1") (vsome "d1") (vsome "kitchen");
+          ent "sensor.y" "sensor" "zha" "z1" vnone vnone (vsome "kitchen")];
+    vbag [ent "light.a" "light" "hue" "u1" (vsome "e1") (vsome "d1") vnone;
+          ent "sensor.y" "sensor" "zha" "z1" vnone vnone vnone];
+    vbag [ent "light.b" "light" "hue" "u2" (vsome "e1") (vsome "d1") (vsome "bedroom")];
+    vbag [];
+    vbag [ent "sensor.y" "sensor" "zha" "z1" vnone vnone vnone];
+    vbag [] ].
+
+Example source_run : outputs (elab nil source) run_queries = expected.
+Proof. vm_compute. reflexivity. Qed.
+
+Example target_run : outputs target run_queries = expected.
+Proof. vm_compute. reflexivity. Qed.

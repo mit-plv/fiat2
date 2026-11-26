@@ -14,7 +14,7 @@
      bucket when it empties, and the list is erased. *)
 
 Require Import fiat2.Language fiat2.Value fiat2.Interpret fiat2.TypeSystem fiat2.TypeSound fiat2.Utils fiat2.Invariant fiat2.constraint.Surface fiat2.constraint.KeyCheck
-  fiat2.index.UniqueIndex fiat2.index.DictIndex fiat2.FlatmapForms fiat2.pipeline.Pipeline.
+  fiat2.index.UniqueIndex fiat2.index.DictIndex fiat2.FlatmapForms fiat2.pipeline.Pipeline fiat2.eval.Run.
 Require Import coqutil.Map.Interface coqutil.Map.SortedListString coqutil.Datatypes.Result.
 From Stdlib Require Import String List ZArith.
 Import ListNotations.
@@ -118,3 +118,30 @@ Proof.
   apply (compile_anno_sound Gstore Genv annotated); [ | | exact compiled ];
     apply tenv_wf_step; try apply tenv_wf_empty; apply type_wf_comp_sound; reflexivity.
 Qed.
+
+(* A run: an update replaces the object with its key, also across namespaces, and a delete of a missing key
+   changes nothing *)
+Definition q (op key ns obj : string) := vrec [("key", vstr key); ("namespace", vstr ns); ("object", vstr obj); ("op", vstr op)].
+
+Definition item (key ns obj : string) := vrec [("key", vstr key); ("namespace", vstr ns); ("object", vstr obj)].
+
+Definition run_queries :=
+  [ q "update" "default/a" "default" "v1"; q "update" "kube/b" "kube" "v1"; q "update" "default/c" "default" "v1";
+    q "by_namespace" "" "default" ""; q "update" "default/a" "default" "v2"; q "get" "default/a" "" "";
+    q "update" "default/c" "kube" "v2"; q "by_namespace" "" "default" ""; q "by_namespace" "" "kube" "";
+    q "delete" "default/a" "" ""; q "by_namespace" "" "default" ""; q "delete" "missing/x" "" "";
+    q "get" "kube/b" "" "" ].
+
+Definition expected :=
+  [ vbag [item "default/a" "default" "v1"; item "default/c" "default" "v1"];
+    vbag [item "default/a" "default" "v2"];
+    vbag [item "default/a" "default" "v2"];
+    vbag [item "kube/b" "kube" "v1"; item "default/c" "kube" "v2"];
+    vbag [];
+    vbag [item "kube/b" "kube" "v1"] ].
+
+Example source_run : outputs (elab nil source) run_queries = expected.
+Proof. vm_compute. reflexivity. Qed.
+
+Example target_run : outputs target run_queries = expected.
+Proof. vm_compute. reflexivity. Qed.

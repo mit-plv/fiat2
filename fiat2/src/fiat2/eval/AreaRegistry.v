@@ -15,7 +15,7 @@
      incrementally, and the list is erased. *)
 
 Require Import fiat2.Language fiat2.Value fiat2.Interpret fiat2.TypeSystem fiat2.TypeSound fiat2.Utils fiat2.Invariant fiat2.constraint.Surface fiat2.constraint.KeyCheck
-  fiat2.index.UniqueIndex fiat2.index.DictIndex fiat2.FlatmapForms fiat2.pipeline.Pipeline.
+  fiat2.index.UniqueIndex fiat2.index.DictIndex fiat2.FlatmapForms fiat2.pipeline.Pipeline fiat2.eval.Run.
 Require Import coqutil.Map.Interface coqutil.Map.SortedListString coqutil.Datatypes.Result.
 From Stdlib Require Import String List ZArith.
 Import ListNotations.
@@ -181,3 +181,30 @@ Proof.
   apply (compile_anno_sound Gstore Genv annotated); [ | | exact compiled ];
     apply tenv_wf_step; try apply tenv_wf_empty; apply type_wf_comp_sound; reflexivity.
 Qed.
+
+(* A run: a duplicate name is rejected on create and on update, clearing a floor moves its areas to no
+   floor, which a read by the absent floor finds, and a deleted area is gone from every read *)
+Definition q (op id name : string) (floor : value) :=
+  vrec [("floor", floor); ("id", vstr id); ("name", vstr name); ("op", vstr op)].
+
+Definition area (id name : string) (floor : value) := vrec [("floor", floor); ("id", vstr id); ("name", vstr name)].
+
+Definition run_queries :=
+  [ q "create" "kitchen" "Kitchen" (vsome "g"); q "create" "bed" "Bedroom" (vsome "u");
+    q "create" "hall" "Hall" (vsome "g"); q "create" "k2" "Kitchen" vnone;
+    q "by_floor" "" "" (vsome "g"); q "update" "hall" "Bedroom" (vsome "g"); q "update" "hall" "Lobby" (vsome "u");
+    q "by_floor" "" "" (vsome "u"); q "floor_removed" "" "" (vsome "u"); q "by_floor" "" "" vnone;
+    q "by_name" "" "Lobby" vnone; q "delete" "kitchen" "" vnone; q "by_id" "kitchen" "" vnone;
+    q "by_floor" "" "" (vsome "g") ].
+
+Definition expected :=
+  [ vbag [area "kitchen" "Kitchen" (vsome "g"); area "hall" "Hall" (vsome "g")];
+    vbag [area "bed" "Bedroom" (vsome "u"); area "hall" "Lobby" (vsome "u")];
+    vbag [area "bed" "Bedroom" vnone; area "hall" "Lobby" vnone];
+    vbag [area "hall" "Lobby" vnone]; vbag []; vbag [] ].
+
+Example source_run : outputs (elab nil source) run_queries = expected.
+Proof. vm_compute. reflexivity. Qed.
+
+Example target_run : outputs target run_queries = expected.
+Proof. vm_compute. reflexivity. Qed.

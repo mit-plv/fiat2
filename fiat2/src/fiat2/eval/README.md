@@ -22,7 +22,9 @@ Patterns:    names from the catalogue below
 Expected:    what the compiler should do, in words
 ```
 
-followed by the source program, its annotated program, and an `Example` pinning the compiler's output.
+followed by the source program, its annotated program, an `Example` pinning the compiler's output, and a
+run: a few queries exercising every operation and its edge cases, with the outputs written by hand and
+checked for both the source and the compiled program (`Run.v`).
 
 Each program is a loop over an input list `queries`, each query a record with an `op` tag and its
 parameters, dispatching to one read or write; tables start empty, and reads emit their results into an

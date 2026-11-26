@@ -17,7 +17,7 @@
 
 Require Import fiat2.Language fiat2.Value fiat2.Interpret fiat2.TypeSystem fiat2.TypeSound fiat2.Utils fiat2.Invariant
   fiat2.constraint.Surface fiat2.constraint.KeyCheck fiat2.index.UniqueIndex fiat2.index.TrigramIndex fiat2.FlatmapForms
-  fiat2.pipeline.Pipeline.
+  fiat2.pipeline.Pipeline fiat2.eval.Run.
 Require Import coqutil.Map.Interface coqutil.Map.SortedListString coqutil.Datatypes.Result.
 From Stdlib Require Import String List ZArith.
 Import ListNotations.
@@ -123,3 +123,29 @@ Proof.
   apply (compile_anno_sound Gstore Genv annotated); [ | | exact compiled ];
     apply tenv_wf_step; try apply tenv_wf_empty; apply type_wf_comp_sound; reflexivity.
 Qed.
+
+(* A run, with the similarity of the query and a word as shared / (query + word - shared) trigrams:
+   "postgress" (10 trigrams) matches "postgres" (9, 8 shared: 8/11) but not "postman" (8, 4 shared: 4/14,
+   just under 3/10, though in enough buckets to be rechecked); "postmen" (8) matches "postman" (5/11) and
+   "postgres" (4/13, just over); a duplicate id is rejected, and a removed entry is no longer found *)
+Definition q (op id title qtext : string) := vrec [("id", vstr id); ("op", vstr op); ("qtext", vstr qtext); ("title", vstr title)].
+
+Definition entry (id title : string) := vrec [("id", vstr id); ("title", vstr title)].
+
+Definition run_queries :=
+  [ q "add" "1" "postgres tuning" ""; q "add" "2" "postman guide" ""; q "add" "3" "pizza recipes" "";
+    q "add" "1" "other" ""; q "search" "" "" "postgress"; q "search" "" "" "postmen"; q "search" "" "" "xyz";
+    q "remove" "1" "" ""; q "search" "" "" "postmen"; q "search" "" "" "other" ].
+
+Definition expected :=
+  [ vset [entry "1" "postgres tuning"];
+    vset [entry "1" "postgres tuning"; entry "2" "postman guide"];
+    vset [];
+    vset [entry "2" "postman guide"];
+    vset [] ].
+
+Example source_run : outputs (elab nil source) run_queries = expected.
+Proof. vm_compute. reflexivity. Qed.
+
+Example target_run : outputs target run_queries = expected.
+Proof. vm_compute. reflexivity. Qed.

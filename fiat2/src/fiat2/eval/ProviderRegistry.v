@@ -14,7 +14,7 @@
      incrementally, and the list is erased. *)
 
 Require Import fiat2.Language fiat2.Value fiat2.Interpret fiat2.TypeSystem fiat2.TypeSound fiat2.Utils fiat2.Invariant fiat2.constraint.Surface fiat2.constraint.KeyCheck
-  fiat2.index.UniqueIndex fiat2.FlatmapForms fiat2.pipeline.Pipeline.
+  fiat2.index.UniqueIndex fiat2.FlatmapForms fiat2.pipeline.Pipeline fiat2.eval.Run.
 Require Import coqutil.Map.Interface coqutil.Map.SortedListString coqutil.Datatypes.Result.
 From Stdlib Require Import String List ZArith.
 Import ListNotations.
@@ -154,3 +154,26 @@ Proof.
   apply (compile_anno_sound Gstore Genv annotated); [ | | exact compiled ];
     apply tenv_wf_step; try apply tenv_wf_empty; apply type_wf_comp_sound; reflexivity.
 Qed.
+
+(* A run: duplicate ids and aliases are rejected on add and on rename, a rename to the alias a row already has
+   is kept, a rename of a missing id changes nothing, and a removed alias can be taken again *)
+Definition q (op id alias name : string) :=
+  vrec [("alias", vstr alias); ("id", vstr id); ("name", vstr name); ("op", vstr op)].
+
+Definition prov (id alias name : string) := vrec [("alias", vstr alias); ("id", vstr id); ("name", vstr name)].
+
+Definition run_queries :=
+  [ q "add" "a1" "x" "N1"; q "add" "a2" "y" "N2"; q "add" "a3" "x" "N3"; q "add" "a1" "z" "N4";
+    q "by_alias" "" "x" ""; q "rename" "a2" "x" ""; q "rename" "a2" "w" ""; q "by_alias" "" "y" "";
+    q "by_alias" "" "w" ""; q "remove" "a1" "" ""; q "by_id" "a1" "" ""; q "add" "a3" "x" "N3";
+    q "rename" "a3" "x" ""; q "by_alias" "" "x" ""; q "rename" "a9" "v" ""; q "by_id" "a2" "" "" ].
+
+Definition expected :=
+  [ vbag [prov "a1" "x" "N1"]; vbag []; vbag [prov "a2" "w" "N2"]; vbag []; vbag [prov "a3" "x" "N3"];
+    vbag [prov "a2" "w" "N2"] ].
+
+Example source_run : outputs (elab nil source) run_queries = expected.
+Proof. vm_compute. reflexivity. Qed.
+
+Example target_run : outputs target run_queries = expected.
+Proof. vm_compute. reflexivity. Qed.
