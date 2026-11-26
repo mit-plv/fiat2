@@ -649,4 +649,14 @@ Section WithMap.
     rewrite !(coqutil.Map.Properties.map.put_put_diff _ r k) by exact H_rk.
     rewrite <- !(not_free_immut_put_sem _ r store _ _ H_fr). reflexivity.
   Qed.
+
+  Lemma fk_cond_none : forall ref ref_attr attr r c k (store : locals) v,
+      row_key attr v = VOption None ->
+      interp_expr store (map.put map.empty r v) (fk_cond_at ref ref_attr attr r c k) = VBool true.
+  Proof.
+    intros * E. unfold fk_cond_at.
+    rewrite interp_EOptMatch, interp_EAccess, interp_EVar. unfold get_local. rewrite map.get_put_same.
+    change (match v with VRecord fs => record_proj attr fs | _ => VUnit end) with (row_key attr v).
+    rewrite E. reflexivity.
+  Qed.
 End WithMap.

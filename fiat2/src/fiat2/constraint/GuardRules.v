@@ -18,7 +18,7 @@ Local Open Scope bool_scope.
    - a key needs no test at a write that replaces the rows with key k on ka by
      one row with key k, if ka is among its attributes;
    - a foreign key needs no test at an update that keeps the referencing
-     attribute.
+     attribute or sets it to none.
 
    At a write to the table a foreign key refers to, an insert or an update that
    keeps the referenced attribute needs no test, and a delete by the referenced
@@ -129,6 +129,13 @@ Definition preserves (attrs : list string) (x : string) (new : expr) : bool :=
                     | _ => false
                     end) attrs.
 
+(* Whether the updated row new sets its attribute attr to none *)
+Definition clears (attr : string) (new : expr) : bool :=
+  match field_at new [attr] with
+  | Some (EAtom (ANone _)) => true
+  | _ => false
+  end.
+
 Definition is_key_on (ictx : list invariant) (row_ty : type) (tbl a : string) : bool :=
   existsb (fun i => match i with
                     | ConstraintInv tbl' nil row cond =>
@@ -190,7 +197,7 @@ Definition cheap_guard (ictx : list invariant) (row_ty : type) (tbl row : string
         end
       else
         match fk_of row cond with
-        | Some (_, _, attr) => if preserves [attr] x new then Some (EAtom (ABool true)) else None
+        | Some (_, _, attr) => if preserves [attr] x new || clears attr new then Some (EAtom (ABool true)) else None
         | None => None
         end
   | WUpsert r _ ka k =>
@@ -796,6 +803,19 @@ Section WithMap.
     apply access_record__record_proj in E_a. congruence.
   Qed.
 
+  Lemma clears_sound : forall attr new (Gstore Genv : tenv) rt (store env : locals) rcn,
+      clears attr new = true -> type_of Gstore Genv new (TRecord rt) ->
+      interp_expr store env new = VRecord rcn -> row_key attr (VRecord rcn) = VOption None.
+  Proof.
+    unfold clears; intros * H_c H_new E_n.
+    destruct (field_at new [attr]) as [ u | ] eqn:E_f; try discriminate.
+    destruct u; try discriminate. destruct a; try discriminate.
+    pose proof (field_at_sound [attr] new _ Gstore _ _ store env H_new E_f) as E_v.
+    rewrite E_n in E_v. cbn [value_at interp_expr interp_atom] in E_v.
+    destruct (access_record rcn attr) eqn:E_a; try discriminate. injection E_v as E_v.
+    apply access_record__record_proj in E_a. cbn [row_key]. congruence.
+  Qed.
+
   Lemma cheap_guard_ty : forall ictx (Gstore Genv : tenv) tbl row cond e g' row_ty,
       tenv_wf Gstore -> tenv_wf Genv -> map.get Gstore tbl = Some (TList row_ty) ->
       type_of Gstore (map.put map.empty row row_ty) cond TBool ->
@@ -816,7 +836,7 @@ Section WithMap.
         apply (map_incl_step string_dec); apply map_incl_empty. }
     4:{ destruct (loc_in tbl cond).
         2:{ destruct (fk_of row cond) as [ [ [ ? ? ] attr ] | ]; [ | discriminate ].
-            destruct (preserves [attr] x new); [ | discriminate ]. injection H_c as <-. repeat constructor. }
+            destruct (preserves [attr] x new || clears attr new); [ | discriminate ]. injection H_c as <-. repeat constructor. }
         destruct (key_of row_ty tbl row cond) as [ attrs | ] eqn:E_k; try discriminate.
         destruct (preserves attrs x new); [ injection H_c as <-; repeat constructor | ].
         destruct (is_key_on ictx row_ty tbl ka && _ && _ && _) eqn:E_f; try discriminate. injection H_c as <-.
@@ -1016,7 +1036,7 @@ Section WithMap.
     rewrite (inv_holds_nil_iff tbl row cond store l E_tbl) in H_inv.
     destruct (classify_write tbl e) as [ r | r | x p | x ka k new | r x ka k | ] eqn:E_w; try discriminate.
     4:{ destruct (fk_of row cond) as [ [ [ ref ref_attr ] attr ] | ] eqn:E_fk; [ | discriminate ].
-        destruct (preserves [attr] x new) eqn:E_p; [ | discriminate ]. injection H_c as <-.
+        destruct (preserves [attr] x new || clears attr new) eqn:E_p; [ | discriminate ]. injection H_c as <-.
         apply fk_of_spec in E_fk as (c & kk & H_ck & H_rk & E_cond).
         apply classify_write_update in E_w.
         destruct (update_of_ty _ _ _ _ _ _ _ _ _ E_w H_e) as (rt & kat & E_t & H_tl & H_new & H_ka & H_k).
@@ -1028,12 +1048,14 @@ Section WithMap.
         pose proof (proj1 (Forall_forall _ _) H_inv v H_v) as H_vi.
         cbv beta in H_vi |- *. destruct (value_eqb _ _); [ | exact H_vi ].
         rewrite <- (interp_erase_annot cond), E_cond, interp_erase_annot in H_vi |- *.
-        rewrite <- H_vi. apply fk_cond_row_key; [ exact H_rk | ].
         destruct (type_of_value_record _ _ (proj1 (Forall_forall _ _) H_l v H_v)) as [ rc -> ].
         destruct (type_of_value_record (interp_expr store (map.put env x (VRecord rc)) new) rt) as [ rcn E_n ].
         1:{ eapply type_sound; [ exact H_new | exact H_Gs | | exact H_store | ].
             1: apply tenv_wf_step; [ exact H_Ge | exact H_rt ].
             apply locals_wf_step; [ exact H_env | exact (proj1 (Forall_forall _ _) H_l _ H_v) ]. }
+        apply Bool.orb_true_iff in E_p as [ E_p | E_p ].
+        2: rewrite E_n; apply fk_cond_none; exact (clears_sound attr new Gstore _ rt store _ rcn E_p H_new E_n).
+        rewrite <- H_vi. apply fk_cond_row_key; [ exact H_rk | ].
         pose proof (preserves_sound [attr] x new Gstore Genv rt store env rc rcn E_p H_new E_n) as E_kk.
         apply row_keys_eq_iff in E_kk; [ | constructor; [ intros [] | constructor ] ].
         inversion E_kk; subst. rewrite E_n. cbn [row_key]. symmetry. assumption. }

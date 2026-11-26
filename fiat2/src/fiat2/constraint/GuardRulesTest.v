@@ -217,3 +217,35 @@ Example rewritten_fk_update :
             (CIf (guards "groups" renumber_group (decl_invs "members" members_decls))
                (CAssign "groups" renumber_group) CSkip))).
 Proof. reflexivity. Qed.
+
+(* Setting the referencing attribute to none, as before a delete of the group it refers to, needs no
+   check of the foreign key, and moving members to another group keeps the general check *)
+Definition regroup (gid : expr) :=
+  EFlatmap LikeList (ELoc "members") "x"
+    (EBinop OCons
+       (EIf (EBinop OEq (EAccess (EVar "x") "gid") (EUnop OSome (EAtom (AInt 3))))
+          (ERecord [("gid", gid); ("id", EAccess (EVar "x") "id")]) (EVar "x"))
+       (EAtom (ANil None))).
+
+Definition ungroup := regroup (EAtom (ANone (Some TInt))).
+
+Definition move_group := regroup (EUnop OSome (EAtom (AInt 4))).
+
+Definition prog_fk_clear : scommand :=
+  SLetConstrained "groups" group_ty []
+    (SLetConstrained "members" member_ty members_decls
+       (SSeq (SAssign "members" ungroup SSkip)
+          (SSeq (SAssign "groups" delete_group SSkip) (SAssign "members" move_group SSkip)))).
+
+Example rewritten_fk_clear :
+  fold_command_with_ictx (tenv := tenv) guard_rule (fun _ _ c => c) nil map.empty (elab nil prog_fk_clear) =
+    CLetMut (EAtom (ANil (Some group_ty))) "groups" (Some (TList group_ty)) []
+      (CLetMut (EAtom (ANil (Some member_ty))) "members" (Some (TList member_ty)) (decl_invs "members" members_decls)
+         (CSeq (CIf (EBinop OAnd (EAtom (ABool true)) (EAtom (ABool true))) (CAssign "members" ungroup) CSkip)
+            (CSeq
+               (CIf (EBinop OAnd (absent_guard "members" pk_scan "gid" (EUnop OSome (EAtom (AInt 3))))
+                       (EAtom (ABool true)))
+                  (CAssign "groups" delete_group) CSkip)
+               (CIf (guards "members" move_group (decl_invs "members" members_decls))
+                  (CAssign "members" move_group) CSkip)))).
+Proof. reflexivity. Qed.
