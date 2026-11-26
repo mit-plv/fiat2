@@ -67,7 +67,7 @@ Definition source : scommand :=
           SSkip)))))).
 
 Definition rules : list rule :=
-  [ Guard; CreateIdxs "providers" [UniqIdx "id"; UniqIdx "alias"];
+  [ Guard; CreateIdxs "providers" [UniqIdx ["id"]; UniqIdx ["alias"]];
     UniqUpdate; FoldCons; UniqDelete; UniqCrossDelete; AnnotateCollection; PushDownCollection; UniqLookup; UniqRead ].
 
 Definition annotated := {| program := source; passes := rules; erasures := [("providers", "tbl")] |}.
@@ -82,7 +82,7 @@ Definition key_guard (tag attr : string) :=
   ELet row_of_query "_pk_row" (EBinop OEq (probe tag (EAccess (EVar "_pk_row") attr)) (EAtom (AEmptyBag None))).
 
 Definition insert_into (tag attr : string) :=
-  ELet (idx_at tag) "_acc" (ELet row_of_query "_tup" (uniq_body attr "_tup" "_acc")).
+  ELet (idx_at tag) "_acc" (ELet row_of_query "_tup" (uniq_body [attr] "_tup" "_acc")).
 
 Definition row_tl := [("alias", TString); ("id", TString); ("name", TString)].
 
@@ -104,7 +104,7 @@ Definition delete_alias :=
 
 Definition update_into (tag attr : string) (deleted : expr) :=
   EOptMatch (EBinop OLookup (idx_at "idx0") (field "id")) (idx_at tag) "_r"
-    (ELet deleted "_acc" (ELet (ELet (EVar "_r") "p" renamed_row) "_tup" (uniq_body attr "_tup" "_acc"))).
+    (ELet deleted "_acc" (ELet (ELet (EVar "_r") "p" renamed_row) "_tup" (uniq_body [attr] "_tup" "_acc"))).
 
 Definition dispatch (op : string) (c1 c2 : command) := CIf (op_is op) c1 c2.
 
@@ -112,8 +112,8 @@ Definition emitted (e : expr) := CAssign "out" (EBinop OCons e (ELoc "out")).
 
 Definition target : command :=
   CLetMut
-    (ERecord [("idx", ERecord [("idx0", uniq_fold "id" (EAtom (ANil (Some row_ty))));
-                               ("idx1", uniq_fold "alias" (EAtom (ANil (Some row_ty))))])])
+    (ERecord [("idx", ERecord [("idx0", uniq_fold ["id"] (EAtom (ANil (Some row_ty))));
+                               ("idx1", uniq_fold ["alias"] (EAtom (ANil (Some row_ty))))])])
     "providers"
     (Some (TRecord [("idx", TRecord [("idx0", uniq_ty TString row_tl); ("idx1", uniq_ty TString row_tl)])]))
     nil

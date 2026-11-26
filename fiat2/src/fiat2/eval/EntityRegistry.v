@@ -106,9 +106,9 @@ Definition source : scommand :=
           SSkip))))))))))))).
 
 Definition rules : list rule :=
-  [ Guard; CreateIdxs "config_entries" [UniqIdx "id"];
+  [ Guard; CreateIdxs "config_entries" [UniqIdx ["id"]];
     CreateIdxs "entities"
-      [UniqIdx "entity_id"; UniqIdx "uid"; DictIdx "config_entry_id"; DictIdx "device_id"; DictIdx "area_id"];
+      [UniqIdx ["entity_id"]; UniqIdx ["uid"]; DictIdx "config_entry_id"; DictIdx "device_id"; DictIdx "area_id"];
     UniqUpdate; UniqUpdateWhere; FoldCons; UniqDelete; UniqCrossDelete; UniqDeleteWhere; DictDelete; DictRemove;
     DictUpdate; AnnotateCollection; PushDownCollection; UniqLookup; DictLookup; UniqRead; DictRead ].
 
@@ -162,7 +162,7 @@ Definition delete_uid :=
 
 Definition update_into (tag attr : string) (deleted : expr) :=
   EOptMatch (EBinop OLookup (idx_at "idx0") (field "entity_id")) (idx_at tag) "_r"
-    (ELet deleted "_acc" (ELet (ELet (EVar "_r") "e" moved) "_tup" (uniq_body attr "_tup" "_acc"))).
+    (ELet deleted "_acc" (ELet (ELet (EVar "_r") "e" moved) "_tup" (uniq_body [attr] "_tup" "_acc"))).
 
 Definition remove_rows (rows : expr) (tag attr : string) :=
   EFold rows (idx_at tag) "_tup" "_acc" (dict_remove_body attr "_tup" "_acc" "_b").
@@ -171,7 +171,7 @@ Definition update_rows (rows : expr) (tag attr : string) (new : expr) :=
   EFold rows (idx_at tag) "_tup" "_acc" (dict_update_body attr "e" new).
 
 Definition clear_area (tag attr : string) :=
-  EFold in_area (idx_at tag) "_tup" "_acc" (uniq_insert_body attr "e" cleared).
+  EFold in_area (idx_at tag) "_tup" "_acc" (uniq_insert_body [attr] "e" cleared).
 
 Definition by_id_row (tag : string) (body : expr) :=
   EOptMatch (EBinop OLookup (idx_at "idx0") (field "entity_id")) (idx_at tag) "_tup" (ELet (idx_at tag) "_acc" body).
@@ -184,11 +184,11 @@ Definition write (i0 i1 i2 i3 i4 : expr) :=
   CAssign "entities" (ERecord [("idx", ERecord [("idx0", i0); ("idx1", i1); ("idx2", i2); ("idx3", i3); ("idx4", i4)])]).
 
 Definition target : command :=
-  CLetMut (ERecord [("idx", ERecord [("idx0", uniq_fold "id" (EAtom (ANil (Some entry_ty))))])]) "config_entries"
+  CLetMut (ERecord [("idx", ERecord [("idx0", uniq_fold ["id"] (EAtom (ANil (Some entry_ty))))])]) "config_entries"
     (Some (TRecord [("idx", TRecord [("idx0", uniq_ty TString [("domain", TString); ("id", TString)])])])) nil
   (CLetMut
-    (ERecord [("idx", ERecord [("idx0", uniq_fold "entity_id" (EAtom (ANil row_t)));
-                               ("idx1", uniq_fold "uid" (EAtom (ANil row_t)));
+    (ERecord [("idx", ERecord [("idx0", uniq_fold ["entity_id"] (EAtom (ANil row_t)));
+                               ("idx1", uniq_fold ["uid"] (EAtom (ANil row_t)));
                                ("idx2", dict_fold Unranged "config_entry_id" (EAtom (ANil row_t)));
                                ("idx3", dict_fold Unranged "device_id" (EAtom (ANil row_t)));
                                ("idx4", dict_fold Unranged "area_id" (EAtom (ANil row_t)))])])
@@ -201,19 +201,19 @@ Definition target : command :=
     (CForeach (EVar "queries") "q"
        (dispatch "add_config_entry"
           (CIf entry_key_guard
-             (write_entries (ELet entry_idx "_acc" (ELet entry_of_query "_tup" (uniq_body "id" "_tup" "_acc")))) CSkip)
+             (write_entries (ELet entry_idx "_acc" (ELet entry_of_query "_tup" (uniq_body ["id"] "_tup" "_acc")))) CSkip)
        (dispatch "remove_config_entry"
           (CSeq
-             (write (EFold of_entry (idx_at "idx0") "_tup" "_acc" (uniq_remove_body "entity_id"))
-                (EFold of_entry (idx_at "idx1") "_tup" "_acc" (uniq_remove_body "uid"))
+             (write (EFold of_entry (idx_at "idx0") "_tup" "_acc" (uniq_remove_body ["entity_id"]))
+                (EFold of_entry (idx_at "idx1") "_tup" "_acc" (uniq_remove_body ["uid"]))
                 (EBinop ODelete (idx_at "idx2") (EUnop OSome (field "entry_id")))
                 (remove_rows of_entry "idx3" "device_id") (remove_rows of_entry "idx4" "area_id"))
              (CIf (EBinop OEq (bucket "idx2" (EUnop OSome (field "entry_id"))) (EAtom (AEmptyBag None)))
                 (write_entries (EBinop ODelete entry_idx (field "entry_id"))) CSkip))
        (dispatch "create"
           (CIf (EBinop OAnd (key_guard "idx0" "entity_id") (EBinop OAnd (key_guard "idx1" "uid") fk_guard))
-             (write (insert_into "idx0" (uniq_body "entity_id" "_tup" "_acc"))
-                (insert_into "idx1" (uniq_body "uid" "_tup" "_acc"))
+             (write (insert_into "idx0" (uniq_body ["entity_id"] "_tup" "_acc"))
+                (insert_into "idx1" (uniq_body ["uid"] "_tup" "_acc"))
                 (insert_into "idx2" (dict_body "config_entry_id" "_tup" "_acc" "_b" None))
                 (insert_into "idx3" (dict_body "device_id" "_tup" "_acc" "_b" None))
                 (insert_into "idx4" (dict_body "area_id" "_tup" "_acc" "_b" None)))

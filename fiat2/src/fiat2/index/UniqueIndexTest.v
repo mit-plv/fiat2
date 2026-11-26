@@ -23,7 +23,7 @@ Definition prog : scommand :=
 Definition compile (sc : scommand) : option command :=
   match typecheck (tenv := tenv) map.empty map.empty (elab nil sc) with
   | Success c =>
-      let c := at_letmut "users" (fun _ c => create_idx (idx := uniq_idx "id") "tbl" "idx" c) (map.empty : tenv) c in
+      let c := at_letmut "users" (fun _ c => create_idx (idx := uniq_idx ["id"]) "tbl" "idx" c) (map.empty : tenv) c in
       let c := fold_command_with_ictx (tenv := tenv) uniq_lookup_rule (fun _ _ c => c) nil map.empty c in
       Some (fold_command_with_ictx (tenv := tenv) uniq_read_rule (fun _ _ c => c) nil map.empty c)
   | Failure _ => None
@@ -34,12 +34,12 @@ Definition tbl := EAccess (ELoc "users") "tbl".
 Definition idx := EAccess (ELoc "users") "idx".
 
 Definition users_init :=
-  ERecord [("tbl", EAtom (ANil (Some row_ty))); ("idx", uniq_fold "id" (EAtom (ANil (Some row_ty))))].
+  ERecord [("tbl", EAtom (ANil (Some row_ty))); ("idx", uniq_fold ["id"] (EAtom (ANil (Some row_ty))))].
 
 Definition users_ty := TRecord [("idx", uniq_ty TInt [("age", TInt); ("id", TInt)]); ("tbl", TList row_ty)].
 
 Definition users_invs :=
-  [ IndexInv "users" ["tbl"] ["idx"] "_h" (uniq_fold "id" (EVar "_h"));
+  [ IndexInv "users" ["tbl"] ["idx"] "_h" (uniq_fold ["id"] (EVar "_h"));
     ConstraintInv "users" ["tbl"] "_r"
       (EBinop OEq
          (EUnop OLength
@@ -77,7 +77,7 @@ Definition prog_update : scommand :=
 Definition updated_idx (sc : scommand) : option expr :=
   match typecheck (tenv := tenv) map.empty map.empty (elab nil sc) with
   | Success c =>
-      let c := at_letmut "users" (fun _ c => create_idx (idx := uniq_idx "email") "tbl" "idx" c) (map.empty : tenv) c in
+      let c := at_letmut "users" (fun _ c => create_idx (idx := uniq_idx ["email"]) "tbl" "idx" c) (map.empty : tenv) c in
       match fold_command_with_ictx (tenv := tenv) (fun _ _ e => e) (assign_rule uniq_update_rule) nil map.empty c with
       | CLetMut _ _ _ _ (CIf _ (CAssign _ (ERecord [_; (_, i)])) _) => Some i
       | _ => None
@@ -86,7 +86,7 @@ Definition updated_idx (sc : scommand) : option expr :=
   end.
 
 Example updated :
-  updated_idx prog_update = Some (delete_insert "email" tbl "x" "id" (EAtom (AInt 7)) updated_row).
+  updated_idx prog_update = Some (delete_insert ["email"] tbl "x" "id" (EAtom (AInt 7)) updated_row).
 Proof. reflexivity. Qed.
 
 (* An update by team, with a key on id: every changed row is taken out of the index on id, then its
@@ -106,7 +106,7 @@ Definition prog_move : scommand :=
 Definition moved_idx (sc : scommand) : option expr :=
   match typecheck (tenv := tenv) map.empty map.empty (elab nil sc) with
   | Success c =>
-      let c := at_letmut "users" (fun _ c => create_idx (idx := uniq_idx "id") "tbl" "idx" c) (map.empty : tenv) c in
+      let c := at_letmut "users" (fun _ c => create_idx (idx := uniq_idx ["id"]) "tbl" "idx" c) (map.empty : tenv) c in
       match fold_command_with_ictx (tenv := tenv) (fun _ _ e => e) (assign_rule uniq_update_where_rule) nil map.empty c with
       | CLetMut _ _ _ _ (CIf _ (CAssign _ (ERecord [_; (_, i)])) _) => Some i
       | _ => None
@@ -117,9 +117,9 @@ Definition moved_idx (sc : scommand) : option expr :=
 Example moved :
   moved_idx prog_move =
     Some (EFold (rows_where tbl "x" in_team_3 (Some team_ty) (Some team_ty))
-            (EFold (rows_where tbl "x" in_team_3 (Some team_ty) (Some team_ty)) (uniq_fold "id" tbl) "_tup" "_acc"
-               (uniq_remove_body "id"))
-            "_tup" "_acc" (uniq_insert_body "id" "x" moved_row)).
+            (EFold (rows_where tbl "x" in_team_3 (Some team_ty) (Some team_ty)) (uniq_fold ["id"] tbl) "_tup" "_acc"
+               (uniq_remove_body ["id"]))
+            "_tup" "_acc" (uniq_insert_body ["id"] "x" moved_row)).
 Proof. reflexivity. Qed.
 
 (* A delete by team, with a key on id: every dropped row is taken out of the index on id *)
@@ -131,7 +131,7 @@ Definition prog_disband : scommand :=
 Definition disbanded_idx (sc : scommand) : option expr :=
   match typecheck (tenv := tenv) map.empty map.empty (elab nil sc) with
   | Success c =>
-      let c := at_letmut "users" (fun _ c => create_idx (idx := uniq_idx "id") "tbl" "idx" c) (map.empty : tenv) c in
+      let c := at_letmut "users" (fun _ c => create_idx (idx := uniq_idx ["id"]) "tbl" "idx" c) (map.empty : tenv) c in
       match fold_command_with_ictx (tenv := tenv) uniq_delete_where_rule (fun _ _ c => c) nil map.empty c with
       | CLetMut _ _ _ _ (CIf _ (CAssign _ (ERecord [_; (_, i)])) _) => Some i
       | _ => None
@@ -141,6 +141,6 @@ Definition disbanded_idx (sc : scommand) : option expr :=
 
 Example disbanded :
   disbanded_idx prog_disband =
-    Some (EFold (rows_where tbl "x" in_team_3 (Some team_ty) (Some team_ty)) (uniq_fold "id" tbl) "_tup" "_acc"
-            (uniq_remove_body "id")).
+    Some (EFold (rows_where tbl "x" in_team_3 (Some team_ty) (Some team_ty)) (uniq_fold ["id"] tbl) "_tup" "_acc"
+            (uniq_remove_body ["id"])).
 Proof. reflexivity. Qed.

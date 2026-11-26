@@ -1,20 +1,20 @@
 Require Import fiat2.Language fiat2.Interpret fiat2.Value fiat2.TypeSystem fiat2.TypeSound fiat2.Utils
   fiat2.TransfSound fiat2.Invariant fiat2.constraint.Surface fiat2.constraint.GuardRules
   fiat2.index.IndexInterface fiat2.index.CompoIndex fiat2.index.DictIndex fiat2.index.RangeIndex fiat2.index.UniqueIndex fiat2.index.Cleanup
-  fiat2.rules.CollectionTransf fiat2.rules.BoolTransf fiat2.rules.EraseField.
+  fiat2.rules.CollectionTransf fiat2.rules.BoolTransf fiat2.rules.EraseField fiat2.rules.KeyRecord.
 Require Import coqutil.Map.Interface coqutil.Datatypes.Result.
 From Stdlib Require Import List String DecimalString DecimalNat FinFun.
 
 (* The compiler: typecheck the elaborated program, run the passes that keep the
    invariant context, then the passes that only keep well-typedness. *)
 
-Variant index_choice := DictIdx (attr : string) | RangeIdx (attr : string) | UniqIdx (attr : string).
+Variant index_choice := DictIdx (attr : string) | RangeIdx (attr : string) | UniqIdx (ks : list string).
 
 Definition index_of (ic : index_choice) : IndexInterface.index :=
   match ic with
   | DictIdx attr => dict_idx Unranged attr
   | RangeIdx attr => dict_idx Ranged attr
-  | UniqIdx attr => uniq_idx attr
+  | UniqIdx ks => uniq_idx ks
   end.
 
 Definition tag_of (n : nat) : string := String.append "idx" (NilEmpty.string_of_uint (Nat.to_uint n)).
@@ -27,7 +27,7 @@ Fixpoint idxs_from (n : nat) (ics : list index_choice) : list (string * IndexInt
 
 (* The rules a selector chooses among *)
 Variant rule :=
-  | Guard | AnnotateCollection | PushDownCollection
+  | Guard | AnnotateCollection | PushDownCollection | KeyRecord
   | DictSnoc | FoldCons | DictDelete | DictRemove | DictUpdate | DictLookup | DictRead | RangeLookup | RangeWrite
   | UniqUpdate | UniqUpdateWhere | UniqDelete | UniqCrossDelete | UniqDeleteWhere | UniqLookup | UniqRead
   | CreateIdxs (tbl : string) (ics : list index_choice).
@@ -163,6 +163,7 @@ Section WithMap.
     | Guard => guard_rule
     | AnnotateCollection => fun _ _ => annotate_collection
     | PushDownCollection => fun _ _ => push_down_collection
+    | KeyRecord => fun _ _ => key_record_head
     | DictSnoc => fun _ _ => dict_snoc_head
     | FoldCons => fun _ _ => fold_cons_head
     | DictDelete => fun _ _ => dict_delete_head
@@ -237,6 +238,7 @@ Section WithMap.
       try apply uniq_read_rule_sound; apply expr_transf__ictx_rule_sound.
     1: apply annotate_collection_sound.
     1: apply push_down_collection_sound.
+    1: apply key_record_head_sound.
     1: apply dict_snoc_head_sound.
     1: apply fold_cons_head_sound.
     1: apply dict_delete_head_sound.

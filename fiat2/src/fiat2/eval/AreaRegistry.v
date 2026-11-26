@@ -74,7 +74,7 @@ Definition source : scommand :=
           SSkip)))))))).
 
 Definition rules : list rule :=
-  [ Guard; CreateIdxs "areas" [UniqIdx "id"; UniqIdx "name"; DictIdx "floor"];
+  [ Guard; CreateIdxs "areas" [UniqIdx ["id"]; UniqIdx ["name"]; DictIdx "floor"];
     UniqUpdate; UniqUpdateWhere; FoldCons; UniqDelete; UniqCrossDelete; DictDelete; DictRemove; DictUpdate; AnnotateCollection;
     PushDownCollection;
     UniqLookup; DictLookup; UniqRead; DictRead ].
@@ -117,10 +117,10 @@ Definition delete_name :=
 
 Definition update_into (tag attr : string) (deleted : expr) :=
   EOptMatch (EBinop OLookup (idx_at "idx0") (field "id")) (idx_at tag) "_r"
-    (ELet deleted "_acc" (ELet (ELet (EVar "_r") "a" renamed) "_tup" (uniq_body attr "_tup" "_acc"))).
+    (ELet deleted "_acc" (ELet (ELet (EVar "_r") "a" renamed) "_tup" (uniq_body [attr] "_tup" "_acc"))).
 
 Definition clear_floor (tag attr : string) :=
-  EFold (ESort LikeBag on_floor) (idx_at tag) "_tup" "_acc" (uniq_insert_body attr "a" cleared).
+  EFold (ESort LikeBag on_floor) (idx_at tag) "_tup" "_acc" (uniq_insert_body [attr] "a" cleared).
 
 Definition by_id_row (body : expr) :=
   EOptMatch (EBinop OLookup (idx_at "idx0") (field "id")) (idx_at "idx2") "_tup" (ELet (idx_at "idx2") "_acc" body).
@@ -134,8 +134,8 @@ Definition write (i0 i1 i2 : expr) :=
 
 Definition target : command :=
   CLetMut
-    (ERecord [("idx", ERecord [("idx0", uniq_fold "id" (EAtom (ANil row_t)));
-                               ("idx1", uniq_fold "name" (EAtom (ANil row_t)));
+    (ERecord [("idx", ERecord [("idx0", uniq_fold ["id"] (EAtom (ANil row_t)));
+                               ("idx1", uniq_fold ["name"] (EAtom (ANil row_t)));
                                ("idx2", dict_fold Unranged "floor" (EAtom (ANil row_t)))])])
     "areas"
     (Some (TRecord [("idx", TRecord [("idx0", uniq_ty TString row_tl); ("idx1", uniq_ty TString row_tl);
@@ -144,8 +144,8 @@ Definition target : command :=
     (CForeach (EVar "queries") "q"
        (dispatch "create"
           (CIf (EBinop OAnd (key_guard "idx0" "id") (key_guard "idx1" "name"))
-             (write (insert_into "idx0" (uniq_body "id" "_tup" "_acc"))
-                (insert_into "idx1" (uniq_body "name" "_tup" "_acc"))
+             (write (insert_into "idx0" (uniq_body ["id"] "_tup" "_acc"))
+                (insert_into "idx1" (uniq_body ["name"] "_tup" "_acc"))
                 (insert_into "idx2" (dict_body "floor" "_tup" "_acc" "_b" None)))
              CSkip)
        (dispatch "delete"

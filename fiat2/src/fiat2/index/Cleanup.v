@@ -1,5 +1,5 @@
 Require Import fiat2.Language fiat2.Interpret fiat2.Value fiat2.TypeSystem fiat2.TypeSound fiat2.Utils
-  fiat2.TransfSound fiat2.Invariant fiat2.FlatmapForms fiat2.constraint.KeyCheck
+  fiat2.TransfSound fiat2.Invariant fiat2.FlatmapForms fiat2.KeyForms fiat2.constraint.KeyCheck
   fiat2.index.IndexUtils fiat2.index.UniqueIndex fiat2.index.DictIndex.
 Require Import coqutil.Map.Interface coqutil.Datatypes.Result.
 From Stdlib Require Import String List Sorted.
@@ -41,8 +41,8 @@ Definition single_row_head (e : expr) : expr :=
 Definition keep_key_rows_of (e : expr) : option (expr * expr * string * string * expr) :=
   match e with
   | EFold rows (EFold _ d _ _ _) _ _ (ELet (ELet _ x new) _ (ETernop _ _ (EAccess _ attr) _)) =>
-      if expr_eqb e (EFold rows (EFold rows d "_tup" "_acc" (uniq_remove_body attr)) "_tup" "_acc"
-                       (uniq_insert_body attr x new))
+      if expr_eqb e (EFold rows (EFold rows d "_tup" "_acc" (uniq_remove_body [attr])) "_tup" "_acc"
+                       (uniq_insert_body [attr] x new))
          && keeps_attr x attr new && negb (String.eqb x "_tup") && negb (String.eqb x "_acc")
          && negb (free_immut_in "_tup" new) && negb (free_immut_in "_acc" new)
       then Some (rows, d, attr, x, new) else None
@@ -52,7 +52,7 @@ Definition keep_key_rows_of (e : expr) : option (expr * expr * string * string *
 (* Rows taken out of a unique index and put back under the same keys need only be put back *)
 Definition keep_key_rows_head (e : expr) : expr :=
   match keep_key_rows_of e with
-  | Some (rows, d, attr, x, new) => EFold rows d "_tup" "_acc" (uniq_insert_body attr x new)
+  | Some (rows, d, attr, x, new) => EFold rows d "_tup" "_acc" (uniq_insert_body [attr] x new)
   | None => e
   end.
 
@@ -132,8 +132,8 @@ Definition uniq_stored (ictx : list invariant) (d : expr) (attr : string) : bool
   existsb (fun i => match i with
                     | IndexInv tbl _ aux_path h ti =>
                         match uniq_fold_of ti with
-                        | Some (attr', EVar h') =>
-                            String.eqb attr attr' && String.eqb h h' && expr_eqb d (access_path (ELoc tbl) aux_path)
+                        | Some (ks, EVar h') =>
+                            names_eqb [attr] ks && String.eqb h h' && expr_eqb d (access_path (ELoc tbl) aux_path)
                         | _ => false
                         end
                     | _ => false
@@ -352,8 +352,8 @@ Section WithMap.
     unfold expr_transf_sound, keep_key_rows_head; intros Gstore Genv e t H_Gs H_Ge H_e.
     destruct (keep_key_rows_of e) as [ [ [ [ [ rows d ] attr ] x ] new ] | ] eqn:E;
       [ | split; [ exact H_e | intros; reflexivity ] ].
-    assert (E_e : e = EFold rows (EFold rows d "_tup" "_acc" (uniq_remove_body attr)) "_tup" "_acc"
-                        (uniq_insert_body attr x new)
+    assert (E_e : e = EFold rows (EFold rows d "_tup" "_acc" (uniq_remove_body [attr])) "_tup" "_acc"
+                        (uniq_insert_body [attr] x new)
             /\ keeps_attr x attr new = true /\ x <> "_tup" /\ x <> "_acc"
             /\ free_immut_in "_tup" new = false /\ free_immut_in "_acc" new = false).
     1:{ unfold keep_key_rows_of in E.
@@ -383,17 +383,17 @@ Section WithMap.
     destruct H_dict as (D & E_d & H_wf). rewrite E_d.
     set (g := fun w => interp_expr store (map.put env x w) new).
     assert (H_ins : forall X, fold_right (fun w a => interp_expr store (map.put (map.put env "_tup" w) "_acc" a)
-                                                     (uniq_insert_body attr x new)) (VDict X) L
+                                                     (uniq_insert_body [attr] x new)) (VDict X) L
                          = VDict (fold_right (fun v d => dict_insert (row_key attr v) (g v) d) X L)).
-    1:{ intros X. rewrite (fold_right_ext _ _ _ (fun w a => interp_ternop OInsert a (row_key attr (g w)) (g w))).
+    1:{ intros X. rewrite (fold_right_ext _ _ _ (fun w a => interp_ternop OInsert a (row_key_on [attr] (g w)) (g w))).
         2: intros w a; apply interp_uniq_insert_body; assumption.
-        rewrite fold_insert_dict. f_equal. apply fold_right_ext. intros w a. unfold g.
-        rewrite (keeps_attr_sound x attr new store (map.put env x w) w H_k (map.get_put_same _ _ _)). reflexivity. }
-    rewrite (fold_right_ext _ _ (fun w a => interp_expr store (map.put (map.put env "_tup" w) "_acc" a) (uniq_remove_body attr))
+        rewrite (fold_insert_dict [attr]). f_equal. apply fold_right_ext. intros w a. unfold g.
+        cbn [row_key_on key_of_pairs List.map]. rewrite (keeps_attr_sound x attr new store (map.put env x w) w H_k (map.get_put_same _ _ _)). reflexivity. }
+    rewrite (fold_right_ext _ _ (fun w a => interp_expr store (map.put (map.put env "_tup" w) "_acc" a) (uniq_remove_body [attr]))
                (fun w a => interp_binop ODelete a (row_key attr w))).
-    2:{ intros w a. unfold uniq_remove_body. cbn [interp_expr]. unfold get_local.
+    2:{ intros w a. unfold uniq_remove_body. cbn [key_at interp_expr]. unfold get_local.
         rewrite map.get_put_same, map.get_put_diff, map.get_put_same by discriminate. reflexivity. }
-    rewrite fold_delete_dict, !H_ins, fold_insert_delete by exact H_wf. reflexivity.
+    rewrite (fold_delete_dict [attr]), !H_ins, fold_insert_delete by exact H_wf. reflexivity.
   Qed.
 
   Lemma insert_new_of_spec : forall rest r x new tup acc attr,
@@ -492,13 +492,14 @@ Section WithMap.
 
   Lemma uniq_stored_sound : forall ictx d attr (store env : locals),
       uniq_stored ictx d attr = true -> holds_all store ictx ->
-      exists tv, interp_expr store env d = uniq_of attr tv.
+      exists tv, interp_expr store env d = uniq_of [attr] tv.
   Proof.
     unfold uniq_stored; intros * H H_h. apply existsb_exists in H as (i & H_in & H_i).
     destruct i; try discriminate.
     lazymatch goal with H : context [ uniq_fold_of ?ti ] |- _ =>
-      destruct (uniq_fold_of ti) as [ [ attr' [ ] ] | ] eqn:E; try discriminate end.
+      destruct (uniq_fold_of ti) as [ [ ks' [ ] ] | ] eqn:E; try discriminate end.
     repeat lazymatch goal with H : _ && _ = true |- _ => apply Bool.andb_true_iff in H as [ ? ? ] end.
+    lazymatch goal with H : names_eqb _ _ = true |- _ => apply names_eqb_eq in H; subst end.
     repeat lazymatch goal with H : String.eqb _ _ = true |- _ => apply String.eqb_eq in H; subst end.
     lazymatch goal with H : expr_eqb _ _ = true |- _ => apply expr_eqb_true in H; subst end.
     unfold holds_all in H_h. rewrite Forall_forall in H_h.
@@ -711,11 +712,11 @@ Section WithMap.
     cbn [interp_expr] in E_l. rewrite E_d in E_l.
     destruct tv as [ | | | | rows | | | | | ]; cbn [uniq_of interp_binop] in E_l; try discriminate.
     injection E_l as E_l. apply uniq_lookup_Some in E_l as [ _ E_key ].
-    symmetry. apply (keep_key_sem acc rest r attr store _ d k v (uniq_entries attr rows) E_ok).
+    symmetry. apply (keep_key_sem acc rest r attr store _ d k v (uniq_entries [attr] rows) E_ok).
     1: apply map.get_put_same.
     1: rewrite <- (not_free_immut_put_sem d r store env v H_fd), E_d; reflexivity.
     1: apply uniq_entries_wf.
-    1: rewrite <- (not_free_immut_put_sem k r store env v H_fk), E_key; reflexivity.
+    1: rewrite <- (not_free_immut_put_sem k r store env v H_fk), <- E_key; reflexivity.
   Qed.
 
   Lemma reuse_lookup_of_spec : forall e s n r e' y body,

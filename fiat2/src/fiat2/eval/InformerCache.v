@@ -55,7 +55,7 @@ Definition source : scommand :=
           SSkip))))).
 
 Definition rules : list rule :=
-  [ Guard; CreateIdxs "items" [UniqIdx "key"; DictIdx "namespace"];
+  [ Guard; CreateIdxs "items" [UniqIdx ["key"]; DictIdx "namespace"];
     FoldCons; UniqDelete; UniqCrossDelete; DictDelete; DictRemove; AnnotateCollection; PushDownCollection;
     UniqLookup; DictLookup; UniqRead; DictRead ].
 
@@ -85,14 +85,14 @@ Definition removed_ns :=
 
 Definition target : command :=
   CLetMut
-    (ERecord [("idx", ERecord [("idx0", uniq_fold "key" (EAtom (ANil row_t)));
+    (ERecord [("idx", ERecord [("idx0", uniq_fold ["key"] (EAtom (ANil row_t)));
                                ("idx1", dict_fold Unranged "namespace" (EAtom (ANil row_t)))])])
     "items"
     (Some (TRecord [("idx", TRecord [("idx0", uniq_ty TString row_tl); ("idx1", dict_ty Unranged TString row_tl)])]))
     nil
     (CForeach (EVar "queries") "q"
        (dispatch "update"
-          (write (insert_into "idx0" (uniq_body "key" "_tup" "_acc"))
+          (write (insert_into "idx0" (uniq_body ["key"] "_tup" "_acc"))
              (ELet removed_ns "_acc" (ELet row_of_query "_tup" (dict_body "namespace" "_tup" "_acc" "_b" None))))
        (dispatch "delete" (write (EBinop ODelete (idx_at "idx0") (field "key")) removed_ns)
        (dispatch "get" (emitted (probe "idx0" (field "key")))
