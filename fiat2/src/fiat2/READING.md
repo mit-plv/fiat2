@@ -196,7 +196,6 @@ Every example lists its rules in the same shape:
 These bear on the selector and the OCaml backend.
 
 - **Rules no example uses:** DictSnoc and OrientEq, which appear only in tests.
-- **Rule files outside the pipeline:** `rules/` has eight: ExistsTransf, FlagFilter, PromoteGuard, SetRemoveTransf, SortBy, SplitFilterProj, UnpushCollection and FlatmapTransf. Each should be wired in, offered to the selector, or parked.
 - **Rule order:** the order above is followed by every example but is not enforced. A selector either fixes it as phases and searches only within them, or searches over orders.
 - **Silent rules:** a rule that does not match leaves the program unchanged. A selector can measure whether a rule fired only by comparing outputs.
 - **Selector search space:** the index choices for each table (`index_choice` lists in `CreateIdxs`), the rule set, and possibly erasures.
