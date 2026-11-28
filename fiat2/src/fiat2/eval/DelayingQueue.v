@@ -66,7 +66,7 @@ Definition next :=
   EACIFold AGMin (EUnop OSetOfList (EFlatmap LikeList (ELoc "waiting") "w" (EBinop OCons (attr "w" "ready_at") (EAtom (ANil None))))).
 
 Definition source : scommand :=
-  SLetConstrained "waiting" row_ty [("_r", erase_annot (unique_cond "waiting" ["data"] row_ty))]
+  SLetConstrained "waiting" row_ty [("_r", unique_cond "waiting" ["data"] row_ty)]
     (SForeach (EVar "queries") "q"
        (SIf (op_is "add_after")
           (SSeq (SAssign "waiting" sooner SSkip) (SAssign "waiting" (EBinop OCons row_of_query (ELoc "waiting")) SSkip))

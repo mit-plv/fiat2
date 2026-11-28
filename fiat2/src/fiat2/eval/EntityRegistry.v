@@ -91,10 +91,10 @@ Definition remove_entry :=
     "c" None None.
 
 Definition source : scommand :=
-  SLetConstrained "config_entries" entry_ty [("_r", erase_annot (unique_cond "config_entries" ["id"] entry_ty))]
+  SLetConstrained "config_entries" entry_ty [("_r", unique_cond "config_entries" ["id"] entry_ty)]
   (SLetConstrained "entities" row_ty
-    [("_r", erase_annot (unique_cond "entities" ["entity_id"] row_ty));
-     ("_r", erase_annot (unique_cond "entities" triple row_ty));
+    [("_r", unique_cond "entities" ["entity_id"] row_ty);
+     ("_r", unique_cond "entities" triple row_ty);
      ("_r", foreign_key_cond "config_entries" "id" "config_entry_id")]
     (SForeach (EVar "queries") "q"
        (SIf (op_is "add_config_entry")

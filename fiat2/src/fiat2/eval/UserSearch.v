@@ -48,7 +48,7 @@ Definition contains_token := EBinop OStrContains (EAccess (EVar "u") "name") (fi
 Definition emit (e : expr) := SAssign "out" (EBinop OCons e (ELoc "out")) SSkip.
 
 Definition source : scommand :=
-  SLetConstrained "users" row_ty [("_r", erase_annot (unique_cond "users" ["id"] row_ty))]
+  SLetConstrained "users" row_ty [("_r", unique_cond "users" ["id"] row_ty)]
     (SForeach (EVar "queries") "q"
        (SIf (op_is "add") (SAssign "users" (EBinop OCons row_of_query (ELoc "users")) SSkip)
        (SIf (op_is "remove")

@@ -52,7 +52,7 @@ Example rewritten_prog :
 Proof. reflexivity. Qed.
 
 Definition users_decls_unannotated : list (string * expr) :=
-  [ ("_r", erase_annot (unique_cond "users" ["id"] row_ty)); ("u", age_pos) ].
+  [ ("_r", unique_cond "users" ["id"] row_ty); ("u", age_pos) ].
 
 Definition prog_unannotated : scommand :=
   SLetConstrained "users" row_ty users_decls_unannotated

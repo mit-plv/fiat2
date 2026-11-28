@@ -44,7 +44,7 @@ Definition similar := sim_cond "e" "title" " " (field "qtext") 3 10 "qset" "qnum
 Definition remove := flatmap_filter_list (ELoc "entries") "e" (EUnop ONot (EBinop OEq (EAccess (EVar "e") "id") (field "id"))) "e" None None.
 
 Definition source : scommand :=
-  SLetConstrained "entries" row_ty [("_r", erase_annot (unique_cond "entries" ["id"] row_ty))]
+  SLetConstrained "entries" row_ty [("_r", unique_cond "entries" ["id"] row_ty)]
     (SForeach (EVar "queries") "q"
        (SIf (op_is "add") (SAssign "entries" (EBinop OCons row_of_query (ELoc "entries")) SSkip)
        (SIf (op_is "remove") (SAssign "entries" remove SSkip)

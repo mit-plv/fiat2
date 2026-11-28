@@ -56,8 +56,8 @@ Definition emit (e : expr) := SAssign "out" (EBinop OCons e (ELoc "out")) SSkip.
 
 Definition source : scommand :=
   SLetConstrained "providers" row_ty
-    [("_r", erase_annot (unique_cond "providers" ["id"] row_ty));
-     ("_r", erase_annot (unique_cond "providers" ["alias"] row_ty))]
+    [("_r", unique_cond "providers" ["id"] row_ty);
+     ("_r", unique_cond "providers" ["alias"] row_ty)]
     (SForeach (EVar "queries") "q"
        (SIf (op_is "add") (SAssign "providers" (EBinop OCons row_of_query (ELoc "providers")) SSkip)
        (SIf (op_is "rename") (SAssign "providers" (rename (ELoc "providers") None (field "id") (field "alias")) SSkip)

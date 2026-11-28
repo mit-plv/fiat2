@@ -26,7 +26,7 @@ Definition delete := flatmap_filter_list (ELoc "users") "x" (EUnop ONot id_is_7)
 
 Definition count := EUnop OLength (flatmap_filter_list (ELoc "users") "x" id_is_7 "x" None None).
 
-Definition key := erase_annot (unique_cond "users" ["id"] row_ty).
+Definition key := unique_cond "users" ["id"] row_ty.
 
 Definition prog : scommand :=
   SLetConstrained "users" row_ty [("_r", key); ("u", age_pos)]

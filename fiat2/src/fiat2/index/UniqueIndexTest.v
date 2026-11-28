@@ -11,7 +11,7 @@ Definition tenv := SortedListString.map type.
 
 Definition row_ty := TRecord [("age", TInt); ("id", TInt)].
 
-Definition key := erase_annot (unique_cond "users" ["id"] row_ty).
+Definition key := unique_cond "users" ["id"] row_ty.
 
 Definition id_is_7 := EBinop OEq (EAccess (EVar "x") "id") (EAtom (AInt 7)).
 
@@ -44,7 +44,7 @@ Definition users_invs :=
       (EBinop OEq
          (EUnop OLength
             (flatmap_filter_list tbl "_r2"
-               (EBinop OEq (EAccess (EVar "_r2") "id") (EAccess (EVar "_r") "id")) "_r2" None None))
+               (EBinop OEq (EAccess (EVar "_r2") "id") (EAccess (EVar "_r") "id")) "_r2" (Some row_ty) (Some row_ty)))
          (EAtom (AInt 1))) ].
 
 (* A list read by the key has at most one row, so the index serves it *)
@@ -61,8 +61,8 @@ Proof. reflexivity. Qed.
 Definition keyed_ty := TRecord [("email", TInt); ("id", TInt)].
 
 Definition keyed_decls : list (string * expr) :=
-  [ ("_r", erase_annot (unique_cond "users" ["id"] keyed_ty));
-    ("_r", erase_annot (unique_cond "users" ["email"] keyed_ty)) ].
+  [ ("_r", unique_cond "users" ["id"] keyed_ty);
+    ("_r", unique_cond "users" ["email"] keyed_ty) ].
 
 Definition updated_row := ERecord [("email", EAtom (AInt 9)); ("id", EAccess (EVar "x") "id")].
 
@@ -101,7 +101,7 @@ Definition move :=
   EFlatmap LikeList (ELoc "users") "x" (EBinop OCons (EIf in_team_3 moved_row (EVar "x")) (EAtom (ANil None))).
 
 Definition prog_move : scommand :=
-  SLetConstrained "users" team_ty [("_r", erase_annot (unique_cond "users" ["id"] team_ty))] (SAssign "users" move SSkip).
+  SLetConstrained "users" team_ty [("_r", unique_cond "users" ["id"] team_ty)] (SAssign "users" move SSkip).
 
 Definition moved_idx (sc : scommand) : option expr :=
   match typecheck (tenv := tenv) map.empty map.empty (elab nil sc) with
@@ -126,7 +126,7 @@ Proof. reflexivity. Qed.
 Definition disband := flatmap_filter_list (ELoc "users") "x" (EUnop ONot in_team_3) "x" None None.
 
 Definition prog_disband : scommand :=
-  SLetConstrained "users" team_ty [("_r", erase_annot (unique_cond "users" ["id"] team_ty))] (SAssign "users" disband SSkip).
+  SLetConstrained "users" team_ty [("_r", unique_cond "users" ["id"] team_ty)] (SAssign "users" disband SSkip).
 
 Definition disbanded_idx (sc : scommand) : option expr :=
   match typecheck (tenv := tenv) map.empty map.empty (elab nil sc) with

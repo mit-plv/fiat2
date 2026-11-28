@@ -80,9 +80,9 @@ Definition through_devices :=
        (EIf no_area (ret (attr "e" "entity_id")) (EAtom (ANil None)))).
 
 Definition source : scommand :=
-  SLetConstrained "devices" device_ty [("_r", erase_annot (unique_cond "devices" ["id"] device_ty))]
+  SLetConstrained "devices" device_ty [("_r", unique_cond "devices" ["id"] device_ty)]
   (SLetConstrained "entities" entity_ty
-    [("_r", erase_annot (unique_cond "entities" ["entity_id"] entity_ty));
+    [("_r", unique_cond "entities" ["entity_id"] entity_ty);
      ("_r", foreign_key_cond "devices" "id" "device_id")]
     (SForeach (EVar "queries") "q"
        (SIf (op_is "add_device") (SAssign "devices" (EBinop OCons device_of_query (ELoc "devices")) SSkip)

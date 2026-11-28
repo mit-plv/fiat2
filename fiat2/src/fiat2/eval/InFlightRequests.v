@@ -51,7 +51,7 @@ Definition except (a : string) :=
 Definition max_in_flight := EAtom (AInt 5).
 
 Definition source : scommand :=
-  SLetConstrained "requests" row_ty [("_r", erase_annot (unique_cond "requests" ["id"] row_ty))]
+  SLetConstrained "requests" row_ty [("_r", unique_cond "requests" ["id"] row_ty)]
     (SForeach (EVar "queries") "q"
        (SIf (op_is "add") (SAssign "requests" (EBinop OCons row_of_query (ELoc "requests")) SSkip)
        (SIf (op_is "complete") (SAssign "requests" (except "id") SSkip)

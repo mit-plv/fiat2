@@ -57,8 +57,8 @@ Definition emit (e : expr) := SAssign "out" (EBinop OCons e (ELoc "out")) SSkip.
 
 Definition source : scommand :=
   SLetConstrained "areas" row_ty
-    [("_r", erase_annot (unique_cond "areas" ["id"] row_ty));
-     ("_r", erase_annot (unique_cond "areas" ["name"] row_ty))]
+    [("_r", unique_cond "areas" ["id"] row_ty);
+     ("_r", unique_cond "areas" ["name"] row_ty)]
     (SForeach (EVar "queries") "q"
        (SIf (op_is "create") (SAssign "areas" (EBinop OCons row_of_query (ELoc "areas")) SSkip)
        (SIf (op_is "delete") (SAssign "areas" (remove (ELoc "areas") None (field "id")) SSkip)

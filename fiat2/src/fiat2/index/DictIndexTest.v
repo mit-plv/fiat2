@@ -11,7 +11,7 @@ Definition tenv := SortedListString.map type.
 
 Definition row_ty := TRecord [("age", TInt); ("id", TInt)].
 
-Definition key := erase_annot (unique_cond "users" ["id"] row_ty).
+Definition key := unique_cond "users" ["id"] row_ty.
 
 Definition new_row := ERecord [("age", EAtom (AInt 30)); ("id", EAtom (AInt 7))].
 
@@ -62,7 +62,7 @@ Definition users_invs :=
       (EBinop OEq
          (EUnop OLength
             (flatmap_filter_list tbl "_r2"
-               (EBinop OEq (EAccess (EVar "_r2") "id") (EAccess (EVar "_r") "id")) "_r2" None None))
+               (EBinop OEq (EAccess (EVar "_r2") "id") (EAccess (EVar "_r") "id")) "_r2" (Some row_ty) (Some row_ty)))
          (EAtom (AInt 1))) ].
 
 Example compiled :
