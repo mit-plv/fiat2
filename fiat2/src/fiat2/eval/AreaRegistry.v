@@ -66,7 +66,7 @@ Definition source : scommand :=
           (SAssign "areas" (update_where (ELoc "areas") None "id" (field "id") (field "floor") (field "name")) SSkip)
        (SIf (op_is "floor_removed")
           (SAssign "areas"
-             (update_where (ELoc "areas") None "floor" (field "floor") (EAtom (ANone (Some TString)))
+             (update_where (ELoc "areas") None "floor" (field "floor") (EAtom (ANone None))
                 (EAccess (EVar "a") "name")) SSkip)
        (SIf (op_is "by_id") (emit (by_attr "id" (field "id")))
        (SIf (op_is "by_name") (emit (by_attr "name" (field "name")))

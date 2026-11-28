@@ -66,7 +66,7 @@ Definition in_area := EBinop OEq (attr "e" "area_id") (field "area_id").
 
 Definition by_device := EBinop OEq (attr "e" "device_id") (EUnop OSome (attr "d" "id")).
 
-Definition no_area := EBinop OEq (attr "e" "area_id") (EAtom (ANone (Some TString))).
+Definition no_area (t : option type) := EBinop OEq (attr "e" "area_id") (EAtom (ANone t)).
 
 Definition ret (e : expr) := EBinop OCons e (EAtom (ANil None)).
 
@@ -77,7 +77,7 @@ Definition through_devices :=
   EFlatmap LikeList
     (flatmap_filter_list (ELoc "devices") "d" (EBinop OEq (attr "d" "area_id") (field "area_id")) "d" None None) "d"
     (EFlatmap LikeList (flatmap_filter_list (ELoc "entities") "e" by_device "e" None None) "e"
-       (EIf no_area (ret (attr "e" "entity_id")) (EAtom (ANil None)))).
+       (EIf (no_area None) (ret (attr "e" "entity_id")) (EAtom (ANil None)))).
 
 Definition source : scommand :=
   SLetConstrained "devices" device_ty [("_r", unique_cond "devices" ["id"] device_ty)]
@@ -190,7 +190,7 @@ Definition target : command :=
                       (Some TString))
                    (EFlatmap LikeSet (EUnop OSetOfBag (bucket (dev "idx1") (field "area_id"))) "d"
                       (EFlatmap LikeSet (EUnop OSetOfBag (bucket (ent "idx1") (EUnop OSome (attr "d" "id")))) "e"
-                         (EIf no_area (EBinop OSetInsert (EAtom (AEmptySet (Some TString))) (attr "e" "entity_id"))
+                         (EIf (no_area (Some TString)) (EBinop OSetInsert (EAtom (AEmptySet (Some TString))) (attr "e" "entity_id"))
                             (EAtom (AEmptySet (Some TString)))))))
                 (ELoc "out")))
           CSkip)))))))).

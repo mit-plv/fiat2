@@ -107,7 +107,7 @@ Definition source : scommand :=
           (SAssign "entities" (update_where "entity_id" (field "entity_id") (field "area_id")) SSkip)
        (SIf (op_is "remove") (SAssign "entities" (remove_where "entity_id" (field "entity_id")) SSkip)
        (SIf (op_is "area_removed")
-          (SAssign "entities" (update_where "area_id" (field "area_id") (EAtom (ANone (Some TString)))) SSkip)
+          (SAssign "entities" (update_where "area_id" (field "area_id") (EAtom (ANone None))) SSkip)
        (SIf (op_is "by_entity_id") (emit (by_attr "entity_id" (field "entity_id")))
        (SIf (op_is "by_triple") (emit by_triple)
        (SIf (op_is "by_config_entry") (emit (by_attr "config_entry_id" (field "config_entry_id")))
