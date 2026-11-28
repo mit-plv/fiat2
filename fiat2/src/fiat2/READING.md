@@ -138,11 +138,12 @@ The dictionary and grid indexes share their insert, remove and update steps (`ke
 **Index reads** (the second stage): DictRead, UniqRead, TriRead, CountRead and GridRead replace each fold with the stored aux.
 
 **Cleanups** (`index/Cleanup.v`, `BoolTransf.v`). These run after the chosen rules, always, in a fixed order. Each saves a constant amount of work:
-- **ReuseLookup** (`:191`): reuses a repeated lookup.
-- **KeepProbedKey** (`:708`): a probed row put back under its own key needs no delete.
-- **KeepKey** (`:129`) and **KeepKeyRows** (`:59`): the same for one row, and for a fold of rows.
-- **SameBucket** (`:83`): a row updated within its bucket is replaced in place.
-- **SingleRow** (`:35`): a fold over a probe becomes a match.
+- **ReuseLookup** (`:213`): reuses a repeated lookup.
+- **KeepProbedKey** (`:794`): a probed row put back under its own key needs no delete.
+- **KeepKey** (`:151`) and **KeepKeyRows** (`:81`): the same for one row, and for a fold of rows.
+- **SameBucket** (`:105`): a row updated within its bucket is replaced in place.
+- **SingleRow** (`:35`) and **SingleListRow** (`:44`): a fold over a probe, as a bag or a list, becomes a match.
+- **UnusedLet** (`:52`) drops a let whose variable is unused, and **SomeId** (`:59`) a match that rebuilds its option.
 - **AndTrue** and **IfConst**.
 
 **Pipeline** (`pipeline/Pipeline.v`). `compile_anno` runs:
@@ -159,7 +160,7 @@ All examples use Guard (except WindowStore), CreateIdxs, FoldCons, AnnotateColle
 | example | indexes | rules beyond the common ones |
 |---|---|---|
 | ProviderRegistry | Uniq id, Uniq alias | UniqUpdate, UniqDelete, UniqCrossDelete, UniqLookup, UniqRead |
-| AreaRegistry | Uniq id, Uniq name, Dict floor | + UniqUpdateWhere, DictDelete, DictRemove, DictUpdate, DictLookup, DictRead |
+| AreaRegistry | Uniq id, Uniq name, Dict floor | + UniqUpdateWhere, DictDelete, DictRemove, DictUpdate, SetFilterBag, DictLookup, DictRead |
 | InformerCache | Uniq key, Dict namespace | UniqDelete, UniqCrossDelete, DictDelete, DictRemove, lookups, reads |
 | EntityRegistry | 1 + 5 indexes, a foreign key | KeyRecord, UniqUpdate(Where), UniqDelete(Where), UniqCrossDelete, Dict*, lookups, reads |
 | WindowStore | Range start | RangeWrite, RangeLookup, DictRead |

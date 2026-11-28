@@ -154,9 +154,9 @@ for q in queries:
     'delete': areas := [a | a <- areas, a.id != q.id]
     'update': areas := [if a.id == q.id then renamed(a) else a | a <- areas]
     'floor_removed': areas := [if a.floor == q.floor then {floor: none, id: a.id, name: a.name} else a | a <- areas]
-    'by_id': out <- bag([a | a <- areas, a.id == q.id])
-    'by_name': out <- bag([a | a <- areas, a.name == q.name])
-    'by_floor': out <- bag([a | a <- areas, a.floor == q.floor])".
+    'by_id': out <- fold([a | a <- areas, a.id == q.id], none, (found, a) -> some(a))
+    'by_name': out <- fold([a | a <- areas, a.name == q.name], none, (found, a) -> some(a))
+    'by_floor': ids <- set([a.id | a <- [a | a <- areas, a.floor == q.floor]])".
   Proof. vm_compute. reflexivity. Qed.
   Example printed_target : print_command ab target =
 "let mut areas = {idx0 = unique_index(id), idx1 = unique_index(name), idx2 = bag_index(floor)} in
@@ -184,9 +184,9 @@ for q in queries:
         fold(on_floor, idx0, (_acc, _tup) -> _acc[_tup.id := cleared(_tup)]),
         fold(on_floor, idx1, (_acc, _tup) -> _acc[_tup.name := cleared(_tup)]),
         fold(on_floor, idx2, (_acc, _tup) -> _acc[_tup.floor -= {|_tup|}][none += {|cleared(_tup)|}])
-    'by_id': out <- bag(idx0[q.id])
-    'by_name': out <- bag(idx1[q.name])
-    'by_floor': out <- idx2[q.floor] ?? {||}".
+    'by_id': out <- idx0[q.id]
+    'by_name': out <- idx1[q.name]
+    'by_floor': ids <- { a.id | a <- set(idx2[q.floor] ?? {||}) }".
   Proof. vm_compute. reflexivity. Qed.
 End Area.
 
