@@ -56,6 +56,17 @@ Definition closest := flatmap_filter_bag (EVar "near") "m" (EBinop OEq (EUnop OS
 
 Definition moved := ERecord [("id", attr "m" "id"); ("x", field "x"); ("y", field "y")].
 
+(* table markers : list {id: int, x: int, y: int} where unique(id) in
+   for q in queries:
+     switch q.op:
+       "add":    markers := q{id, x, y} :: markers
+       "remove": markers := [m | m <- markers, m.id != q.id]
+       "move":   markers := [if m.id == q.id then {id: m.id, x: q.x, y: q.y} else m | m <- markers]
+       "near":
+         let near = bag([m | m <- markers, !(80^2 < dist(m))]) in
+         let d = min(set({| dist(m) | m <- near |})) in
+         out <- {| m | m <- near, some(dist(m)) == d |}
+   where dist(m) = (m.x - q.x)^2 + (m.y - q.y)^2 *)
 Definition source : scommand :=
   SLetConstrained "markers" row_ty [("_r", unique_cond "markers" ["id"] row_ty)]
     (SForeach (EVar "queries") "q"
@@ -107,6 +118,26 @@ Definition probe :=
        (flatmap_filter_bag (EFlatmap LikeBag near_cells "_c" (cell_bucket (idx_at "idx1")))
           "m" (near_cond "m" "x" "y" (field "x") (field "y") radius) "m" row_t row_t)).
 
+(* let mut markers = {idx0 = unique_index(id), idx1 = grid_index(x, y, 160)} in
+   for q in queries:
+     switch q.op:
+       "add":
+         if bag(idx0[q.id]) == {||} then
+           let r = q{id, x, y} in idx0, idx1 := idx0[r.id := r], idx1[cell(r) += {|r|}]
+       "remove": idx0, idx1 := idx0 - q.id, match idx0[q.id] with none -> idx1 | some m -> idx1[cell(m) -= {|m|}]
+       "move":
+         idx0, idx1 :=
+           match idx0[q.id] with none -> idx0 | some m -> idx0[m.id := moved(m)],
+           match idx0[q.id] with none -> idx1 | some m -> idx1[cell(m) -= {|m|}][cell(moved(m)) += {|moved(m)|}]
+       "near":
+         let gx = (q.x - 80) / 160 in
+         let gy = (q.y - 80) / 160 in
+         let near = {| m | m <- {| m | c <- cells, m <- idx1[c] ?? {||} |}, !(80^2 < dist(m)) |} in
+         let d = min(set({| dist(m) | m <- near |})) in
+         out <- {| m | m <- near, some(dist(m)) == d |}
+   where dist(m) = (m.x - q.x)^2 + (m.y - q.y)^2, moved(m) = {id: m.id, x: q.x, y: q.y},
+         cell(r) = {cx: r.x / 160, cy: r.y / 160},
+         cells = {|{cx: gx, cy: gy}, {cx: gx + 1, cy: gy}, {cx: gx, cy: gy + 1}, {cx: gx + 1, cy: gy + 1}|} *)
 Definition target : command :=
   CLetMut
     (ERecord [("idx", ERecord [("idx0", uniq_fold ["id"] (EAtom (ANil row_t))); ("idx1", grid_fold "x" "y" cs (EAtom (ANil row_t)))])])

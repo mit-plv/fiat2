@@ -47,6 +47,13 @@ Definition contains_token := EBinop OStrContains (EAccess (EVar "u") "name") (fi
 
 Definition emit (e : expr) := SAssign "out" (EBinop OCons e (ELoc "out")) SSkip.
 
+(* table users : list {id: string, name: string} where unique(id) in
+   for q in queries:
+     switch q.op:
+       "add":     users := q{id, name} :: users
+       "remove":  users := [u | u <- users, u.id != q.id]
+       "find":    out <- set([u | u <- users, u.id == q.token])
+       "suggest": out <- set([u | u <- users, contains(u.name, q.token)]) *)
 Definition source : scommand :=
   SLetConstrained "users" row_ty [("_r", unique_cond "users" ["id"] row_ty)]
     (SForeach (EVar "queries") "q"
@@ -97,6 +104,25 @@ Definition probe :=
 Definition scan :=
   EUnop OSetOfBag (flatmap_filter_bag (EUnop ODictValues (idx_at "idx0")) "u" contains_token "u" row_t row_t).
 
+(* let mut users = {idx0 = unique_index(id), idx1 = tri_index(name, id, "")} in
+   for q in queries:
+     switch q.op:
+       "add":
+         if bag(idx0[q.id]) == {||} then
+           let r = q{id, name} in
+           idx0, idx1 := idx0[r.id := r], fold(words("", r.name), idx1, (d, w) -> fold(trigrams(pad(w)), d, (d, g) -> d[g += {r.id}]))
+       "remove":
+         idx0, idx1 :=
+           idx0 - q.id,
+           match idx0[q.id] with
+           | none -> idx1
+           | some r -> fold(words("", r.name), idx1, (d, w) -> fold(trigrams(pad(w)), d, (d, g) -> d[g -= {r.id}]))
+       "find": out <- set(bag(idx0[q.token]))
+       "suggest":
+         out <- if 0 < size(set(trigrams(q.token))) && words("", q.token) == [q.token]
+                then let qs = set(trigrams(q.token)) in
+                     { u | c <- set(values(shared(qs, idx1))), !(c.n * 1 < 1 * size(qs)), u <- idx0[c.k], contains(u.name, q.token) }
+                else set({| u | u <- values(idx0), contains(u.name, q.token) |}) *)
 Definition target : command :=
   CLetMut
     (ERecord [("idx", ERecord [("idx0", uniq_fold ["id"] (EAtom (ANil row_t)));

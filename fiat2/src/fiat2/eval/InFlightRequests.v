@@ -50,6 +50,16 @@ Definition except (a : string) :=
 
 Definition max_in_flight := EAtom (AInt 5).
 
+(* table requests : list {id: int, node: string} where unique(id) in
+   for q in queries:
+     switch q.op:
+       "add":           requests := q{id, node} :: requests
+       "complete":      requests := [r | r <- requests, r.id != q.id]
+       "clear_all":     requests := [r | r <- requests, r.node != q.node]
+       "count_node":    out <- of_node
+       "count":         out <- len(requests)
+       "can_send_more": sendable <- of_node < 5
+   where of_node = len([r | r <- requests, r.node == q.node]) *)
 Definition source : scommand :=
   SLetConstrained "requests" row_ty [("_r", unique_cond "requests" ["id"] row_ty)]
     (SForeach (EVar "queries") "q"
@@ -91,6 +101,26 @@ Definition count_at (tag : string) (k : expr) := EOptMatch (EBinop OLookup (idx_
 
 Definition of_node := count_at "idx2" (field "node").
 
+(* let mut requests = {idx0 = unique_index(id), idx1 = bag_index(node), idx2 = count_index(node), idx3 = count_index()} in
+   for q in queries:
+     switch q.op:
+       "add":
+         if bag(idx0[q.id]) == {||} then
+           let r = q{id, node} in
+           idx0, idx1, idx2, idx3 := idx0[r.id := r], idx1[r.node += {|r|}], idx2[r.node += 1], idx3[{} += 1]
+       "complete":
+         idx0, idx1, idx2, idx3 :=
+           idx0 - q.id,
+           match idx0[q.id] with none -> idx1 | some r -> idx1[r.node -= {|r|}],
+           match idx0[q.id] with none -> idx2 | some r -> idx2[r.node -= 1],
+           idx3[{} -= count(bag(idx0[q.id]))]
+       "clear_all":
+         idx0, idx1, idx2, idx3 :=
+           fold(list(idx1[q.node] ?? {||}), idx0, (d, r) -> d - r.id), idx1 - q.node, idx2 - q.node, idx3[{} -= of_node]
+       "count_node":    out <- of_node
+       "count":         out <- idx3[{}] ?? 0
+       "can_send_more": sendable <- of_node < 5
+   where of_node = idx2[q.node] ?? 0 *)
 Definition target : command :=
   CLetMut
     (ERecord [("idx", ERecord [("idx0", uniq_fold ["id"] (EAtom (ANil row_t)));

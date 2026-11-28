@@ -30,6 +30,59 @@ Each program is a loop over an input list `queries`, each query a record with an
 parameters, dispatching to one read or write; tables start empty, and reads emit their results into an
 output location `out`. Experiments scale by the generated queries: the initial adds set the table size.
 
+## Concrete syntax
+
+Above its source and its target, each file shows the program in a concrete syntax for presentation. A
+rendering is exact up to inlining, hoisting or sharing lets of pure expressions, reducing field accesses of
+record literals, and renaming the compiler's fresh variables; `where` introduces abbreviations.
+
+Programs:
+
+- `table T : list row where C, ... in c`: a table, starting empty, under constraints; `unique(a, ...)` says
+  no two rows agree on the attributes; `a -> U.b` says a row's attribute `a`, if `some k`, is `b` of a row of `U`
+- `let mut T = {idx0 = I0, ...} in c`: a table replaced by its indexes, `T.idxi` written `idxi` when there
+  is one table; `idx0, idx1 := e0, e1` sets them at once, each `ei` reading the old values
+- `for q in queries: c`, `c1; c2`, `if e then c`, `let x = e in c`, `x := e`, and `out <- e` for
+  `out := e :: out`
+- `switch q.op: "a": c ...` for `if q.op == "a" then c else ...`, with no command when none matches
+
+Expressions:
+
+- records `{a: e, ...}`, `q{a, b}` for `{a: q.a, b: q.b}`, `{r with a: e}` for `r` with `a` replaced, and
+  `{}` the empty record
+- `!e`, `e1 && e2`, `e1 || e2`, `e1 != e2` for `!(e1 == e2)`, `if e then e1 else e2`
+- options `none`, `some(e)`, `match e with none -> e1 | some x -> e2`, and `e ?? d` for
+  `match e with none -> d | some x -> x`
+- lists `[e | x <- l, p, ...]`, bags `{| e | x <- b, p, ... |}` and sets `{ e | x <- s, p, ... }` as
+  comprehensions: a generator is a flatmap, or a match when it ranges over an option, a condition is an
+  `if`, and the result a singleton, except that a last generator `y <- e'` under the result `y` is `e'`
+  itself; `{||}` is the empty bag, and `{|e|}` and `{e}` singletons; `bag(e)`, `set(e)` and `list(e)`
+  convert between them and from an option; `+`, `-`, `∪` and `∩` are bag and set union, difference and
+  intersection
+- `len(l)`, `size(s)`, `count(b)`, `min(s)` (an option), `words(seps, s)`, `trigrams(s)`,
+  `contains(s, t)`, `pad(s)` for `"  " ++ s ++ " "`, `e^2` for `e * e`, `fold(l, a, (acc, x) -> e)`
+- dictionaries `d[k]` (an option), `d[k := v]`, `d - k`, `values(d)` (a bag), `minkey(d)` (an option),
+  and on ordered dictionaries `d[lo .. hi)`, the entries with keys from `lo` up to `hi`, either bound
+  left out for none
+
+Indexes, each built from the empty table by its step:
+
+| index | type | step for a row `r` |
+|---|---|---|
+| `unique_index(a, ...)` | `dict K row` | `d[k(r) := r]`, `k(r)` the row's key, `r.a` for one attribute |
+| `bag_index(a)` | `dict A (bag row)` | `d[r.a += {\|r\|}]` |
+| `range_index(a)` | ordered `dict A (bag row)` | `d[r.a += {\|r\|}]` |
+| `count_index(a, ...)` | `dict K int` | `d[k(r) += 1]` |
+| `tri_index(a, pk, seps)` | `dict string (set PK)` | `d[g += {r.pk}]` for each trigram `g` of `pad(w)`, for each word `w` of `r.a` |
+| `grid_index(x, y, cs)` | `dict {cx: int, cy: int} (bag row)` | `d[{cx: r.x / cs, cy: r.y / cs} += {\|r\|}]` |
+
+where `d[k += v]` is `d[k := (d[k] ?? 0) + v]`, with `0` and `+` the empty bag or set and union, or zero
+and sum, and `d[k -= v]` is `match d[k] with none -> d | some w -> if w - v == 0 then d - k else d[k := w - v]`,
+deleting an entry that becomes empty, or zero, which on counts is tested as `w == v`. `d[k -= v][k' += v']`
+does both in turn, and `d[k: v ~> v']` is `d[k := (match d[k] with none -> {||} | some w -> w - v) + v']`.
+On a trigram index, `shared(qs, d)` maps each key `k` in the buckets of the trigrams `qs` to `{k: k, n: n}`,
+with `n` the number of those buckets holding `k`.
+
 ## Patterns
 
 | pattern | meaning |

@@ -54,6 +54,14 @@ Definition remove (l : expr) (t : option type) (id : expr) :=
 
 Definition emit (e : expr) := SAssign "out" (EBinop OCons e (ELoc "out")) SSkip.
 
+(* table providers : list {alias: string, id: string, name: string} where unique(id), unique(alias) in
+   for q in queries:
+     switch q.op:
+       "add":      providers := q{alias, id, name} :: providers
+       "rename":   providers := [if p.id == q.id then {alias: q.alias, id: p.id, name: p.name} else p | p <- providers]
+       "remove":   providers := [p | p <- providers, p.id != q.id]
+       "by_id":    out <- bag([p | p <- providers, p.id == q.id])
+       "by_alias": out <- bag([p | p <- providers, p.alias == q.alias]) *)
 Definition source : scommand :=
   SLetConstrained "providers" row_ty
     [("_r", unique_cond "providers" ["id"] row_ty);
@@ -110,6 +118,21 @@ Definition dispatch (op : string) (c1 c2 : command) := CIf (op_is op) c1 c2.
 
 Definition emitted (e : expr) := CAssign "out" (EBinop OCons e (ELoc "out")).
 
+(* let mut providers = {idx0 = unique_index(id), idx1 = unique_index(alias)} in
+   for q in queries:
+     switch q.op:
+       "add":
+         if bag(idx0[q.id]) == {||} && bag(idx1[q.alias]) == {||} then
+           let r = q{alias, id, name} in idx0, idx1 := idx0[r.id := r], idx1[r.alias := r]
+       "rename":
+         if {| s | p <- bag(idx0[q.id]), s <- bag(idx1[q.alias]), s.id != q.id |} == {||} then
+           idx0, idx1 :=
+             match idx0[q.id] with none -> idx0 | some p -> idx0[p.id := renamed(p)],
+             match idx0[q.id] with none -> idx1 | some p -> (idx1 - p.alias)[q.alias := renamed(p)]
+       "remove":   idx0, idx1 := idx0 - q.id, match idx0[q.id] with none -> idx1 | some p -> idx1 - p.alias
+       "by_id":    out <- bag(idx0[q.id])
+       "by_alias": out <- bag(idx1[q.alias])
+   where renamed(p) = {alias: q.alias, id: p.id, name: p.name} *)
 Definition target : command :=
   CLetMut
     (ERecord [("idx", ERecord [("idx0", uniq_fold ["id"] (EAtom (ANil (Some row_ty))));

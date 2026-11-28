@@ -90,6 +90,26 @@ Definition remove_entry :=
   flatmap_filter_list (ELoc "config_entries") "c" (EUnop ONot (EBinop OEq (EAccess (EVar "c") "id") (field "entry_id")))
     "c" None None.
 
+(* table config_entries : list {domain: string, id: string} where unique(id) in
+   table entities : list {area_id: option string, config_entry_id: option string, device_id: option string,
+                          domain: string, entity_id: string, platform: string, unique_id: string}
+     where unique(entity_id), unique(domain, platform, unique_id), config_entry_id -> config_entries.id in
+   for q in queries:
+     switch q.op:
+       "add_config_entry": config_entries := {domain: q.entry_domain, id: q.entry_id} :: config_entries
+       "remove_config_entry":
+         entities := [e | e <- entities, e.config_entry_id != some(q.entry_id)];
+         config_entries := [c | c <- config_entries, c.id != q.entry_id]
+       "create":          entities := q{area_id, config_entry_id, device_id, domain, entity_id, platform, unique_id} :: entities
+       "update":          entities := [if e.entity_id == q.entity_id then {e with area_id: q.area_id} else e | e <- entities]
+       "remove":          entities := [e | e <- entities, e.entity_id != q.entity_id]
+       "area_removed":    entities := [if e.area_id == q.area_id then {e with area_id: none} else e | e <- entities]
+       "by_entity_id":    out <- bag([e | e <- entities, e.entity_id == q.entity_id])
+       "by_triple":
+         out <- bag([e | e <- entities, e.domain == q.domain && e.platform == q.platform && e.unique_id == q.unique_id])
+       "by_config_entry": out <- bag([e | e <- entities, e.config_entry_id == q.config_entry_id])
+       "by_device":       out <- bag([e | e <- entities, e.device_id == q.device_id])
+       "by_area":         out <- bag([e | e <- entities, e.area_id == q.area_id]) *)
 Definition source : scommand :=
   SLetConstrained "config_entries" entry_ty [("_r", unique_cond "config_entries" ["id"] entry_ty)]
   (SLetConstrained "entities" row_ty
@@ -193,6 +213,57 @@ Definition emitted (e : expr) := CAssign "out" (EBinop OCons e (ELoc "out")).
 Definition write (i0 i1 i2 i3 i4 : expr) :=
   CAssign "entities" (ERecord [("idx", ERecord [("idx0", i0); ("idx1", i1); ("idx2", i2); ("idx3", i3); ("idx4", i4)])]).
 
+(* let mut config_entries = {idx0 = unique_index(id)} in
+   let mut entities = {idx0 = unique_index(entity_id), idx1 = unique_index(domain, platform, unique_id),
+                       idx2 = bag_index(config_entry_id), idx3 = bag_index(device_id), idx4 = bag_index(area_id)} in
+   for q in queries:
+     switch q.op:
+       "add_config_entry":
+         if bag(cf0[q.entry_id]) == {||} then let c = {domain: q.entry_domain, id: q.entry_id} in cf0 := cf0[c.id := c]
+       "remove_config_entry":
+         en0, en1, en2, en3, en4 :=
+           fold(of_entry, en0, (d, e) -> d - e.entity_id),
+           fold(of_entry, en1, (d, e) -> d - key(e)),
+           en2 - some(q.entry_id),
+           fold(of_entry, en3, (d, e) -> d[e.device_id -= {|e|}]),
+           fold(of_entry, en4, (d, e) -> d[e.area_id -= {|e|}]);
+         if (en2[some(q.entry_id)] ?? {||}) == {||} then cf0 := cf0 - q.entry_id
+       "create":
+         if bag(en0[q.entity_id]) == {||} && bag(en1[key(q)]) == {||}
+            && (match q.config_entry_id with none -> true | some k -> bag(cf0[k]) != {||}) then
+           let r = q{area_id, config_entry_id, device_id, domain, entity_id, platform, unique_id} in
+           en0, en1, en2, en3, en4 :=
+             en0[r.entity_id := r], en1[key(r) := r], en2[r.config_entry_id += {|r|}], en3[r.device_id += {|r|}],
+             en4[r.area_id += {|r|}]
+       "update":
+         en0, en1, en2, en3, en4 :=
+           match en0[q.entity_id] with none -> en0 | some e -> en0[e.entity_id := moved(e)],
+           match en0[q.entity_id] with none -> en1 | some e -> en1[key(e) := moved(e)],
+           match en0[q.entity_id] with none -> en2 | some e -> en2[e.config_entry_id: {|e|} ~> {|moved(e)|}],
+           match en0[q.entity_id] with none -> en3 | some e -> en3[e.device_id: {|e|} ~> {|moved(e)|}],
+           match en0[q.entity_id] with none -> en4 | some e -> en4[e.area_id -= {|e|}][q.area_id += {|moved(e)|}]
+       "remove":
+         en0, en1, en2, en3, en4 :=
+           en0 - q.entity_id,
+           match en0[q.entity_id] with none -> en1 | some e -> en1 - key(e),
+           match en0[q.entity_id] with none -> en2 | some e -> en2[e.config_entry_id -= {|e|}],
+           match en0[q.entity_id] with none -> en3 | some e -> en3[e.device_id -= {|e|}],
+           match en0[q.entity_id] with none -> en4 | some e -> en4[e.area_id -= {|e|}]
+       "area_removed":
+         en0, en1, en2, en3, en4 :=
+           fold(in_area, en0, (d, e) -> d[e.entity_id := cleared(e)]),
+           fold(in_area, en1, (d, e) -> d[key(e) := cleared(e)]),
+           fold(in_area, en2, (d, e) -> d[e.config_entry_id: {|e|} ~> {|cleared(e)|}]),
+           fold(in_area, en3, (d, e) -> d[e.device_id: {|e|} ~> {|cleared(e)|}]),
+           fold(in_area, en4, (d, e) -> d[e.area_id -= {|e|}][none += {|cleared(e)|}])
+       "by_entity_id":    out <- bag(en0[q.entity_id])
+       "by_triple":       out <- bag(en1[key(q)])
+       "by_config_entry": out <- en2[q.config_entry_id] ?? {||}
+       "by_device":       out <- en3[q.device_id] ?? {||}
+       "by_area":         out <- en4[q.area_id] ?? {||}
+   where cf0 = config_entries.idx0, eni = entities.idxi, key(e) = {domain: e.domain, platform: e.platform, unique_id: e.unique_id},
+         moved(e) = {e with area_id: q.area_id}, cleared(e) = {e with area_id: none},
+         of_entry = list(en2[some(q.entry_id)] ?? {||}), in_area = list(en4[q.area_id] ?? {||}) *)
 Definition target : command :=
   CLetMut (ERecord [("idx", ERecord [("idx0", uniq_fold ["id"] (EAtom (ANil (Some entry_ty))))])]) "config_entries"
     (Some (TRecord [("idx", TRecord [("idx0", uniq_ty TString [("domain", TString); ("id", TString)])])])) nil

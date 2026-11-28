@@ -55,6 +55,16 @@ Definition update_where (l : expr) (t : option type) (attr : string) (k floor na
 
 Definition emit (e : expr) := SAssign "out" (EBinop OCons e (ELoc "out")) SSkip.
 
+(* table areas : list {floor: option string, id: string, name: string} where unique(id), unique(name) in
+   for q in queries:
+     switch q.op:
+       "create":        areas := q{floor, id, name} :: areas
+       "delete":        areas := [a | a <- areas, a.id != q.id]
+       "update":        areas := [if a.id == q.id then {floor: q.floor, id: a.id, name: q.name} else a | a <- areas]
+       "floor_removed": areas := [if a.floor == q.floor then {floor: none, id: a.id, name: a.name} else a | a <- areas]
+       "by_id":         out <- bag([a | a <- areas, a.id == q.id])
+       "by_name":       out <- bag([a | a <- areas, a.name == q.name])
+       "by_floor":      out <- bag([a | a <- areas, a.floor == q.floor]) *)
 Definition source : scommand :=
   SLetConstrained "areas" row_ty
     [("_r", unique_cond "areas" ["id"] row_ty);
@@ -132,6 +142,34 @@ Definition emitted (e : expr) := CAssign "out" (EBinop OCons e (ELoc "out")).
 Definition write (i0 i1 i2 : expr) :=
   CAssign "areas" (ERecord [("idx", ERecord [("idx0", i0); ("idx1", i1); ("idx2", i2)])]).
 
+(* let mut areas = {idx0 = unique_index(id), idx1 = unique_index(name), idx2 = bag_index(floor)} in
+   for q in queries:
+     switch q.op:
+       "create":
+         if bag(idx0[q.id]) == {||} && bag(idx1[q.name]) == {||} then
+           let r = q{floor, id, name} in
+           idx0, idx1, idx2 := idx0[r.id := r], idx1[r.name := r], idx2[r.floor += {|r|}]
+       "delete":
+         idx0, idx1, idx2 :=
+           idx0 - q.id,
+           match idx0[q.id] with none -> idx1 | some a -> idx1 - a.name,
+           match idx0[q.id] with none -> idx2 | some a -> idx2[a.floor -= {|a|}]
+       "update":
+         if {| s | a <- bag(idx0[q.id]), s <- bag(idx1[q.name]), s.id != q.id |} == {||} then
+           idx0, idx1, idx2 :=
+             match idx0[q.id] with none -> idx0 | some a -> idx0[a.id := renamed(a)],
+             match idx0[q.id] with none -> idx1 | some a -> (idx1 - a.name)[q.name := renamed(a)],
+             match idx0[q.id] with none -> idx2 | some a -> idx2[a.floor -= {|a|}][q.floor += {|renamed(a)|}]
+       "floor_removed":
+         idx0, idx1, idx2 :=
+           fold(on_floor, idx0, (d, a) -> d[a.id := cleared(a)]),
+           fold(on_floor, idx1, (d, a) -> d[a.name := cleared(a)]),
+           fold(on_floor, idx2, (d, a) -> d[a.floor -= {|a|}][none += {|cleared(a)|}])
+       "by_id":    out <- bag(idx0[q.id])
+       "by_name":  out <- bag(idx1[q.name])
+       "by_floor": out <- idx2[q.floor] ?? {||}
+   where renamed(a) = {floor: q.floor, id: a.id, name: q.name}, cleared(a) = {floor: none, id: a.id, name: a.name},
+         on_floor = list(idx2[q.floor] ?? {||}) *)
 Definition target : command :=
   CLetMut
     (ERecord [("idx", ERecord [("idx0", uniq_fold ["id"] (EAtom (ANil row_t)));
