@@ -26,7 +26,7 @@ Definition row_ty := TRecord [("alias", TString); ("id", TString); ("name", TStr
 
 Definition query_ty := TRecord [("alias", TString); ("id", TString); ("name", TString); ("op", TString)].
 
-Definition Gstore : tenv := map.put map.empty "out" (TList (TBag row_ty)).
+Definition Gstore : tenv := map.put map.empty "out" (TList (TOption row_ty)).
 
 Definition Genv : tenv := map.put map.empty "queries" (TList query_ty).
 
@@ -39,7 +39,9 @@ Definition row_of_query := ERecord [("alias", field "alias"); ("id", field "id")
 Definition id_is (k : expr) := EBinop OEq (EAccess (EVar "p") "id") k.
 
 Definition by_attr (attr : string) (k : expr) :=
-  EUnop OBagOfList (flatmap_filter_list (ELoc "providers") "p" (EBinop OEq (EAccess (EVar "p") attr) k) "p" None None).
+  flatmap_filter_list (ELoc "providers") "p" (EBinop OEq (EAccess (EVar "p") attr) k) "p" None None.
+
+Definition the (l : expr) := EFold l (EAtom (ANone None)) "p" "found" (EUnop OSome (EVar "p")).
 
 Definition rename (l : expr) (t : option type) (id alias : expr) :=
   EFlatmap LikeList l "p"
@@ -60,8 +62,8 @@ Definition emit (e : expr) := SAssign "out" (EBinop OCons e (ELoc "out")) SSkip.
        'add':      providers := q{alias, id, name} :: providers
        'rename':   providers := [if p.id == q.id then {alias: q.alias, id: p.id, name: p.name} else p | p <- providers]
        'remove':   providers := [p | p <- providers, p.id != q.id]
-       'by_id':    out <- bag([p | p <- providers, p.id == q.id])
-       'by_alias': out <- bag([p | p <- providers, p.alias == q.alias]) *)
+       'by_id':    out <- fold([p | p <- providers, p.id == q.id], none, (found, p) -> some(p))
+       'by_alias': out <- fold([p | p <- providers, p.alias == q.alias], none, (found, p) -> some(p)) *)
 Definition source : scommand :=
   SLetConstrained "providers" row_ty
     [("_r", unique_cond "providers" ["id"] row_ty);
@@ -70,8 +72,8 @@ Definition source : scommand :=
        (SIf (op_is "add") (SAssign "providers" (EBinop OCons row_of_query (ELoc "providers")) SSkip)
        (SIf (op_is "rename") (SAssign "providers" (rename (ELoc "providers") None (field "id") (field "alias")) SSkip)
        (SIf (op_is "remove") (SAssign "providers" (remove (ELoc "providers") None (field "id")) SSkip)
-       (SIf (op_is "by_id") (emit (by_attr "id" (field "id")))
-       (SIf (op_is "by_alias") (emit (by_attr "alias" (field "alias")))
+       (SIf (op_is "by_id") (emit (the (by_attr "id" (field "id"))))
+       (SIf (op_is "by_alias") (emit (the (by_attr "alias" (field "alias"))))
           SSkip)))))).
 
 Definition rules : list rule :=
@@ -130,8 +132,8 @@ Definition emitted (e : expr) := CAssign "out" (EBinop OCons e (ELoc "out")).
              match idx0[q.id] with none -> idx0 | some p -> idx0[p.id := renamed(p)],
              match idx0[q.id] with none -> idx1 | some p -> (idx1 - p.alias)[q.alias := renamed(p)]
        'remove':   idx0, idx1 := idx0 - q.id, match idx0[q.id] with none -> idx1 | some p -> idx1 - p.alias
-       'by_id':    out <- bag(idx0[q.id])
-       'by_alias': out <- bag(idx1[q.alias])
+       'by_id':    out <- idx0[q.id]
+       'by_alias': out <- idx1[q.alias]
    where renamed(p) = {alias: q.alias, id: p.id, name: p.name} *)
 Definition target : command :=
   CLetMut
@@ -156,8 +158,8 @@ Definition target : command :=
              CSkip)
        (dispatch "remove"
           (CAssign "providers" (ERecord [("idx", ERecord [("idx0", delete_id); ("idx1", delete_alias)])]))
-       (dispatch "by_id" (emitted (probe "idx0" (field "id")))
-       (dispatch "by_alias" (emitted (probe "idx1" (field "alias")))
+       (dispatch "by_id" (emitted (EBinop OLookup (idx_at "idx0") (field "id")))
+       (dispatch "by_alias" (emitted (EBinop OLookup (idx_at "idx1") (field "alias")))
           CSkip)))))).
 
 Example compiled : compile_anno Gstore Genv annotated = Success target.
@@ -192,8 +194,8 @@ Definition run_queries :=
     q "rename" "a3" "x" ""; q "by_alias" "" "x" ""; q "rename" "a9" "v" ""; q "by_id" "a2" "" "" ].
 
 Definition expected :=
-  [ vbag [prov "a1" "x" "N1"]; vbag []; vbag [prov "a2" "w" "N2"]; vbag []; vbag [prov "a3" "x" "N3"];
-    vbag [prov "a2" "w" "N2"] ].
+  [ VOption (Some (prov "a1" "x" "N1")); vnone; VOption (Some (prov "a2" "w" "N2")); vnone;
+    VOption (Some (prov "a3" "x" "N3")); VOption (Some (prov "a2" "w" "N2")) ].
 
 Example source_run : outputs (elab nil source) run_queries = expected.
 Proof. vm_compute. reflexivity. Qed.

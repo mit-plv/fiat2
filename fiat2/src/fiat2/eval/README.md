@@ -27,8 +27,9 @@ run: a few queries exercising every operation and its edge cases, with the outpu
 checked for both the source and the compiled program (`Run.v`).
 
 Each program is a loop over an input list `queries`, each query a record with an `op` tag and its
-parameters, dispatching to one read or write; tables start empty, and reads emit their results into an
-output location `out`. Experiments scale by the generated queries: the initial adds set the table size.
+parameters, dispatching to one read or write; tables start empty, and reads emit their results into output
+locations, one for each type of result, with the type the original's read returns or its callers use.
+Experiments scale by the generated queries: the initial adds set the table size.
 
 ## Concrete syntax
 
@@ -92,7 +93,7 @@ with `n` the number of those buckets holding `k`.
 | unique-key check on update | an update is guarded by a uniqueness constraint on some attributes |
 | key on several attributes | a uniqueness constraint covers a combination of attributes, which a lookup gives all of |
 | foreign-key check on insert | an insert is guarded by a constraint that an attribute, if set, is the key of a row of another table |
-| point lookup by a unique attribute | a read selects the rows whose unique attribute equals a given value |
+| point lookup by a unique attribute | a read gives the row, if any, whose unique attribute equals a given value |
 | group lookup by an attribute | a read selects the rows whose attribute, not unique, equals a given value |
 | range lookup by an attribute | a read selects the rows whose attribute lies between given bounds |
 | min lookup by an attribute | a read gives the least value of an attribute over the rows |

@@ -26,7 +26,7 @@ Definition row_ty := TRecord [("key", TString); ("namespace", TString); ("object
 
 Definition query_ty := TRecord [("key", TString); ("namespace", TString); ("object", TString); ("op", TString)].
 
-Definition Gstore : tenv := map.put map.empty "out" (TList (TBag row_ty)).
+Definition Gstore : tenv := map.put (map.put map.empty "out" (TList (TOption row_ty))) "listed" (TList (TBag row_ty)).
 
 Definition Genv : tenv := map.put map.empty "queries" (TList query_ty).
 
@@ -38,27 +38,28 @@ Definition row_of_query := ERecord [("key", field "key"); ("namespace", field "n
 
 Definition attr_is (attr : string) (k : expr) := EBinop OEq (EAccess (EVar "o") attr) k.
 
-Definition by_attr (attr : string) (k : expr) :=
-  EUnop OBagOfList (flatmap_filter_list (ELoc "items") "o" (attr_is attr k) "o" None None).
+Definition by_attr (attr : string) (k : expr) := flatmap_filter_list (ELoc "items") "o" (attr_is attr k) "o" None None.
+
+Definition the (l : expr) := EFold l (EAtom (ANone None)) "o" "found" (EUnop OSome (EVar "o")).
 
 Definition remove (k : expr) := flatmap_filter_list (ELoc "items") "o" (EUnop ONot (attr_is "key" k)) "o" None None.
 
-Definition emit (e : expr) := SAssign "out" (EBinop OCons e (ELoc "out")) SSkip.
+Definition emit (x : string) (e : expr) := SAssign x (EBinop OCons e (ELoc x)) SSkip.
 
 (* table items : list {key: string, namespace: string, object: string} where unique(key) in
    for q in queries:
      switch q.op:
        'update':       items := q{key, namespace, object} :: [o | o <- items, o.key != q.key]
        'delete':       items := [o | o <- items, o.key != q.key]
-       'get':          out <- bag([o | o <- items, o.key == q.key])
-       'by_namespace': out <- bag([o | o <- items, o.namespace == q.namespace]) *)
+       'get':          out <- fold([o | o <- items, o.key == q.key], none, (found, o) -> some(o))
+       'by_namespace': listed <- bag([o | o <- items, o.namespace == q.namespace]) *)
 Definition source : scommand :=
   SLetConstrained "items" row_ty [("_r", unique_cond "items" ["key"] row_ty)]
     (SForeach (EVar "queries") "q"
        (SIf (op_is "update") (SAssign "items" (EBinop OCons row_of_query (remove (field "key"))) SSkip)
        (SIf (op_is "delete") (SAssign "items" (remove (field "key")) SSkip)
-       (SIf (op_is "get") (emit (by_attr "key" (field "key")))
-       (SIf (op_is "by_namespace") (emit (by_attr "namespace" (field "namespace")))
+       (SIf (op_is "get") (emit "out" (the (by_attr "key" (field "key"))))
+       (SIf (op_is "by_namespace") (emit "listed" (EUnop OBagOfList (by_attr "namespace" (field "namespace"))))
           SSkip))))).
 
 Definition rules : list rule :=
@@ -70,10 +71,6 @@ Definition annotated := {| program := source; passes := rules; erasures := [("it
 
 Definition idx_at (tag : string) := EAccess (EAccess (ELoc "items") "idx") tag.
 
-Definition probe (tag : string) (k : expr) :=
-  EOptMatch (EBinop OLookup (idx_at tag) k) (EAtom (AEmptyBag None)) "_r"
-    (EBinop OBagInsert (EAtom (AEmptyBag None)) (EVar "_r")).
-
 Definition insert_into (tag : string) (body : expr) := ELet (idx_at tag) "_acc" (ELet row_of_query "_tup" body).
 
 Definition row_t := Some row_ty.
@@ -82,7 +79,7 @@ Definition row_tl := [("key", TString); ("namespace", TString); ("object", TStri
 
 Definition dispatch (op : string) (c1 c2 : command) := CIf (op_is op) c1 c2.
 
-Definition emitted (e : expr) := CAssign "out" (EBinop OCons e (ELoc "out")).
+Definition emitted (x : string) (e : expr) := CAssign x (EBinop OCons e (ELoc x)).
 
 Definition write (i0 i1 : expr) := CAssign "items" (ERecord [("idx", ERecord [("idx0", i0); ("idx1", i1)])]).
 
@@ -95,8 +92,8 @@ Definition removed_ns :=
      switch q.op:
        'update':       let r = q{key, namespace, object} in idx0, idx1 := idx0[r.key := r], removed[r.namespace += {|r|}]
        'delete':       idx0, idx1 := idx0 - q.key, removed
-       'get':          out <- bag(idx0[q.key])
-       'by_namespace': out <- idx1[q.namespace] ?? {||}
+       'get':          out <- idx0[q.key]
+       'by_namespace': listed <- idx1[q.namespace] ?? {||}
    where removed = match idx0[q.key] with none -> idx1 | some o -> idx1[o.namespace -= {|o|}] *)
 Definition target : command :=
   CLetMut
@@ -110,9 +107,9 @@ Definition target : command :=
           (write (insert_into "idx0" (uniq_body ["key"] "_tup" "_acc"))
              (ELet removed_ns "_acc" (ELet row_of_query "_tup" (dict_body "namespace" "_tup" "_acc" "_b" None))))
        (dispatch "delete" (write (EBinop ODelete (idx_at "idx0") (field "key")) removed_ns)
-       (dispatch "get" (emitted (probe "idx0" (field "key")))
+       (dispatch "get" (emitted "out" (EBinop OLookup (idx_at "idx0") (field "key")))
        (dispatch "by_namespace"
-          (emitted (EOptMatch (EBinop OLookup (idx_at "idx1") (field "namespace")) (EAtom (AEmptyBag None)) "_b"
+          (emitted "listed" (EOptMatch (EBinop OLookup (idx_at "idx1") (field "namespace")) (EAtom (AEmptyBag None)) "_b"
                       (EVar "_b")))
           CSkip))))).
 
@@ -131,11 +128,11 @@ Theorem target_sound :
       interp_command store env target = interp_command store env (elab nil source).
 Proof.
   apply (compile_anno_sound Gstore Genv annotated); [ | | exact compiled ];
-    apply tenv_wf_step; try apply tenv_wf_empty; apply type_wf_comp_sound; reflexivity.
+    repeat apply tenv_wf_step; try apply tenv_wf_empty; apply type_wf_comp_sound; reflexivity.
 Qed.
 
-(* A run: an update replaces the object with its key, also across namespaces, and a delete of a missing key
-   changes nothing *)
+(* A run: an update replaces the object with its key, also across namespaces, a get of a deleted key finds
+   none, and a delete of a missing key changes nothing *)
 Definition q (op key ns obj : string) := vrec [("key", vstr key); ("namespace", vstr ns); ("object", vstr obj); ("op", vstr op)].
 
 Definition item (key ns obj : string) := vrec [("key", vstr key); ("namespace", vstr ns); ("object", vstr obj)].
@@ -145,18 +142,25 @@ Definition run_queries :=
     q "by_namespace" "" "default" ""; q "update" "default/a" "default" "v2"; q "get" "default/a" "" "";
     q "update" "default/c" "kube" "v2"; q "by_namespace" "" "default" ""; q "by_namespace" "" "kube" "";
     q "delete" "default/a" "" ""; q "by_namespace" "" "default" ""; q "delete" "missing/x" "" "";
-    q "get" "kube/b" "" "" ].
+    q "get" "kube/b" "" ""; q "get" "default/a" "" "" ].
 
-Definition expected :=
+Definition found :=
+  [ VOption (Some (item "default/a" "default" "v2")); VOption (Some (item "kube/b" "kube" "v1")); vnone ].
+
+Definition listed :=
   [ vbag [item "default/a" "default" "v1"; item "default/c" "default" "v1"];
     vbag [item "default/a" "default" "v2"];
-    vbag [item "default/a" "default" "v2"];
     vbag [item "kube/b" "kube" "v1"; item "default/c" "kube" "v2"];
-    vbag [];
-    vbag [item "kube/b" "kube" "v1"] ].
+    vbag [] ].
 
-Example source_run : outputs (elab nil source) run_queries = expected.
+Example source_found : outputs_at ["out"; "listed"] "out" (elab nil source) run_queries = found.
 Proof. vm_compute. reflexivity. Qed.
 
-Example target_run : outputs target run_queries = expected.
+Example target_found : outputs_at ["out"; "listed"] "out" target run_queries = found.
+Proof. vm_compute. reflexivity. Qed.
+
+Example source_listed : outputs_at ["out"; "listed"] "listed" (elab nil source) run_queries = listed.
+Proof. vm_compute. reflexivity. Qed.
+
+Example target_listed : outputs_at ["out"; "listed"] "listed" target run_queries = listed.
 Proof. vm_compute. reflexivity. Qed.
