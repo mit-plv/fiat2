@@ -11,7 +11,7 @@ Paths are relative to `src/fiat2/`. Line numbers are as of commit a579477; the g
 | 3 | `TransfSound.v`, `Invariant.v` | 1.6k | what "sound" means for each kind of rule |
 | 4 | `constraint/` | 2.2k | declared constraints, elaboration to guards, the guard rewrites |
 | 5 | `index/IndexInterface.v`, `IndexTransf.v`, `CompoIndex.v`, `IndexUtils.v` | 1.7k | how an index is created and its invariant installed |
-| 6 | `index/DictIndex.v`, `RangeIndex.v`, `UniqueIndex.v` | 2.9k | the main index kinds and their rules |
+| 6 | `index/DictIndex.v`, `ListIndex.v`, `RangeIndex.v`, `UniqueIndex.v` | 3.6k | the main index kinds and their rules |
 | 7 | `index/CountIndex.v`, `TrigramIndex.v`, `Cleanup.v` | 3.4k | the remaining kinds; cleanups |
 | 8 | `rules/CollectionTransf.v`, `KeyRecord.v`, `OrientEq.v`, `BoolTransf.v`, `EraseField.v` | 2k | the rules that are not about one index kind |
 | 9 | `pipeline/Pipeline.v` | 0.3k | how the pieces compose, and the top theorem |
@@ -77,6 +77,7 @@ You can skim `Utils.v`, `TypeSound.v`, `StringFacts.v` and `Substitute.v`. They 
 | kind | `index_choice` | key | bucket | fold | file |
 |---|---|---|---|---|---|
 | dictionary | `DictIdx a` | `x.a` | bag of rows | `dict_fold Unranged a` | `DictIndex.v:21` |
+| list | `ListIdx a` | `x.a` | list of rows, in the table's order | `list_fold a` | `ListIndex.v:18` |
 | ranged | `RangeIdx a` | `x.a` (int) | bag of rows | `dict_fold Ranged a` | same, rules in `RangeIndex.v` |
 | unique | `UniqIdx ks` | `key_at ks x` (attribute, or record of attributes) | one row | `uniq_fold ks` | `UniqueIndex.v` |
 | trigram | `TriIdx a pk seps` | each trigram of each word of `x.a` | set of primary keys | `tri_fold` | `TrigramIndex.v:29` |
@@ -109,6 +110,8 @@ The dictionary and grid indexes share their insert, remove and update steps (`ke
 | DictDelete | `dict_delete_head` (`:96`) | dict index of a delete by its own attribute → `ODelete` of the bucket | — |
 | DictRemove | `dict_remove_head` (`:118`) | dict index of any delete → remove each dropped row from its bucket | `rows_served` picks bag or list rows |
 | DictUpdate | `dict_update_head` (`:139`) | dict index of an update → move each changed row | `rows_served` |
+| ListDelete | `list_delete_head` (`ListIndex.v:65`) | list index of a delete by its own attribute → `ODelete` of the bucket | — |
+| ListRemove | `list_remove_head` (`:78`) | list index of any delete → drop each dropped row from its bucket, keeping the order | `rows_served` picks bag or list rows |
 | RangeWrite | `range_write_head` (`RangeIndex.v:74`) | ranged index of a range filter → `ODictRange` / `ODictRangeDelete` | — |
 | UniqUpdate | `uniq_update_rule` (`UniqueIndex.v:1134`, assign) | unique index of an update by key → delete the old row, insert the new | key on `ka`; post-update key |
 | UniqUpdateWhere | `uniq_update_where_rule` (assign) | unique index of an update on any condition → remove the changed rows, insert their new versions | key before and after; `rows_served` |
@@ -126,6 +129,7 @@ The dictionary and grid indexes share their insert, remove and update steps (`ke
 | rule | function | rewrites | gate |
 |---|---|---|---|
 | DictLookup | `dict_lookup_rule` (`DictIndex.v:935`) | bag filter `x.a = k` → bucket lookup | stored dict index on `a` |
+| ListLookup | `list_lookup_rule` (`ListIndex.v:670`, head at `:117`) | list filter `x.a = k`, or its bag → bucket lookup, in order | stored list index on `a` |
 | RangeLookup | `range_lookup_rule` (`RangeIndex.v:538`) | bag filter on a range of `x.a` → values of `ODictRange` | stored ranged index |
 | MinKey | `min_key_rule` (`:524`) | `min {x.a}` → `ODictMinKey` | stored ranged index |
 | UniqLookup | `uniq_lookup_rule` (`UniqueIndex.v:964`) | key filter → probe | key declared and stored |
@@ -135,7 +139,7 @@ The dictionary and grid indexes share their insert, remove and update steps (`ke
 | CountLookup | `count_lookup_rule` (`CountIndex.v:606`) | count of a key filter, or of all rows → lookup | stored count index |
 | GridNear | `grid_near_rule` (`GridIndex.v`) | rows within distance r of a point → the 2x2 cells from the cell of the point less r, rechecked | stored grid index with cells at least 2r wide |
 
-**Index reads** (the second stage): DictRead, UniqRead, TriRead, CountRead and GridRead replace each fold with the stored aux.
+**Index reads** (the second stage): DictRead, ListRead, UniqRead, TriRead, CountRead and GridRead replace each fold with the stored aux.
 
 **Cleanups** (`index/Cleanup.v`, `BoolTransf.v`). These run after the chosen rules, always, in a fixed order. Each saves a constant amount of work:
 - **ReuseLookup** (`:213`): reuses a repeated lookup.
@@ -168,7 +172,7 @@ All examples use Guard (except WindowStore), CreateIdxs, FoldCons, AnnotateColle
 | TargetResolution | 2 + 3 indexes, a foreign key | UniqUpdate, UniqDelete, DictRemove, DictUpdate, SetFilterBag, lookups, reads |
 | UserSearch | Uniq id, Tri name | UniqDelete, TriDelete, TriContains, SetFilterBag, UniqLookup, UniqScan, reads |
 | DelayingQueue | Uniq data, Range ready_at | UniqUpdate, UniqCrossDelete, DictUpdate, RangeWrite, UniqDeleteWhere, MinKey, RangeLookup, UniqLookup, reads |
-| InFlightRequests | Uniq id, Dict node, Count node, Count total | UniqDelete, UniqDeleteWhere, DictDelete, DictRemove, CountDelete, CountKeyDelete, CountSub, CountLookup, lookups, reads |
+| InFlightRequests | Uniq id, List node, Count node, Count total | UniqDelete, UniqDeleteWhere, ListDelete, ListRemove, CountDelete, CountKeyDelete, CountSub, CountLookup, UniqLookup, ListLookup, reads |
 | MarkerGrid | Uniq id, Grid (x, y) with cells 160 wide | UniqUpdate, UniqDelete, GridRemove, GridUpdate, GridNear, UniqLookup, reads |
 
 Every example lists its rules in the same shape:
@@ -190,7 +194,7 @@ Every example lists its rules in the same shape:
 | UserSearch | no case folding, no id order |
 | WindowStore | exclusive upper bound; records with the same start and key in order of value, not of put |
 | DelayingQueue | an already-due item waits for the next tick; ties in ready time in order of item; no heartbeat or shutdown |
-| InFlightRequests | a completion is by correlation id, not the node's oldest request; canSendMore's last-send check left out |
+| InFlightRequests | a completion at a node with no request does nothing instead of throwing; completeLastSent and canSendMore's last-send check left out |
 | MarkerGrid | integer coordinates at one zoom level; all markers at the least distance are emitted, not the first scanned; clustering itself left out |
 
 ## Open questions to settle while reading

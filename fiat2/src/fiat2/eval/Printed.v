@@ -15,38 +15,48 @@ Definition idxs (tbl pre : string) (k : nat) : list abbrev :=
 
 Module InFlight.
   Import InFlightRequests.
-  Definition ab : list abbrev := (idxs "requests" "idx" 4 ++ [("of_node", None, to_node); ("of_node", None, of_node)])%list.
+  Definition ab : list abbrev := (idxs "requests" "idx" 4 ++ [("of_node", None, node_rows); ("bucket", None, bucket); ("of_node", None, of_node)])%list.
   Example printed_source : print_scommand ab source =
 "table requests : list {id: int, node: string} where unique(id) in
 for q in queries:
   switch q.op:
     'add': requests := q{id, node} :: requests
-    'complete': requests := [r | r <- requests, r.id != q.id]
-    'clear_all': requests := [r | r <- requests, r.node != q.node]
-    'count_node': out <- of_node
+    'complete_next':
+      for o in list(fold(of_node, none, (found, r) -> some(found ?? r))):
+        completed <- o;
+        requests := [r | r <- requests, r.id != o.id]
+    'last_sent': last <- fold(of_node, none, (found, r) -> some(r))
+    'clear_all':
+      cleared <- fold(of_node, [], (acc, r) -> acc ++ [r]);
+      requests := [r | r <- requests, r.node != q.node]
+    'count_node': out <- len(of_node)
     'count': out <- len(requests)
-    'can_send_more': sendable <- of_node < 5".
+    'can_send_more': sendable <- len(of_node) < 5".
   Proof. vm_compute. reflexivity. Qed.
   Example printed_target : print_command ab target =
-"let mut requests = {idx0 = unique_index(id), idx1 = bag_index(node), idx2 = count_index(node), idx3 = count_index()} in
+"let mut requests = {idx0 = unique_index(id), idx1 = list_index(node), idx2 = count_index(node), idx3 = count_index()} in
 for q in queries:
   switch q.op:
     'add':
       if bag(idx0[q.id]) == {||} then
         idx0, idx1, idx2, idx3 :=
           idx0[q.id := q{id, node}],
-          idx1[q.node += {|q{id, node}|}],
+          idx1[q.node ::= q{id, node}],
           idx2[q.node += 1],
           idx3[{} += 1]
-    'complete':
-      idx0, idx1, idx2, idx3 :=
-        idx0 - q.id,
-        match idx0[q.id] with none -> idx1 | some _tup -> idx1[_tup.node -= {|_tup|}],
-        match idx0[q.id] with none -> idx2 | some _r -> idx2[_r.node -= 1],
-        idx3[{} -= count(bag(idx0[q.id]))]
+    'complete_next':
+      for o in list(fold(bucket, none, (found, r) -> some(found ?? r))):
+        completed <- o;
+        idx0, idx1, idx2, idx3 :=
+          idx0 - o.id,
+          match idx0[o.id] with none -> idx1 | some _tup -> idx1[_tup.node -= [_tup]],
+          match idx0[o.id] with none -> idx2 | some _r -> idx2[_r.node -= 1],
+          idx3[{} -= count(bag(idx0[o.id]))]
+    'last_sent': last <- fold(bucket, none, (found, r) -> some(r))
     'clear_all':
+      cleared <- fold(bucket, [], (acc, r) -> acc ++ [r]);
       idx0, idx1, idx2, idx3 :=
-        fold(list(idx1[q.node] ?? {||}), idx0, (_acc, _tup) -> _acc - _tup.id),
+        fold(bucket, idx0, (_acc, _tup) -> _acc - _tup.id),
         idx1 - q.node,
         idx2 - q.node,
         idx3[{} -= of_node]

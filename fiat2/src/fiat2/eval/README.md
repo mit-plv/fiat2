@@ -9,7 +9,8 @@ not evaluation evidence, since they were written to make the rules fire.
 
 Tables are always lists. A read that does not need order or multiplicity says so with `OBagOfList` or
 `OSetOfList`, since order is a demand of a read, not of a table; when no read needs the list, only its
-indexes are stored.
+indexes are stored. A read that needs the order of the rows with a given key reads it from a list index,
+which keeps those rows in the table's order (`InFlightRequests.v`).
 
 ## File convention
 
@@ -74,6 +75,7 @@ Indexes, each built from the empty table by its step:
 |---|---|---|
 | `unique_index(a, ...)` | `dict K row` | `d[k(r) := r]`, `k(r)` the row's key, `r.a` for one attribute |
 | `bag_index(a)` | `dict A (bag row)` | `d[r.a += {\|r\|}]` |
+| `list_index(a)` | `dict A (list row)` | `d[r.a ::= r]`, the rows of a key kept in the table's order |
 | `range_index(a)` | ordered `dict A (bag row)` | `d[r.a += {\|r\|}]` |
 | `count_index(a, ...)` | `dict K int` | `d[k(r) += 1]` |
 | `tri_index(a, pk, seps)` | `dict string (set PK)` | `d[g += {r.pk}]` for each trigram `g` of `pad(w)`, for each word `w` of `r.a` |
@@ -81,8 +83,9 @@ Indexes, each built from the empty table by its step:
 
 where `d[k += v]` is `d[k := (d[k] ?? 0) + v]`, with `0` and `+` the empty bag or set and union, or zero
 and sum, and `d[k -= v]` is `match d[k] with none -> d | some w -> if w - v == 0 then d - k else d[k := w - v]`,
-deleting an entry that becomes empty, or zero, which on counts is tested as `w == v`. `d[k -= v][k' += v']`
-does both in turn, and `d[k: v ~> v']` is `d[k := (match d[k] with none -> {||} | some w -> w - v) + v']`.
+deleting an entry that becomes empty, or zero, which on counts is tested as `w == v`; on lists, `w - [v]` drops
+every copy of `v`. `d[k ::= v]` is `d[k := v :: (d[k] ?? [])]`, putting `v` first among the rows of `k`.
+`d[k -= v][k' += v']` does both in turn, and `d[k: v ~> v']` is `d[k := (match d[k] with none -> {||} | some w -> w - v) + v']`.
 On a trigram index, `shared(qs, d)` maps each key `k` in the buckets of the trigrams `qs` to `{k: k, n: n}`,
 with `n` the number of those buckets holding `k`.
 
@@ -98,6 +101,7 @@ with `n` the number of those buckets holding `k`.
 | group lookup by an attribute | a read selects the rows whose attribute, not unique, equals a given value |
 | range lookup by an attribute | a read selects the rows whose attribute lies between given bounds |
 | min lookup by an attribute | a read gives the least value of an attribute over the rows |
+| first and last lookup by an attribute | a read gives the first or the last, in the table's order, of the rows whose attribute equals a given value |
 | count by an attribute | a read gives the number of rows whose attribute equals a given value |
 | count of all rows | a read gives the number of rows |
 | nearest lookup by a point | a read selects the rows nearest a given point, among those within a given distance of it |
@@ -128,5 +132,5 @@ with `n` the number of those buckets holding `k`.
 | `TargetResolution.v` | Home Assistant `target.py` | unique-key check on insert; foreign-key check on insert; group lookup by an attribute; join through a foreign key; update by a unique attribute; update of referenced rows; delete by a unique attribute; several indexes on one table; table replaced by its indexes |
 | `UserSearch.v` | Jenkins `CollectionSearchIndex.java` | unique-key check on insert; delete by a unique attribute; point lookup by a unique attribute; substring lookup by a text attribute; several indexes on one table; table replaced by its indexes |
 | `DelayingQueue.v` | Kubernetes client-go `delaying_queue.go` | unique-key check on insert; update by a unique attribute; range lookup by an attribute; delete by a range of an attribute; min lookup by an attribute; several indexes on one table; table replaced by its indexes |
-| `InFlightRequests.v` | Kafka `InFlightRequests.java` | unique-key check on insert; delete by a unique attribute; delete by an attribute; count by an attribute; count of all rows; several indexes on one table; table replaced by its indexes |
+| `InFlightRequests.v` | Kafka `InFlightRequests.java` | unique-key check on insert; delete by a unique attribute; delete by an attribute; first and last lookup by an attribute; count by an attribute; count of all rows; several indexes on one table; table replaced by its indexes |
 | `MarkerGrid.v` | Leaflet.markercluster `DistanceGrid.js` | unique-key check on insert; delete by a unique attribute; update by a unique attribute; nearest lookup by a point; several indexes on one table; table replaced by its indexes |

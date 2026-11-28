@@ -138,11 +138,13 @@ Fixpoint elems (t : collection_tag) (e : expr) : option (list expr) :=
   | _, _ => if is_empty t e then Some [] else None
   end.
 
-Inductive step_kind := SBag | SSet | SNum.
+Inductive step_kind := SBag | SSet | SNum | SList.
 
-(* d[k += v] *)
+(* d[k += v], and d[k ::= v] *)
 Definition add_step (e : expr) : option (expr * expr * expr * step_kind) :=
   match e with
+  | ETernop OInsert d k (EBinop OCons v (EOptMatch (EBinop OLookup d' k') (EAtom (ANil _)) b (EVar b'))) =>
+      if expr_eqb d d' && expr_eqb k k' && String.eqb b b' then Some (d, k, v, SList) else None
   | ETernop OInsert d k (EBinop o (EOptMatch (EBinop OLookup d' k') z b (EVar b')) v) =>
       if expr_eqb d d' && expr_eqb k k' && String.eqb b b' then
         match o, z with
@@ -187,6 +189,13 @@ Definition remove_step (e : expr) : option (expr * expr * expr * step_kind) :=
       if expr_eqb d d1 && expr_eqb d d2 && expr_eqb d d3 && expr_eqb k k2 && expr_eqb k k3
          && String.eqb m m1 && String.eqb m m2 && expr_eqb c c'
       then Some (d, k, c, SNum) else None
+  | EOptMatch (EBinop OLookup d k) d1 b
+      (ELet (EFlatmap LikeList (EVar b1) y
+               (EIf (EUnop ONot (EBinop OEq (EVar y1) v)) (EBinop OCons (EVar y2) (EAtom (ANil _))) (EAtom (ANil _)))) b2
+         (EIf (EBinop OEq (EAtom (ANil _)) (EVar b3)) (EBinop ODelete d2 k2) (ETernop OInsert d3 k3 (EVar b4)))) =>
+      if expr_eqb d d1 && expr_eqb d d2 && expr_eqb d d3 && expr_eqb k k2 && expr_eqb k k3
+         && String.eqb b b1 && String.eqb b b2 && String.eqb b b3 && String.eqb b b4 && String.eqb y y1 && String.eqb y y2
+      then Some (d, k, v, SList) else None
   | _ => None
   end.
 
@@ -237,6 +246,10 @@ Definition index_of (dk : dict_kind) (tup acc : string) (body : expr) : option s
                 then Some ("grid_index(" ++ x ++ ", " ++ y ++ ", " ++ z_str cs ++ ")") else None
             | _, _ => None
             end
+          else None
+      | Some (EVar a, k, EVar t, SList) =>
+          if String.eqb a acc && String.eqb t tup then
+            option_map (fun l => "list_index(" ++ sep ", " l ++ ")") (key_attrs tup k)
           else None
       | Some (EVar a, k, EAtom (AInt (Zpos xH)), SNum) =>
           if String.eqb a acc then
@@ -388,7 +401,7 @@ Definition comp_close (t : collection_tag) : string :=
   match t with LikeList => "]" | LikeBag => " |}" | LikeSet => " }" end.
 
 Definition step_val (k : step_kind) (v : string) : string :=
-  match k with SBag => "{|" ++ v ++ "|}" | SSet => "{" ++ v ++ "}" | SNum => v end.
+  match k with SBag => "{|" ++ v ++ "|}" | SSet => "{" ++ v ++ "}" | SNum => v | SList => "[" ++ v ++ "]" end.
 
 (* Expressions, printed with their precedence level: 0 for atomic, up to 9 for if, let and match *)
 Fixpoint pe (n : nat) (ab : list abbrev) (e : expr) {struct n} : string * nat :=
@@ -438,6 +451,7 @@ Fixpoint pe (n : nat) (ab : list abbrev) (e : expr) {struct n} : string * nat :=
   | ETernop OInsert d k v =>
       match swap_step e, add_step e with
       | Some (d, k, v, v'), _ => (pa d 0 ++ "[" ++ p k ++ ": {|" ++ p v ++ "|} ~> {|" ++ p v' ++ "|}]", 0)
+      | None, Some (d, k, v, SList) => (pa d 0 ++ "[" ++ p k ++ " ::= " ++ p v ++ "]", 0)
       | None, Some (d, k, v, kd) => (pa d 0 ++ "[" ++ p k ++ " += " ++ step_val kd (p v) ++ "]", 0)
       | None, None => (pa d 0 ++ "[" ++ p k ++ " := " ++ p v ++ "]", 0)
       end
@@ -486,14 +500,17 @@ Fixpoint pe (n : nat) (ab : list abbrev) (e : expr) {struct n} : string * nat :=
       match remove_step e with
       | Some (d, k, v, kd) => (pa d 0 ++ "[" ++ p k ++ " -= " ++ step_val kd (p v) ++ "]", 0)
       | None =>
-          match singleton LikeBag s, s with
-          | Some (EVar y), _ =>
+          match singleton LikeBag s, singleton LikeList s, s with
+          | _, Some (EVar y), _ =>
+              if is_empty LikeList d && String.eqb x y then ("list(" ++ p o ++ ")", 0)
+              else ("match " ++ p o ++ " with none -> " ++ pa d 8 ++ " | some " ++ x ++ " -> " ++ p s, 9)
+          | Some (EVar y), _, _ =>
               if is_empty LikeBag d && String.eqb x y then ("bag(" ++ p o ++ ")", 0)
               else ("match " ++ p o ++ " with none -> " ++ pa d 8 ++ " | some " ++ x ++ " -> " ++ p s, 9)
-          | _, EVar y =>
+          | _, _, EVar y =>
               if String.eqb x y then (pa o 6 ++ " ?? " ++ pa d 6, 7)
               else ("match " ++ p o ++ " with none -> " ++ pa d 8 ++ " | some " ++ x ++ " -> " ++ p s, 9)
-          | _, _ => ("match " ++ p o ++ " with none -> " ++ pa d 8 ++ " | some " ++ x ++ " -> " ++ p s, 9)
+          | _, _, _ => ("match " ++ p o ++ " with none -> " ++ pa d 8 ++ " | some " ++ x ++ " -> " ++ p s, 9)
           end
       end
   | ESort LikeList a => ("sort(" ++ p a ++ ")", 0)

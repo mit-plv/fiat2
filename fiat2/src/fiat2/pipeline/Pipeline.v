@@ -1,6 +1,6 @@
 Require Import fiat2.Language fiat2.Interpret fiat2.Value fiat2.TypeSystem fiat2.TypeSound fiat2.Utils
   fiat2.TransfSound fiat2.Invariant fiat2.constraint.Surface fiat2.constraint.GuardRules
-  fiat2.index.IndexInterface fiat2.index.CompoIndex fiat2.index.DictIndex fiat2.index.RangeIndex fiat2.index.TrigramIndex fiat2.index.UniqueIndex fiat2.index.CountIndex fiat2.index.GridIndex fiat2.index.Cleanup
+  fiat2.index.IndexInterface fiat2.index.CompoIndex fiat2.index.DictIndex fiat2.index.ListIndex fiat2.index.RangeIndex fiat2.index.TrigramIndex fiat2.index.UniqueIndex fiat2.index.CountIndex fiat2.index.GridIndex fiat2.index.Cleanup
   fiat2.rules.CollectionTransf fiat2.rules.BoolTransf fiat2.rules.EraseField fiat2.rules.KeyRecord fiat2.rules.OrientEq.
 Require Import coqutil.Map.Interface coqutil.Datatypes.Result.
 From Stdlib Require Import List String ZArith DecimalString DecimalNat FinFun.
@@ -9,12 +9,13 @@ From Stdlib Require Import List String ZArith DecimalString DecimalNat FinFun.
    invariant context, then the passes that only keep well-typedness. *)
 
 Variant index_choice :=
-  DictIdx (attr : string) | RangeIdx (attr : string) | UniqIdx (ks : list string) | TriIdx (attr pk seps : string)
+  DictIdx (attr : string) | ListIdx (attr : string) | RangeIdx (attr : string) | UniqIdx (ks : list string) | TriIdx (attr pk seps : string)
   | CountIdx (ks : list string) | GridIdx (ax ay : string) (cs : Z).
 
 Definition index_of (ic : index_choice) : IndexInterface.index :=
   match ic with
   | DictIdx attr => dict_idx Unranged attr
+  | ListIdx attr => list_idx attr
   | RangeIdx attr => dict_idx Ranged attr
   | UniqIdx ks => uniq_idx ks
   | TriIdx attr pk seps => tri_idx attr pk seps
@@ -33,7 +34,8 @@ Fixpoint idxs_from (n : nat) (ics : list index_choice) : list (string * IndexInt
 (* The rules a selector chooses among *)
 Variant rule :=
   | Guard | AnnotateCollection | PushDownCollection | SetFilterBag | KeyRecord | OrientEq
-  | DictSnoc | FoldCons | DictDelete | DictRemove | DictUpdate | DictLookup | DictRead | RangeLookup | RangeWrite | MinKey
+  | DictSnoc | FoldCons | DictDelete | DictRemove | DictUpdate | DictLookup | DictRead
+  | ListDelete | ListRemove | ListLookup | ListRead | RangeLookup | RangeWrite | MinKey
   | UniqUpdate | UniqUpdateWhere | UniqDelete | UniqCrossDelete | UniqDeleteWhere | UniqLookup | UniqRead
   | TriLookup | TriContains | TriDelete | TriRead | UniqScan
   | CountLookup | CountRead | CountDelete | CountKeyDelete | CountSub
@@ -151,8 +153,10 @@ Section WithMap.
 
   Lemma idxs_from_ok : forall ics n, Forall (fun '(_, idx) => IndexInterface.ok idx) (idxs_from n ics).
   Proof.
-    induction ics as [ | [ attr | attr | attr | attr pk seps | ks | ax ay cs ] ics IH ]; intros; constructor; try apply IH.
-    1,2: apply dict_idx_ok.
+    induction ics as [ | [ attr | attr | attr | attr | attr pk seps | ks | ax ay cs ] ics IH ]; intros; constructor; try apply IH.
+    1: apply dict_idx_ok.
+    1: apply list_idx_ok.
+    1: apply dict_idx_ok.
     1: apply uniq_idx_ok.
     1: apply tri_idx_ok.
     1: apply count_idx_ok.
@@ -190,6 +194,10 @@ Section WithMap.
     | DictUpdate => fun ictx _ => dict_update_head (rows_served ictx)
     | DictLookup => dict_lookup_rule
     | DictRead => dict_read_rule
+    | ListDelete => fun _ _ => list_delete_head
+    | ListRemove => fun ictx _ => list_remove_head (rows_served ictx)
+    | ListLookup => list_lookup_rule
+    | ListRead => list_read_rule
     | RangeLookup => range_lookup_rule
     | RangeWrite => fun _ _ => range_write_head
     | MinKey => min_key_rule
@@ -270,9 +278,9 @@ Section WithMap.
   Proof.
     destruct r; cbn [expr_rule_of];
       try apply id_rule_sound; try apply guard_rule_sound; try apply dict_lookup_rule_sound;
-      try apply dict_read_rule_sound; try apply range_lookup_rule_sound; try apply min_key_rule_sound; try apply uniq_cross_delete_rule_sound; try apply uniq_delete_where_rule_sound;
+      try apply dict_read_rule_sound; try apply list_lookup_rule_sound; try apply list_read_rule_sound; try apply range_lookup_rule_sound; try apply min_key_rule_sound; try apply uniq_cross_delete_rule_sound; try apply uniq_delete_where_rule_sound;
       try (apply ictx_expr_transf_sound; intros;
-           first [ apply dict_remove_head_sound | apply dict_update_head_sound | apply grid_remove_head_sound | apply grid_update_head_sound ]);
+           first [ apply dict_remove_head_sound | apply dict_update_head_sound | apply list_remove_head_sound | apply grid_remove_head_sound | apply grid_update_head_sound ]);
       try apply uniq_lookup_rule_sound;
       try apply uniq_read_rule_sound; try apply tri_lookup_rule_sound; try apply tri_contains_rule_sound; try apply uniq_scan_rule_sound; try apply count_lookup_rule_sound; try apply count_read_rule_sound;
       try apply count_key_delete_rule_sound; try apply grid_near_rule_sound; try apply grid_read_rule_sound; try apply tri_delete_rule_sound;
@@ -285,6 +293,7 @@ Section WithMap.
     1: apply dict_snoc_head_sound.
     1: apply fold_cons_head_sound.
     1: apply dict_delete_head_sound.
+    1: apply list_delete_head_sound.
     1: apply range_write_head_sound.
     1: apply uniq_delete_head_sound.
     1: apply count_delete_head_sound.
