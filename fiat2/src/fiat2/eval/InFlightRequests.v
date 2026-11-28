@@ -135,7 +135,7 @@ Definition target : command :=
        (dispatch "add"
           (CIf key_guard
              (write (insert_into "idx0" (uniq_body ["id"] "_tup" "_acc")) (insert_into "idx1" (dict_body "node" "_tup" "_acc" "_b" None))
-                (insert_into "idx2" (count_body ["node"])) (insert_into "idx3" (count_body nil)))
+                (insert_into "idx2" (count_body ["node"])) (ELet (idx_at "idx3") "_acc" (count_body nil)))
              CSkip)
        (dispatch "complete"
           (write (EBinop ODelete (idx_at "idx0") (field "id"))

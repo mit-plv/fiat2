@@ -42,10 +42,12 @@ Variant rule :=
 
 (* Rewrites that never slow a program down, all run in this order after the chosen rules *)
 Variant cleanup :=
-  | ReuseLookup | KeepProbedKey | KeepKey | KeepKeyRows | SameBucket | SingleRow | AndTrue | IfConst.
+  | ReuseLookup | KeepProbedKey | KeepKey | KeepKeyRows | SameBucket | SingleRow | SingleListRow | UnusedLet | SomeId
+  | AndTrue | IfConst.
 
 Definition cleanups : list cleanup :=
-  ReuseLookup :: KeepProbedKey :: KeepKey :: KeepKeyRows :: SameBucket :: SingleRow :: AndTrue :: IfConst :: nil.
+  ReuseLookup :: KeepProbedKey :: KeepKey :: KeepKeyRows :: SameBucket :: SingleRow :: SingleListRow :: UnusedLet :: SomeId
+    :: AndTrue :: IfConst :: nil.
 
 Record anno_program := { program : scommand; passes : list rule; erasures : list (string * string) }.
 
@@ -232,6 +234,9 @@ Section WithMap.
     | KeepKeyRows => fun _ _ => keep_key_rows_head
     | SameBucket => fun _ _ => same_bucket_head
     | SingleRow => fun _ _ => single_row_head
+    | SingleListRow => fun _ _ => single_list_row_head
+    | UnusedLet => fun _ _ => unused_let_head
+    | SomeId => fun _ _ => some_id_head
     | AndTrue => fun _ _ => and_true_head
     | IfConst => fun _ _ e => e
     end.
@@ -309,6 +314,9 @@ Section WithMap.
     1: apply keep_key_rows_head_sound.
     1: apply same_bucket_head_sound.
     1: apply single_row_head_sound.
+    1: apply single_list_row_head_sound.
+    1: apply unused_let_head_sound.
+    1: apply some_id_head_sound.
     1: apply and_true_head_sound.
     1: destruct r; cbn [cleanup_cmd_of]; try apply id_cmd_rule_sound.
        apply inv_transf__ictx_cmd_rule_sound, if_const_head_sound.

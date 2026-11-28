@@ -40,6 +40,28 @@ Definition single_row_head (e : expr) : expr :=
   | _ => e
   end.
 
+(* The same, over the rows of a probe as a list *)
+Definition single_list_row_head (e : expr) : expr :=
+  match e with
+  | EFold (EOptMatch s (EAtom (ANil _)) r (EBinop OCons (EVar r') (EAtom (ANil _)))) d x y body =>
+      if String.eqb r r' && negb (free_immut_in x d) then EOptMatch s d x (ELet d y body) else e
+  | _ => e
+  end.
+
+(* A let whose variable is unused *)
+Definition unused_let_head (e : expr) : expr :=
+  match e with
+  | ELet _ x body => if free_immut_in x body then e else body
+  | _ => e
+  end.
+
+(* A match on an option that rebuilds it *)
+Definition some_id_head (e : expr) : expr :=
+  match e with
+  | EOptMatch s (EAtom (ANone _)) x (EUnop OSome (EVar x')) => if String.eqb x x' then s else e
+  | _ => e
+  end.
+
 Definition keep_key_rows_of (e : expr) : option (expr * expr * list string * string * expr) :=
   match e with
   | EFold rows (EFold _ d _ _ _) _ _ (ELet (ELet _ x new) _ (ETernop _ _ kx _)) =>
@@ -362,6 +384,70 @@ Section WithMap.
         unfold get_local; rewrite map.get_put_same. cbn [interp_binop bag_insert bag_to_list].
         cbn [repeat app fold_right].
         rewrite <- (not_free_immut_put_sem _ _ _ _ _ E_x). reflexivity. }
+  Qed.
+
+  Theorem single_list_row_head_sound : expr_transf_sound (locals := locals) single_list_row_head.
+  Proof.
+    unfold expr_transf_sound, single_list_row_head; intros Gstore Genv e t H_Gs H_Ge H_e.
+    repeat match goal with
+      | |- context [ match ?e with _ => _ end ] => is_var e; destruct e; try (split; [ exact H_e | intros; reflexivity ])
+      end.
+    lazymatch goal with
+    | |- context [ String.eqb ?r ?r' && negb (free_immut_in ?x ?d) ] =>
+        destruct (String.eqb r r') eqn:E_r; [ | split; [ exact H_e | intros; reflexivity ] ];
+        destruct (free_immut_in x d) eqn:E_x; [ split; [ exact H_e | intros; reflexivity ] | ];
+        apply String.eqb_eq in E_r; subst r'
+    end.
+    cbn [andb negb].
+    inversion H_e; subst.
+    lazymatch goal with H : type_of _ _ (EOptMatch _ _ _ _) _ |- _ => inversion H; subst; clear H end.
+    lazymatch goal with H : type_of _ _ (EBinop OCons _ _) _ |- _ => inversion H; subst; clear H end.
+    lazymatch goal with H : type_of_binop OCons _ _ _ |- _ => inversion H; subst; clear H end.
+    lazymatch goal with H : type_of _ _ (EVar _) _ |- _ => inversion H; subst; clear H end.
+    lazymatch goal with H : map.get (map.put _ ?r _) ?r = _ |- _ => rewrite map.get_put_same in H; injection H as -> end.
+    split.
+    1:{ econstructor; [ eassumption | eassumption | ].
+        econstructor; [ apply not_free_immut_put_ty2; eassumption | eassumption ]. }
+    1:{ intros store env H_str H_env.
+        rewrite interp_EFold.
+        lazymatch goal with
+        | |- context [ interp_expr store env (EOptMatch ?s _ _ _) ] =>
+            cbn [interp_expr interp_atom]; destruct (interp_expr store env s) as [ | | | [ w0 | ] | | | | | | ];
+            try reflexivity
+        end.
+        unfold get_local; rewrite map.get_put_same. cbn [interp_binop fold_right].
+        rewrite <- (not_free_immut_put_sem _ _ _ _ _ E_x). reflexivity. }
+  Qed.
+
+  Theorem unused_let_head_sound : expr_transf_sound (locals := locals) unused_let_head.
+  Proof.
+    unfold expr_transf_sound, unused_let_head; intros Gstore Genv e t H_Gs H_Ge H_e.
+    destruct e; try (split; [ exact H_e | intros; reflexivity ]).
+    destruct (free_immut_in x e2) eqn:E_x; [ split; [ exact H_e | intros; reflexivity ] | ].
+    inversion H_e; subst. split.
+    1: eapply not_free_immut_put_ty; eassumption.
+    1: intros store env _ _; cbn [interp_expr]; rewrite <- (not_free_immut_put_sem _ _ _ _ _ E_x); reflexivity.
+  Qed.
+
+  Theorem some_id_head_sound : expr_transf_sound (locals := locals) some_id_head.
+  Proof.
+    unfold expr_transf_sound, some_id_head; intros Gstore Genv e t H_Gs H_Ge H_e.
+    repeat match goal with
+      | |- context [ match ?e with _ => _ end ] => is_var e; destruct e; try (split; [ exact H_e | intros; reflexivity ])
+      end.
+    destruct (String.eqb x x0) eqn:E; [ | split; [ exact H_e | intros; reflexivity ] ].
+    apply String.eqb_eq in E; subst x0.
+    inversion H_e; subst.
+    lazymatch goal with H : type_of _ _ (EUnop OSome _) _ |- _ => inversion H; subst; clear H end.
+    lazymatch goal with H : type_of_unop OSome _ _ |- _ => inversion H; subst; clear H end.
+    lazymatch goal with H : type_of _ _ (EVar _) _ |- _ => inversion H; subst; clear H end.
+    lazymatch goal with H : map.get (map.put _ ?x _) ?x = _ |- _ => rewrite map.get_put_same in H; injection H as -> end.
+    split; [ assumption | ].
+    intros store env H_str H_env.
+    lazymatch goal with H : type_of _ _ e1 (TOption _) |- _ =>
+      pose proof (type_sound _ _ _ _ H H_Gs H_Ge _ _ H_str H_env) as H_v end.
+    cbn [interp_expr interp_atom interp_unop]; inversion H_v; subst; try reflexivity.
+    unfold get_local; rewrite map.get_put_same. reflexivity.
   Qed.
 
   Theorem keep_key_rows_head_sound : expr_transf_sound (locals := locals) keep_key_rows_head.
