@@ -188,7 +188,8 @@ Every example lists its rules in the same shape:
 | TargetResolution | child devices, floors, labels, hidden entities and categories left out |
 | FuzzySearch | whole-word similarity only, blanks as the only separator, exact threshold 3/10, no ranking |
 | UserSearch | no case folding, no id order |
-| DelayingQueue | an already-due item waits for the next tick; no heartbeat or shutdown |
+| WindowStore | exclusive upper bound; records with the same start and key in order of value, not of put |
+| DelayingQueue | an already-due item waits for the next tick; ties in ready time in order of item; no heartbeat or shutdown |
 | InFlightRequests | a completion is by correlation id, not the node's oldest request; canSendMore's last-send check left out |
 | MarkerGrid | integer coordinates at one zoom level; all markers at the least distance are emitted, not the first scanned; clustering itself left out |
 

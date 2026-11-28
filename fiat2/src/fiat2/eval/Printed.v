@@ -64,7 +64,7 @@ Module Window.
 for q in queries:
   switch q.op:
     'put': windows := q{key, start, value} :: windows
-    'fetch_all': out <- bag([w | w <- windows, !(w.start < q.from) && w.start < q.until])
+    'fetch_all': out <- [p.v | p <- list({| {k: w.start, v: w} | w <- bag([w | w <- windows, !(w.start < q.from) && w.start < q.until]) |})]
     'expire': windows := [w | w <- windows, !(w.start < q.min_live)]".
   Proof. vm_compute. reflexivity. Qed.
   Example printed_target : print_command ab target =
@@ -72,7 +72,7 @@ for q in queries:
 for q in queries:
   switch q.op:
     'put': idx0 := idx0[q.start += {|q{key, start, value}|}]
-    'fetch_all': out <- {| _b' | _b <- values(idx0[q.from .. q.until)), _b' <- _b |}
+    'fetch_all': out <- [p.v | p <- list({| {k: w.start, v: w} | w <- {| _b' | _b <- values(idx0[q.from .. q.until)), _b' <- _b |} |})]
     'expire': idx0 := idx0[q.min_live ..)".
   Proof. vm_compute. reflexivity. Qed.
 End Window.
@@ -201,7 +201,7 @@ for q in queries:
       waiting := [if w.data == q.data then sooner(w) else w | w <- waiting];
       waiting := q{data, ready_at} :: waiting
     'tick':
-      let ready = bag([w | w <- waiting, w.ready_at < q.now + 1]) in
+      let ready = [p.v | p <- list({| {k: w.ready_at, v: w} | w <- bag([w | w <- waiting, w.ready_at < q.now + 1]) |})] in
       waiting := [w | w <- waiting, !(w.ready_at < q.now + 1)];
       out <- {next: min(set([w.ready_at | w <- waiting])), ready: ready}".
   Proof. vm_compute. reflexivity. Qed.
@@ -218,7 +218,7 @@ for q in queries:
           idx0[q.data := q{data, ready_at}],
           idx1[q.ready_at += {|q{data, ready_at}|}]
     'tick':
-      let ready = ready_rows in
+      let ready = [p.v | p <- list({| {k: w.ready_at, v: w} | w <- ready_rows |})] in
       idx0, idx1 :=
         fold(list(ready_rows), idx0, (_acc, _tup) -> _acc - _tup.data),
         idx1[q.now + 1 ..);

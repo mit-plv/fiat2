@@ -59,8 +59,9 @@ Expressions:
   comprehensions: a generator is a flatmap, or a match when it ranges over an option, a condition is an
   `if`, and the result a singleton, except that a last generator `y <- e'` under the result `y` is `e'`
   itself; `{||}` and `∅` are the empty bag and set, and `{|e|}` and `{e}` singletons; `bag(e)`, `set(e)` and `list(e)`
-  convert between them and from an option; `+`, `-`, `∪` and `∩` are bag and set union, difference and
-  intersection
+  convert between them and from an option, `list(e)` of a bag or set listing its elements in value order, in
+  which records compare by their fields in name order, so that `[p.v | p <- list({| {k: f(x), v: x} | ... |})]`
+  sorts by `f(x)`; `+`, `-`, `∪` and `∩` are bag and set union, difference and intersection
 - `len(l)`, `size(s)`, `count(b)`, `min(s)` (an option), `words(seps, s)`, `trigrams(s)`,
   `contains(s, t)`, `pad(s)` for `'  ' ++ s ++ ' '`, `e^2` for `e * e`, `fold(l, a, (acc, x) -> e)`
 - dictionaries `{:}` (empty), `d[k]` (an option), `d[k := v]`, `d - k`, `values(d)` (a bag), `minkey(d)` (an option),

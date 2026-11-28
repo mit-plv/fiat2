@@ -2,19 +2,20 @@
    Motivation: a delaying work queue holds each item until its ready time, in a heap ordered by ready time
      (:207-252) plus a map from each item to its entry (:319), both maintained by hand. An item added while
      waiting keeps the earlier of its two ready times (insert :386-399). Each turn of the waiting loop takes
-     out every entry whose ready time has come, which the heap gives as a prefix (:328-338), and sets its
-     timer to the least ready time left, the heap's top (:340-348). Here the items are a table keyed by item,
-     the ready entries are those with a ready time up to the current time, and a tick is one turn of the
-     loop, emitting the entries it takes out and the least ready time left. An item whose delay has already
-     passed when it is added (:288-291, :362-366) waits for the next tick here, and the loop's heartbeat and
-     shutdown are left out.
+     out every entry whose ready time has come, which the heap gives as a prefix, adding each to the queue in
+     order of ready time (:328-338), and sets its timer to the least ready time left, the heap's top
+     (:340-348). Here the items are a table keyed by item, the ready entries are those with a ready time up
+     to the current time, and a tick is one turn of the loop, emitting the entries it takes out in order of
+     ready time, then of item, where the heap leaves ties unordered, and the least ready time left. An item
+     whose delay has already passed when it is added (:288-291, :362-366) waits for the next tick here, and
+     the loop's heartbeat and shutdown are left out.
    Patterns: unique-key check on insert; update by a unique attribute; range lookup by an attribute; delete by
      a range of an attribute; min lookup by an attribute; several indexes on one table; table replaced by its
      indexes.
    Expected: the ready entries are the buckets of a ranged index on the ready time up to the current time,
-     taking them out restricts that index and deletes their keys from the index on item, the least ready
-     time is the least key of the ranged index, every write maintains both indexes incrementally, and the
-     list is erased. *)
+     sorted, taking them out restricts that index and deletes their keys from the index on item, the least
+     ready time is the least key of the ranged index, every write maintains both indexes incrementally, and
+     the list is erased. *)
 
 Require Import fiat2.Language fiat2.Value fiat2.Interpret fiat2.TypeSystem fiat2.TypeSound fiat2.Utils fiat2.Invariant
   fiat2.constraint.Surface fiat2.constraint.KeyCheck fiat2.index.UniqueIndex fiat2.index.DictIndex fiat2.FlatmapForms
@@ -32,7 +33,7 @@ Definition row_ty := TRecord row_tl.
 
 Definition query_ty := TRecord [("data", TString); ("now", TInt); ("op", TString); ("ready_at", TInt)].
 
-Definition out_ty := TRecord [("next", TOption TInt); ("ready", TBag row_ty)].
+Definition out_ty := TRecord [("next", TOption TInt); ("ready", TList row_ty)].
 
 Definition Gstore : tenv := map.put map.empty "out" (TList out_ty).
 
@@ -60,6 +61,13 @@ Definition is_ready := EBinop OLess (attr "w" "ready_at") until_now.
 
 Definition ready := EUnop OBagOfList (flatmap_filter_list (ELoc "waiting") "w" is_ready "w" None None).
 
+Definition sorted_by (k : string) (b : expr) :=
+  EFlatmap LikeList
+    (ESort LikeBag
+       (EFlatmap LikeBag b "w"
+          (EBinop OBagInsert (EAtom (AEmptyBag None)) (ERecord [("k", EAccess (EVar "w") k); ("v", EVar "w")]))))
+    "p" (EBinop OCons (EAccess (EVar "p") "v") (EAtom (ANil None))).
+
 Definition still_waiting := flatmap_filter_list (ELoc "waiting") "w" (EUnop ONot is_ready) "w" None None.
 
 Definition next :=
@@ -72,7 +80,7 @@ Definition next :=
          waiting := [if w.data == q.data then sooner(w) else w | w <- waiting];
          waiting := q{data, ready_at} :: waiting
        'tick':
-         let ready = bag([w | w <- waiting, w.ready_at < q.now + 1]) in
+         let ready = [p.v | p <- list({| {k: w.ready_at, v: w} | w <- bag([w | w <- waiting, w.ready_at < q.now + 1]) |})] in
          waiting := [w | w <- waiting, !(w.ready_at < q.now + 1)];
          out <- {next: min(set([w.ready_at | w <- waiting])), ready: ready}
    where sooner(w) = {data: w.data, ready_at: if q.ready_at < w.ready_at then q.ready_at else w.ready_at} *)
@@ -82,7 +90,7 @@ Definition source : scommand :=
        (SIf (op_is "add_after")
           (SSeq (SAssign "waiting" sooner SSkip) (SAssign "waiting" (EBinop OCons row_of_query (ELoc "waiting")) SSkip))
        (SIf (op_is "tick")
-          (SLet ready "ready"
+          (SLet (sorted_by "ready_at" ready) "ready"
              (SSeq (SAssign "waiting" still_waiting SSkip)
                 (SAssign "out" (EBinop OCons (ERecord [("next", next); ("ready", EVar "ready")]) (ELoc "out")) SSkip)))
           SSkip))).
@@ -118,6 +126,13 @@ Definition up_to_now := ETernop ODictRange (idx_at "idx1") (EAtom (ANone (Some T
 
 Definition ready_rows := EFlatmap LikeBag (EUnop ODictValues up_to_now) "_b" (EVar "_b").
 
+Definition sorted_ready :=
+  EFlatmap LikeList
+    (ESort LikeBag
+       (flatmap_proj_bag ready_rows "w" (ERecord [("k", attr "w" "ready_at"); ("v", EVar "w")])
+          (Some (TRecord [("k", TInt); ("v", row_ty)]))))
+    "p" (EBinop OCons (attr "p" "v") (EAtom (ANil row_t))).
+
 (* let mut waiting = {idx0 = unique_index(data), idx1 = range_index(ready_at)} in
    for q in queries:
      switch q.op:
@@ -128,7 +143,7 @@ Definition ready_rows := EFlatmap LikeBag (EUnop ODictValues up_to_now) "_b" (EV
          if bag(idx0[q.data]) == {||} then
            let r = q{data, ready_at} in idx0, idx1 := idx0[r.data := r], idx1[r.ready_at += {|r|}]
        'tick':
-         let ready = ready_rows in
+         let ready = [p.v | p <- list({| {k: w.ready_at, v: w} | w <- ready_rows |})] in
          idx0, idx1 := fold(list(ready_rows), idx0, (d, r) -> d - r.data), idx1[q.now + 1 ..);
          out <- {next: minkey(idx1), ready: ready}
    where sooner(w) = {data: w.data, ready_at: if q.ready_at < w.ready_at then q.ready_at else w.ready_at},
@@ -150,7 +165,7 @@ Definition target : command :=
                    (insert_into "idx1" (dict_body "ready_at" "_tup" "_acc" "_b" None)))
                 CSkip))
        (dispatch "tick"
-          (CLet ready_rows "ready"
+          (CLet sorted_ready "ready"
              (CSeq
                 (write (EFold (ESort LikeBag ready_rows) (idx_at "idx0") "_tup" "_acc" (uniq_remove_body ["data"]))
                    (ETernop ODictRange (idx_at "idx1") (EUnop OSome until_now) (EAtom (ANone (Some TInt)))))
@@ -177,8 +192,8 @@ Proof.
 Qed.
 
 (* A run: an item added again keeps the earlier of its ready times; a tick takes out the entries due up to now,
-   two at the same time included, and reports the least ready time left, or none; a taken item can be added
-   again *)
+   two at the same time included, in order of ready time and then of item, and reports the least ready time
+   left, or none; a taken item can be added again *)
 Definition q (op data : string) (ready_at now : Z) :=
   vrec [("data", vstr data); ("now", VInt now); ("op", vstr op); ("ready_at", VInt ready_at)].
 
@@ -189,7 +204,7 @@ Definition tick (now : Z) := q "tick" "" 0 now.
 Definition entry (data : string) (ready_at : Z) := vrec [("data", vstr data); ("ready_at", VInt ready_at)].
 
 Definition turn (next : option Z) (ready : list value) :=
-  vrec [("next", VOption (option_map VInt next)); ("ready", vbag ready)].
+  vrec [("next", VOption (option_map VInt next)); ("ready", VList ready)].
 
 Definition run_queries :=
   [ add_after "a" 10; add_after "b" 5; add_after "a" 20; add_after "c" 7; add_after "b" 3; tick 2; tick 7;
