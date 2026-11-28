@@ -1,0 +1,451 @@
+Require Import fiat2.Language fiat2.eval.Print.
+Require fiat2.eval.InFlightRequests fiat2.eval.WindowStore fiat2.eval.InformerCache fiat2.eval.ProviderRegistry
+  fiat2.eval.AreaRegistry fiat2.eval.DelayingQueue fiat2.eval.MarkerGrid fiat2.eval.FuzzySearch fiat2.eval.UserSearch
+  fiat2.eval.TargetResolution fiat2.eval.EntityRegistry.
+From Stdlib Require Import String List Ascii.
+Import ListNotations.
+Open Scope string_scope.
+Open Scope list_scope.
+
+(* The examples' sources and targets as printed, with the abbreviations of the renderings above them *)
+
+Definition idxs (tbl pre : string) (k : nat) : list abbrev :=
+  List.map (fun i => let d := String (ascii_of_nat (48 + i)) EmptyString in
+                     ((pre ++ d)%string, None, EAccess (EAccess (ELoc tbl) "idx") ("idx" ++ d)%string)) (seq 0 k).
+
+Module InFlight.
+  Import InFlightRequests.
+  Definition ab : list abbrev := (idxs "requests" "idx" 4 ++ [("of_node", None, to_node); ("of_node", None, of_node)])%list.
+  Example printed_source : print_scommand ab source =
+"table requests : list {id: int, node: string} where unique(id) in
+for q in queries:
+  switch q.op:
+    'add': requests := q{id, node} :: requests
+    'complete': requests := [r | r <- requests, r.id != q.id]
+    'clear_all': requests := [r | r <- requests, r.node != q.node]
+    'count_node': out <- of_node
+    'count': out <- len(requests)
+    'can_send_more': sendable <- of_node < 5".
+  Proof. vm_compute. reflexivity. Qed.
+  Example printed_target : print_command ab target =
+"let mut requests = {idx0 = unique_index(id), idx1 = bag_index(node), idx2 = count_index(node), idx3 = count_index()} in
+for q in queries:
+  switch q.op:
+    'add':
+      if bag(idx0[q.id]) == {||} then
+        idx0, idx1, idx2, idx3 :=
+          idx0[q.id := q{id, node}],
+          idx1[q.node += {|q{id, node}|}],
+          idx2[q.node += 1],
+          idx3[{} += 1]
+    'complete':
+      idx0, idx1, idx2, idx3 :=
+        idx0 - q.id,
+        match idx0[q.id] with none -> idx1 | some _tup -> idx1[_tup.node -= {|_tup|}],
+        match idx0[q.id] with none -> idx2 | some _r -> idx2[_r.node -= 1],
+        idx3[{} -= count(bag(idx0[q.id]))]
+    'clear_all':
+      idx0, idx1, idx2, idx3 :=
+        fold(list(idx1[q.node] ?? {||}), idx0, (_acc, _tup) -> _acc - _tup.id),
+        idx1 - q.node,
+        idx2 - q.node,
+        idx3[{} -= of_node]
+    'count_node': out <- of_node
+    'count': out <- idx3[{}] ?? 0
+    'can_send_more': sendable <- of_node < 5".
+  Proof. vm_compute. reflexivity. Qed.
+End InFlight.
+
+Module Window.
+  Import WindowStore.
+  Definition ab : list abbrev := (idxs "windows" "idx" 1)%list.
+  Example printed_source : print_scommand ab source =
+"table windows : list {key: string, start: int, value: string} in
+for q in queries:
+  switch q.op:
+    'put': windows := q{key, start, value} :: windows
+    'fetch_all': out <- bag([w | w <- windows, !(w.start < q.from) && w.start < q.until])
+    'expire': windows := [w | w <- windows, !(w.start < q.min_live)]".
+  Proof. vm_compute. reflexivity. Qed.
+  Example printed_target : print_command ab target =
+"let mut windows = {idx0 = range_index(start)} in
+for q in queries:
+  switch q.op:
+    'put': idx0 := idx0[q.start += {|q{key, start, value}|}]
+    'fetch_all': out <- {| _b' | _b <- values(idx0[q.from .. q.until)), _b' <- _b |}
+    'expire': idx0 := idx0[q.min_live ..)".
+  Proof. vm_compute. reflexivity. Qed.
+End Window.
+
+Module Informer.
+  Import InformerCache.
+  Definition ab : list abbrev := (idxs "items" "idx" 2 ++ [("removed", None, removed_ns)])%list.
+  Example printed_source : print_scommand ab source =
+"table items : list {key: string, namespace: string, object: string} where unique(key) in
+for q in queries:
+  switch q.op:
+    'update': items := q{key, namespace, object} :: [o | o <- items, o.key != q.key]
+    'delete': items := [o | o <- items, o.key != q.key]
+    'get': out <- bag([o | o <- items, o.key == q.key])
+    'by_namespace': out <- bag([o | o <- items, o.namespace == q.namespace])".
+  Proof. vm_compute. reflexivity. Qed.
+  Example printed_target : print_command ab target =
+"let mut items = {idx0 = unique_index(key), idx1 = bag_index(namespace)} in
+for q in queries:
+  switch q.op:
+    'update':
+      idx0, idx1 :=
+        idx0[q.key := q{key, namespace, object}],
+        removed[q.namespace += {|q{key, namespace, object}|}]
+    'delete':
+      idx0, idx1 :=
+        idx0 - q.key,
+        removed
+    'get': out <- bag(idx0[q.key])
+    'by_namespace': out <- idx1[q.namespace] ?? {||}".
+  Proof. vm_compute. reflexivity. Qed.
+End Informer.
+
+Module Provider.
+  Import ProviderRegistry.
+  Definition ab : list abbrev := (idxs "providers" "idx" 2 ++ [("renamed", Some "p", renamed_row)])%list.
+  Example printed_source : print_scommand ab source =
+"table providers : list {alias: string, id: string, name: string} where unique(id), unique(alias) in
+for q in queries:
+  switch q.op:
+    'add': providers := q{alias, id, name} :: providers
+    'rename': providers := [if p.id == q.id then renamed(p) else p | p <- providers]
+    'remove': providers := [p | p <- providers, p.id != q.id]
+    'by_id': out <- bag([p | p <- providers, p.id == q.id])
+    'by_alias': out <- bag([p | p <- providers, p.alias == q.alias])".
+  Proof. vm_compute. reflexivity. Qed.
+  Example printed_target : print_command ab target =
+"let mut providers = {idx0 = unique_index(id), idx1 = unique_index(alias)} in
+for q in queries:
+  switch q.op:
+    'add':
+      if bag(idx0[q.id]) == {||} && bag(idx1[q.alias]) == {||} then
+        idx0, idx1 :=
+          idx0[q.id := q{alias, id, name}],
+          idx1[q.alias := q{alias, id, name}]
+    'rename':
+      if {| _pk_scan | p <- bag(idx0[q.id]), _pk_scan <- bag(idx1[q.alias]), _pk_scan.id != q.id |} == {||} then
+        idx0, idx1 :=
+          match idx0[q.id] with none -> idx0 | some _r -> idx0[_r.id := renamed(_r)],
+          match idx0[q.id] with none -> idx1 | some _r -> (idx1 - _r.alias)[q.alias := renamed(_r)]
+    'remove':
+      idx0, idx1 :=
+        idx0 - q.id,
+        match idx0[q.id] with none -> idx1 | some _r -> idx1 - _r.alias
+    'by_id': out <- bag(idx0[q.id])
+    'by_alias': out <- bag(idx1[q.alias])".
+  Proof. vm_compute. reflexivity. Qed.
+End Provider.
+
+Module Area.
+  Import AreaRegistry.
+  Definition ab : list abbrev := (idxs "areas" "idx" 3 ++ [("renamed", Some "a", renamed); ("cleared", Some "a", cleared);
+                                            ("on_floor", None, ESort LikeBag on_floor)])%list.
+  Example printed_source : print_scommand ab source =
+"table areas : list {floor: option string, id: string, name: string} where unique(id), unique(name) in
+for q in queries:
+  switch q.op:
+    'create': areas := q{floor, id, name} :: areas
+    'delete': areas := [a | a <- areas, a.id != q.id]
+    'update': areas := [if a.id == q.id then renamed(a) else a | a <- areas]
+    'floor_removed': areas := [if a.floor == q.floor then {floor: none, id: a.id, name: a.name} else a | a <- areas]
+    'by_id': out <- bag([a | a <- areas, a.id == q.id])
+    'by_name': out <- bag([a | a <- areas, a.name == q.name])
+    'by_floor': out <- bag([a | a <- areas, a.floor == q.floor])".
+  Proof. vm_compute. reflexivity. Qed.
+  Example printed_target : print_command ab target =
+"let mut areas = {idx0 = unique_index(id), idx1 = unique_index(name), idx2 = bag_index(floor)} in
+for q in queries:
+  switch q.op:
+    'create':
+      if bag(idx0[q.id]) == {||} && bag(idx1[q.name]) == {||} then
+        idx0, idx1, idx2 :=
+          idx0[q.id := q{floor, id, name}],
+          idx1[q.name := q{floor, id, name}],
+          idx2[q.floor += {|q{floor, id, name}|}]
+    'delete':
+      idx0, idx1, idx2 :=
+        idx0 - q.id,
+        match idx0[q.id] with none -> idx1 | some _r -> idx1 - _r.name,
+        match idx0[q.id] with none -> idx2 | some _tup -> idx2[_tup.floor -= {|_tup|}]
+    'update':
+      if {| _pk_scan | a <- bag(idx0[q.id]), _pk_scan <- bag(idx1[q.name]), _pk_scan.id != q.id |} == {||} then
+        idx0, idx1, idx2 :=
+          match idx0[q.id] with none -> idx0 | some _r -> idx0[_r.id := renamed(_r)],
+          match idx0[q.id] with none -> idx1 | some _r -> (idx1 - _r.name)[q.name := renamed(_r)],
+          match idx0[q.id] with none -> idx2 | some _tup -> idx2[_tup.floor -= {|_tup|}][q.floor += {|renamed(_tup)|}]
+    'floor_removed':
+      idx0, idx1, idx2 :=
+        fold(on_floor, idx0, (_acc, _tup) -> _acc[_tup.id := cleared(_tup)]),
+        fold(on_floor, idx1, (_acc, _tup) -> _acc[_tup.name := cleared(_tup)]),
+        fold(on_floor, idx2, (_acc, _tup) -> _acc[_tup.floor -= {|_tup|}][none += {|cleared(_tup)|}])
+    'by_id': out <- bag(idx0[q.id])
+    'by_name': out <- bag(idx1[q.name])
+    'by_floor': out <- idx2[q.floor] ?? {||}".
+  Proof. vm_compute. reflexivity. Qed.
+End Area.
+
+Module Delaying.
+  Import DelayingQueue.
+  Definition ab : list abbrev := (idxs "waiting" "idx" 2 ++ [("sooner", Some "w", sooner_row); ("ready_rows", None, ready_rows)])%list.
+  Example printed_source : print_scommand ab source =
+"table waiting : list {data: string, ready_at: int} where unique(data) in
+for q in queries:
+  switch q.op:
+    'add_after':
+      waiting := [if w.data == q.data then sooner(w) else w | w <- waiting];
+      waiting := q{data, ready_at} :: waiting
+    'tick':
+      let ready = bag([w | w <- waiting, w.ready_at < q.now + 1]) in
+      waiting := [w | w <- waiting, !(w.ready_at < q.now + 1)];
+      out <- {next: min(set([w.ready_at | w <- waiting])), ready: ready}".
+  Proof. vm_compute. reflexivity. Qed.
+  Example printed_target : print_command ab target =
+"let mut waiting = {idx0 = unique_index(data), idx1 = range_index(ready_at)} in
+for q in queries:
+  switch q.op:
+    'add_after':
+      idx0, idx1 :=
+        match idx0[q.data] with none -> idx0 | some _r -> idx0[_r.data := sooner(_r)],
+        match idx0[q.data] with none -> idx1 | some _tup -> idx1[_tup.ready_at -= {|_tup|}][sooner(_tup).ready_at += {|sooner(_tup)|}];
+      if bag(idx0[q.data]) == {||} then
+        idx0, idx1 :=
+          idx0[q.data := q{data, ready_at}],
+          idx1[q.ready_at += {|q{data, ready_at}|}]
+    'tick':
+      let ready = ready_rows in
+      idx0, idx1 :=
+        fold(list(ready_rows), idx0, (_acc, _tup) -> _acc - _tup.data),
+        idx1[q.now + 1 ..);
+      out <- {next: minkey(idx1), ready: ready}".
+  Proof. vm_compute. reflexivity. Qed.
+End Delaying.
+
+Module Marker.
+  Import MarkerGrid.
+  Definition ab : list abbrev := (idxs "markers" "idx" 2 ++ [("dist", Some "m", dist "m"); ("moved", Some "m", moved);
+                                              ("cell", Some "_tup", cell_key); ("cells", None, fiat2.index.GridIndex.near_cells)])%list.
+  Example printed_source : print_scommand ab source =
+"table markers : list {id: int, x: int, y: int} where unique(id) in
+for q in queries:
+  switch q.op:
+    'add': markers := q{id, x, y} :: markers
+    'remove': markers := [m | m <- markers, m.id != q.id]
+    'move': markers := [if m.id == q.id then moved(m) else m | m <- markers]
+    'near':
+      let near = bag([m | m <- markers, !(80^2 < dist(m))]) in
+      let d = min(set({| dist(m) | m <- near |})) in
+      out <- {| m | m <- near, some(dist(m)) == d |}".
+  Proof. vm_compute. reflexivity. Qed.
+  Example printed_target : print_command ab target =
+"let mut markers = {idx0 = unique_index(id), idx1 = grid_index(x, y, 160)} in
+for q in queries:
+  switch q.op:
+    'add':
+      if bag(idx0[q.id]) == {||} then
+        idx0, idx1 :=
+          idx0[q.id := q{id, x, y}],
+          idx1[{cx: q.x / 160, cy: q.y / 160} += {|q{id, x, y}|}]
+    'remove':
+      idx0, idx1 :=
+        idx0 - q.id,
+        match idx0[q.id] with none -> idx1 | some _tup -> idx1[cell(_tup) -= {|_tup|}]
+    'move':
+      idx0, idx1 :=
+        match idx0[q.id] with none -> idx0 | some _r -> idx0[_r.id := moved(_r)],
+        match idx0[q.id] with none -> idx1 | some _tup -> idx1[cell(_tup) -= {|_tup|}][{cx: q.x / 160, cy: q.y / 160} += {|moved(_tup)|}]
+    'near':
+      let near = let _gx = (q.x - 80) / 160 in let _gy = (q.y - 80) / 160 in {| m | m <- {| _c' | _c <- cells, _c' <- idx1[_c] ?? {||} |}, !(80^2 < dist(m)) |} in
+      let d = min(set({| dist(m) | m <- near |})) in
+      out <- {| m | m <- near, some(dist(m)) == d |}".
+  Proof. vm_compute. reflexivity. Qed.
+End Marker.
+
+Module Fuzzy.
+  Import FuzzySearch.
+  Definition ab : list abbrev := (idxs "entries" "idx" 2 ++ [("similar(e.title, q.qtext)", None, similar);
+                                               ("shared(_qs, idx1)", None, fiat2.index.TrigramIndex.counts (EVar "_qs") (idx_at "idx1"))])%list.
+  Example printed_source : print_scommand ab source =
+"table entries : list {id: string, title: string} where unique(id) in
+for q in queries:
+  switch q.op:
+    'add': entries := q{id, title} :: entries
+    'remove': entries := [e | e <- entries, e.id != q.id]
+    'search': out <- set([e | e <- entries, similar(e.title, q.qtext)])".
+  Proof. vm_compute. reflexivity. Qed.
+  Example printed_target : print_command ab target =
+"let mut entries = {idx0 = unique_index(id), idx1 = tri_index(title, id, ' ')} in
+for q in queries:
+  switch q.op:
+    'add':
+      if bag(idx0[q.id]) == {||} then
+        idx0, idx1 :=
+          idx0[q.id := q{id, title}],
+          fold(words(' ', q.title), idx1, (_wacc, _w) -> fold(trigrams(pad(_w)), _wacc, (_gacc, _g) -> _gacc[_g += {q.id}]))
+    'remove':
+      idx0, idx1 :=
+        idx0 - q.id,
+        match idx0[q.id] with none -> idx1 | some _r -> fold(words(' ', _r.title), idx1, (_wacc, _w) -> fold(trigrams(pad(_w)), _wacc, (_gacc, _g) -> _gacc[_g -= {_r.id}]))
+    'search': out <- let _qs = set(trigrams(pad(q.qtext))) in { e | _e <- set(values(shared(_qs, idx1))), !(_e.n * 10 < 3 * size(_qs)), e <- idx0[_e.k], similar(e.title, q.qtext) }".
+  Proof. vm_compute. reflexivity. Qed.
+End Fuzzy.
+
+Module User.
+  Import UserSearch.
+  Definition ab : list abbrev :=
+    (idxs "users" "idx" 2 ++ [("shared(_qs, idx1)", None, fiat2.index.TrigramIndex.counts (EVar "_qs") (idx_at "idx1"))])%list.
+  Example printed_source : print_scommand ab source =
+"table users : list {id: string, name: string} where unique(id) in
+for q in queries:
+  switch q.op:
+    'add': users := q{id, name} :: users
+    'remove': users := [u | u <- users, u.id != q.id]
+    'find': out <- set([u | u <- users, u.id == q.token])
+    'suggest': out <- set([u | u <- users, contains(u.name, q.token)])".
+  Proof. vm_compute. reflexivity. Qed.
+  Example printed_target : print_command ab target =
+"let mut users = {idx0 = unique_index(id), idx1 = tri_index(name, id, '')} in
+for q in queries:
+  switch q.op:
+    'add':
+      if bag(idx0[q.id]) == {||} then
+        idx0, idx1 :=
+          idx0[q.id := q{id, name}],
+          fold(words('', q.name), idx1, (_wacc, _w) -> fold(trigrams(pad(_w)), _wacc, (_gacc, _g) -> _gacc[_g += {q.id}]))
+    'remove':
+      idx0, idx1 :=
+        idx0 - q.id,
+        match idx0[q.id] with none -> idx1 | some _r -> fold(words('', _r.name), idx1, (_wacc, _w) -> fold(trigrams(pad(_w)), _wacc, (_gacc, _g) -> _gacc[_g -= {_r.id}]))
+    'find': out <- set(bag(idx0[q.token]))
+    'suggest': out <- if 0 < size(set(trigrams(q.token))) && words('', q.token) == [q.token] then (let _qs = set(trigrams(q.token)) in { u | _e <- set(values(shared(_qs, idx1))), !(_e.n * 1 < 1 * size(_qs)), u <- idx0[_e.k], contains(u.name, q.token) }) else set({| u | u <- values(idx0), contains(u.name, q.token) |})".
+  Proof. vm_compute. reflexivity. Qed.
+End User.
+
+Module Target.
+  Import TargetResolution.
+  Definition ab : list abbrev := (idxs "devices" "dv" 2 ++ idxs "entities" "en" 3 ++ [("moved", Some "e", moved_entity)])%list.
+  Example printed_source : print_scommand ab source =
+"table devices : list {area_id: option string, id: string} where unique(id) in
+table entities : list {area_id: option string, device_id: option string, entity_id: string} where unique(entity_id), device_id -> devices.id in
+for q in queries:
+  switch q.op:
+    'add_device': devices := {area_id: q.area_id, id: q.device} :: devices
+    'move_device': devices := [if d.id == q.device then {area_id: q.area_id, id: d.id} else d | d <- devices]
+    'add_entity': entities := q{area_id, device_id, entity_id} :: entities
+    'move_entity': entities := [if e.entity_id == q.entity_id then moved(e) else e | e <- entities]
+    'remove_entity': entities := [e | e <- entities, e.entity_id != q.entity_id]
+    'in_area': out <- set([e.entity_id | e <- [e | e <- entities, e.area_id == q.area_id]]) ∪ set([e.entity_id | d <- [d | d <- devices, d.area_id == q.area_id], e <- [e | e <- entities, e.device_id == some(d.id)], e.area_id == none])".
+  Proof. vm_compute. reflexivity. Qed.
+  Example printed_target : print_command ab target =
+"let mut devices = {idx0 = unique_index(id), idx1 = bag_index(area_id)} in
+let mut entities = {idx0 = unique_index(entity_id), idx1 = bag_index(device_id), idx2 = bag_index(area_id)} in
+for q in queries:
+  switch q.op:
+    'add_device':
+      if bag(dv0[q.device]) == {||} then
+        dv0, dv1 :=
+          dv0[q.device := {area_id: q.area_id, id: q.device}],
+          dv1[q.area_id += {|{area_id: q.area_id, id: q.device}|}]
+    'move_device':
+      dv0, dv1 :=
+        match dv0[q.device] with none -> dv0 | some _r -> dv0[_r.id := {area_id: q.area_id, id: _r.id}],
+        match dv0[q.device] with none -> dv1 | some _tup -> dv1[_tup.area_id -= {|_tup|}][q.area_id += {|{area_id: q.area_id, id: _tup.id}|}]
+    'add_entity':
+      if bag(en0[q.entity_id]) == {||} && (match q.device_id with none -> true | some _k -> bag(dv0[_k]) != {||}) then
+        en0, en1, en2 :=
+          en0[q.entity_id := q{area_id, device_id, entity_id}],
+          en1[q.device_id += {|q{area_id, device_id, entity_id}|}],
+          en2[q.area_id += {|q{area_id, device_id, entity_id}|}]
+    'move_entity':
+      en0, en1, en2 :=
+        match en0[q.entity_id] with none -> en0 | some _r -> en0[_r.entity_id := moved(_r)],
+        match en0[q.entity_id] with none -> en1 | some _tup -> en1[_tup.device_id: {|_tup|} ~> {|moved(_tup)|}],
+        match en0[q.entity_id] with none -> en2 | some _tup -> en2[_tup.area_id -= {|_tup|}][q.area_id += {|moved(_tup)|}]
+    'remove_entity':
+      en0, en1, en2 :=
+        en0 - q.entity_id,
+        match en0[q.entity_id] with none -> en1 | some _tup -> en1[_tup.device_id -= {|_tup|}],
+        match en0[q.entity_id] with none -> en2 | some _tup -> en2[_tup.area_id -= {|_tup|}]
+    'in_area': out <- { e.entity_id | e <- set(en2[q.area_id] ?? {||}) } ∪ { e.entity_id | d <- set(dv1[q.area_id] ?? {||}), e <- set(en1[some(d.id)] ?? {||}), e.area_id == none }".
+  Proof. vm_compute. reflexivity. Qed.
+End Target.
+
+Module Entity.
+  Import EntityRegistry.
+  Definition ab : list abbrev := (idxs "config_entries" "cf" 1 ++ idxs "entities" "en" 5 ++
+                     [("moved", Some "e", moved); ("cleared", Some "e", cleared); ("cleared", Some "e", with_area (EAtom (ANone None))); ("of_entry", None, of_entry);
+                      ("in_area", None, in_area)])%list.
+  Example printed_source : print_scommand ab source =
+"table config_entries : list {domain: string, id: string} where unique(id) in
+table entities : list {area_id: option string, config_entry_id: option string, device_id: option string, domain: string, entity_id: string, platform: string, unique_id: string} where unique(entity_id), unique(domain, platform, unique_id), config_entry_id -> config_entries.id in
+for q in queries:
+  switch q.op:
+    'add_config_entry': config_entries := {domain: q.entry_domain, id: q.entry_id} :: config_entries
+    'remove_config_entry':
+      entities := [e | e <- entities, e.config_entry_id != some(q.entry_id)];
+      config_entries := [c | c <- config_entries, c.id != q.entry_id]
+    'create': entities := q{area_id, config_entry_id, device_id, domain, entity_id, platform, unique_id} :: entities
+    'update': entities := [if e.entity_id == q.entity_id then moved(e) else e | e <- entities]
+    'remove': entities := [e | e <- entities, e.entity_id != q.entity_id]
+    'area_removed': entities := [if e.area_id == q.area_id then cleared(e) else e | e <- entities]
+    'by_entity_id': out <- bag([e | e <- entities, e.entity_id == q.entity_id])
+    'by_triple': out <- bag([e | e <- entities, e.domain == q.domain && e.platform == q.platform && e.unique_id == q.unique_id])
+    'by_config_entry': out <- bag([e | e <- entities, e.config_entry_id == q.config_entry_id])
+    'by_device': out <- bag([e | e <- entities, e.device_id == q.device_id])
+    'by_area': out <- bag([e | e <- entities, e.area_id == q.area_id])".
+  Proof. vm_compute. reflexivity. Qed.
+  Example printed_target : print_command ab target =
+"let mut config_entries = {idx0 = unique_index(id)} in
+let mut entities = {idx0 = unique_index(entity_id), idx1 = unique_index(domain, platform, unique_id), idx2 = bag_index(config_entry_id), idx3 = bag_index(device_id), idx4 = bag_index(area_id)} in
+for q in queries:
+  switch q.op:
+    'add_config_entry': if bag(cf0[q.entry_id]) == {||} then cf0 := cf0[q.entry_id := {domain: q.entry_domain, id: q.entry_id}]
+    'remove_config_entry':
+      en0, en1, en2, en3, en4 :=
+        fold(of_entry, en0, (_acc, _tup) -> _acc - _tup.entity_id),
+        fold(of_entry, en1, (_acc, _tup) -> _acc - _tup{domain, platform, unique_id}),
+        en2 - some(q.entry_id),
+        fold(of_entry, en3, (_acc, _tup) -> _acc[_tup.device_id -= {|_tup|}]),
+        fold(of_entry, en4, (_acc, _tup) -> _acc[_tup.area_id -= {|_tup|}]);
+      if (en2[some(q.entry_id)] ?? {||}) == {||} then cf0 := cf0 - q.entry_id
+    'create':
+      if bag(en0[q.entity_id]) == {||} && bag(en1[q{domain, platform, unique_id}]) == {||} && (match q.config_entry_id with none -> true | some _k -> bag(cf0[_k]) != {||}) then
+        en0, en1, en2, en3, en4 :=
+          en0[q.entity_id := q{area_id, config_entry_id, device_id, domain, entity_id, platform, unique_id}],
+          en1[q{domain, platform, unique_id} := q{area_id, config_entry_id, device_id, domain, entity_id, platform, unique_id}],
+          en2[q.config_entry_id += {|q{area_id, config_entry_id, device_id, domain, entity_id, platform, unique_id}|}],
+          en3[q.device_id += {|q{area_id, config_entry_id, device_id, domain, entity_id, platform, unique_id}|}],
+          en4[q.area_id += {|q{area_id, config_entry_id, device_id, domain, entity_id, platform, unique_id}|}]
+    'update':
+      en0, en1, en2, en3, en4 :=
+        match en0[q.entity_id] with none -> en0 | some _r -> en0[_r.entity_id := moved(_r)],
+        match en0[q.entity_id] with none -> en1 | some _r -> en1[_r{domain, platform, unique_id} := moved(_r)],
+        match en0[q.entity_id] with none -> en2 | some _tup -> en2[_tup.config_entry_id: {|_tup|} ~> {|moved(_tup)|}],
+        match en0[q.entity_id] with none -> en3 | some _tup -> en3[_tup.device_id: {|_tup|} ~> {|moved(_tup)|}],
+        match en0[q.entity_id] with none -> en4 | some _tup -> en4[_tup.area_id -= {|_tup|}][q.area_id += {|moved(_tup)|}]
+    'remove':
+      en0, en1, en2, en3, en4 :=
+        en0 - q.entity_id,
+        match en0[q.entity_id] with none -> en1 | some _r -> en1 - _r{domain, platform, unique_id},
+        match en0[q.entity_id] with none -> en2 | some _tup -> en2[_tup.config_entry_id -= {|_tup|}],
+        match en0[q.entity_id] with none -> en3 | some _tup -> en3[_tup.device_id -= {|_tup|}],
+        match en0[q.entity_id] with none -> en4 | some _tup -> en4[_tup.area_id -= {|_tup|}]
+    'area_removed':
+      en0, en1, en2, en3, en4 :=
+        fold(in_area, en0, (_acc, _tup) -> _acc[_tup.entity_id := cleared(_tup)]),
+        fold(in_area, en1, (_acc, _tup) -> _acc[_tup{domain, platform, unique_id} := cleared(_tup)]),
+        fold(in_area, en2, (_acc, _tup) -> _acc[_tup.config_entry_id: {|_tup|} ~> {|cleared(_tup)|}]),
+        fold(in_area, en3, (_acc, _tup) -> _acc[_tup.device_id: {|_tup|} ~> {|cleared(_tup)|}]),
+        fold(in_area, en4, (_acc, _tup) -> _acc[_tup.area_id -= {|_tup|}][none += {|cleared(_tup)|}])
+    'by_entity_id': out <- bag(en0[q.entity_id])
+    'by_triple': out <- bag(en1[q{domain, platform, unique_id}])
+    'by_config_entry': out <- en2[q.config_entry_id] ?? {||}
+    'by_device': out <- en3[q.device_id] ?? {||}
+    'by_area': out <- en4[q.area_id] ?? {||}".
+  Proof. vm_compute. reflexivity. Qed.
+End Entity.

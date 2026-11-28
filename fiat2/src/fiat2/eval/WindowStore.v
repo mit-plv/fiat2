@@ -46,9 +46,9 @@ Definition emit (e : expr) := SAssign "out" (EBinop OCons e (ELoc "out")) SSkip.
 (* table windows : list {key: string, start: int, value: string} in
    for q in queries:
      switch q.op:
-       "put":       windows := q{key, start, value} :: windows
-       "fetch_all": out <- bag([w | w <- windows, !(w.start < q.from) && w.start < q.until])
-       "expire":    windows := [w | w <- windows, !(w.start < q.min_live)] *)
+       'put':       windows := q{key, start, value} :: windows
+       'fetch_all': out <- bag([w | w <- windows, !(w.start < q.from) && w.start < q.until])
+       'expire':    windows := [w | w <- windows, !(w.start < q.min_live)] *)
 Definition source : scommand :=
   SLetConstrained "windows" row_ty nil
     (SForeach (EVar "queries") "q"
@@ -75,9 +75,9 @@ Definition dispatch (op : string) (c1 c2 : command) := CIf (op_is op) c1 c2.
 (* let mut windows = {idx0 = range_index(start)} in
    for q in queries:
      switch q.op:
-       "put":       let r = q{key, start, value} in idx0 := idx0[r.start += {|r|}]
-       "fetch_all": out <- {| r | b <- values(idx0[q.from .. q.until)), r <- b |}
-       "expire":    idx0 := idx0[q.min_live ..) *)
+       'put':       let r = q{key, start, value} in idx0 := idx0[r.start += {|r|}]
+       'fetch_all': out <- {| r | b <- values(idx0[q.from .. q.until)), r <- b |}
+       'expire':    idx0 := idx0[q.min_live ..) *)
 Definition target : command :=
   CLetMut (ERecord [("idx", ERecord [("idx0", dict_fold Ranged "start" (EAtom (ANil row_t)))])]) "windows"
     (Some (TRecord [("idx", TRecord [("idx0", dict_ty Ranged TInt [("key", TString); ("start", TInt); ("value", TString)])])]))

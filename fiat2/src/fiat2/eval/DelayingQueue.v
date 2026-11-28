@@ -68,10 +68,10 @@ Definition next :=
 (* table waiting : list {data: string, ready_at: int} where unique(data) in
    for q in queries:
      switch q.op:
-       "add_after":
+       'add_after':
          waiting := [if w.data == q.data then sooner(w) else w | w <- waiting];
          waiting := q{data, ready_at} :: waiting
-       "tick":
+       'tick':
          let ready = bag([w | w <- waiting, w.ready_at < q.now + 1]) in
          waiting := [w | w <- waiting, !(w.ready_at < q.now + 1)];
          out <- {next: min(set([w.ready_at | w <- waiting])), ready: ready}
@@ -121,13 +121,13 @@ Definition ready_rows := EFlatmap LikeBag (EUnop ODictValues up_to_now) "_b" (EV
 (* let mut waiting = {idx0 = unique_index(data), idx1 = range_index(ready_at)} in
    for q in queries:
      switch q.op:
-       "add_after":
+       'add_after':
          idx0, idx1 :=
            match idx0[q.data] with none -> idx0 | some w -> idx0[w.data := sooner(w)],
            match idx0[q.data] with none -> idx1 | some w -> idx1[w.ready_at -= {|w|}][sooner(w).ready_at += {|sooner(w)|}];
          if bag(idx0[q.data]) == {||} then
            let r = q{data, ready_at} in idx0, idx1 := idx0[r.data := r], idx1[r.ready_at += {|r|}]
-       "tick":
+       'tick':
          let ready = ready_rows in
          idx0, idx1 := fold(list(ready_rows), idx0, (d, r) -> d - r.data), idx1[q.now + 1 ..);
          out <- {next: minkey(idx1), ready: ready}

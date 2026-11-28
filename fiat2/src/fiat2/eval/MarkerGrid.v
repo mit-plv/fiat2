@@ -59,10 +59,10 @@ Definition moved := ERecord [("id", attr "m" "id"); ("x", field "x"); ("y", fiel
 (* table markers : list {id: int, x: int, y: int} where unique(id) in
    for q in queries:
      switch q.op:
-       "add":    markers := q{id, x, y} :: markers
-       "remove": markers := [m | m <- markers, m.id != q.id]
-       "move":   markers := [if m.id == q.id then {id: m.id, x: q.x, y: q.y} else m | m <- markers]
-       "near":
+       'add':    markers := q{id, x, y} :: markers
+       'remove': markers := [m | m <- markers, m.id != q.id]
+       'move':   markers := [if m.id == q.id then {id: m.id, x: q.x, y: q.y} else m | m <- markers]
+       'near':
          let near = bag([m | m <- markers, !(80^2 < dist(m))]) in
          let d = min(set({| dist(m) | m <- near |})) in
          out <- {| m | m <- near, some(dist(m)) == d |}
@@ -121,15 +121,15 @@ Definition probe :=
 (* let mut markers = {idx0 = unique_index(id), idx1 = grid_index(x, y, 160)} in
    for q in queries:
      switch q.op:
-       "add":
+       'add':
          if bag(idx0[q.id]) == {||} then
            let r = q{id, x, y} in idx0, idx1 := idx0[r.id := r], idx1[cell(r) += {|r|}]
-       "remove": idx0, idx1 := idx0 - q.id, match idx0[q.id] with none -> idx1 | some m -> idx1[cell(m) -= {|m|}]
-       "move":
+       'remove': idx0, idx1 := idx0 - q.id, match idx0[q.id] with none -> idx1 | some m -> idx1[cell(m) -= {|m|}]
+       'move':
          idx0, idx1 :=
            match idx0[q.id] with none -> idx0 | some m -> idx0[m.id := moved(m)],
            match idx0[q.id] with none -> idx1 | some m -> idx1[cell(m) -= {|m|}][cell(moved(m)) += {|moved(m)|}]
-       "near":
+       'near':
          let gx = (q.x - 80) / 160 in
          let gy = (q.y - 80) / 160 in
          let near = {| m | m <- {| m | c <- cells, m <- idx1[c] ?? {||} |}, !(80^2 < dist(m)) |} in

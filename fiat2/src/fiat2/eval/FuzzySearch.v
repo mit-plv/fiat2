@@ -46,12 +46,12 @@ Definition remove := flatmap_filter_list (ELoc "entries") "e" (EUnop ONot (EBino
 (* table entries : list {id: string, title: string} where unique(id) in
    for q in queries:
      switch q.op:
-       "add":    entries := q{id, title} :: entries
-       "remove": entries := [e | e <- entries, e.id != q.id]
-       "search": out <- set([e | e <- entries, similar(e.title, q.qtext)])
+       'add':    entries := q{id, title} :: entries
+       'remove': entries := [e | e <- entries, e.id != q.id]
+       'search': out <- set([e | e <- entries, similar(e.title, q.qtext)])
    where similar(t, s) =
            let qs = set(trigrams(pad(s))) in
-           fold(words(" ", t), false, (f, w) -> f || let ws = set(trigrams(pad(w))) in
+           fold(words(' ', t), false, (f, w) -> f || let ws = set(trigrams(pad(w))) in
                                                     !(size(qs ∩ ws) * 10 < 3 * (size(qs) + size(ws) - size(qs ∩ ws)))) *)
 Definition source : scommand :=
   SLetConstrained "entries" row_ty [("_r", unique_cond "entries" ["id"] row_ty)]
@@ -87,20 +87,20 @@ Definition key_guard :=
 
 Definition insert_into (tag : string) (body : expr) := ELet (idx_at tag) "_acc" (ELet row_of_query "_tup" body).
 
-(* let mut entries = {idx0 = unique_index(id), idx1 = tri_index(title, id, " ")} in
+(* let mut entries = {idx0 = unique_index(id), idx1 = tri_index(title, id, ' ')} in
    for q in queries:
      switch q.op:
-       "add":
+       'add':
          if bag(idx0[q.id]) == {||} then
            let r = q{id, title} in
-           idx0, idx1 := idx0[r.id := r], fold(words(" ", r.title), idx1, (d, w) -> fold(trigrams(pad(w)), d, (d, g) -> d[g += {r.id}]))
-       "remove":
+           idx0, idx1 := idx0[r.id := r], fold(words(' ', r.title), idx1, (d, w) -> fold(trigrams(pad(w)), d, (d, g) -> d[g += {r.id}]))
+       'remove':
          idx0, idx1 :=
            idx0 - q.id,
            match idx0[q.id] with
            | none -> idx1
-           | some r -> fold(words(" ", r.title), idx1, (d, w) -> fold(trigrams(pad(w)), d, (d, g) -> d[g -= {r.id}]))
-       "search":
+           | some r -> fold(words(' ', r.title), idx1, (d, w) -> fold(trigrams(pad(w)), d, (d, g) -> d[g -= {r.id}]))
+       'search':
          out <- let qs = set(trigrams(pad(q.qtext))) in
                 { e | c <- set(values(shared(qs, idx1))), !(c.n * 10 < 3 * size(qs)), e <- idx0[c.k], similar(e.title, q.qtext) }
    where similar is as in the source *)

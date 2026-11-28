@@ -84,12 +84,12 @@ Definition through_devices :=
      where unique(entity_id), device_id -> devices.id in
    for q in queries:
      switch q.op:
-       "add_device":    devices := {area_id: q.area_id, id: q.device} :: devices
-       "move_device":   devices := [if d.id == q.device then {area_id: q.area_id, id: d.id} else d | d <- devices]
-       "add_entity":    entities := q{area_id, device_id, entity_id} :: entities
-       "move_entity":   entities := [if e.entity_id == q.entity_id then {e with area_id: q.area_id} else e | e <- entities]
-       "remove_entity": entities := [e | e <- entities, e.entity_id != q.entity_id]
-       "in_area":
+       'add_device':    devices := {area_id: q.area_id, id: q.device} :: devices
+       'move_device':   devices := [if d.id == q.device then {area_id: q.area_id, id: d.id} else d | d <- devices]
+       'add_entity':    entities := q{area_id, device_id, entity_id} :: entities
+       'move_entity':   entities := [if e.entity_id == q.entity_id then {e with area_id: q.area_id} else e | e <- entities]
+       'remove_entity': entities := [e | e <- entities, e.entity_id != q.entity_id]
+       'in_area':
          out <- set([e.entity_id | e <- [e | e <- entities, e.area_id == q.area_id]])
                 ∪ set([e.entity_id | d <- [d | d <- devices, d.area_id == q.area_id],
                                      e <- [e | e <- entities, e.device_id == some(d.id)], e.area_id == none]) *)
@@ -161,30 +161,30 @@ Definition device_row k := by_key_row (dev "idx0") (field "device") (dev k).
    let mut entities = {idx0 = unique_index(entity_id), idx1 = bag_index(device_id), idx2 = bag_index(area_id)} in
    for q in queries:
      switch q.op:
-       "add_device":
+       'add_device':
          if bag(dv0[q.device]) == {||} then
            let r = {area_id: q.area_id, id: q.device} in dv0, dv1 := dv0[r.id := r], dv1[r.area_id += {|r|}]
-       "move_device":
+       'move_device':
          dv0, dv1 :=
            match dv0[q.device] with none -> dv0 | some d -> dv0[d.id := {area_id: q.area_id, id: d.id}],
            match dv0[q.device] with
            | none -> dv1
            | some d -> dv1[d.area_id -= {|d|}][q.area_id += {|{area_id: q.area_id, id: d.id}|}]
-       "add_entity":
+       'add_entity':
          if bag(en0[q.entity_id]) == {||} && (match q.device_id with none -> true | some k -> bag(dv0[k]) != {||}) then
            let r = q{area_id, device_id, entity_id} in
            en0, en1, en2 := en0[r.entity_id := r], en1[r.device_id += {|r|}], en2[r.area_id += {|r|}]
-       "move_entity":
+       'move_entity':
          en0, en1, en2 :=
            match en0[q.entity_id] with none -> en0 | some e -> en0[e.entity_id := moved(e)],
            match en0[q.entity_id] with none -> en1 | some e -> en1[e.device_id: {|e|} ~> {|moved(e)|}],
            match en0[q.entity_id] with none -> en2 | some e -> en2[e.area_id -= {|e|}][q.area_id += {|moved(e)|}]
-       "remove_entity":
+       'remove_entity':
          en0, en1, en2 :=
            en0 - q.entity_id,
            match en0[q.entity_id] with none -> en1 | some e -> en1[e.device_id -= {|e|}],
            match en0[q.entity_id] with none -> en2 | some e -> en2[e.area_id -= {|e|}]
-       "in_area":
+       'in_area':
          out <- { e.entity_id | e <- set(en2[q.area_id] ?? {||}) }
                 ∪ { e.entity_id | d <- set(dv1[q.area_id] ?? {||}), e <- set(en1[some(d.id)] ?? {||}), e.area_id == none }
    where dvi = devices.idxi, eni = entities.idxi, moved(e) = {e with area_id: q.area_id} *)

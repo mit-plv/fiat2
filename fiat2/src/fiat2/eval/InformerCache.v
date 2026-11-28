@@ -48,10 +48,10 @@ Definition emit (e : expr) := SAssign "out" (EBinop OCons e (ELoc "out")) SSkip.
 (* table items : list {key: string, namespace: string, object: string} where unique(key) in
    for q in queries:
      switch q.op:
-       "update":       items := q{key, namespace, object} :: [o | o <- items, o.key != q.key]
-       "delete":       items := [o | o <- items, o.key != q.key]
-       "get":          out <- bag([o | o <- items, o.key == q.key])
-       "by_namespace": out <- bag([o | o <- items, o.namespace == q.namespace]) *)
+       'update':       items := q{key, namespace, object} :: [o | o <- items, o.key != q.key]
+       'delete':       items := [o | o <- items, o.key != q.key]
+       'get':          out <- bag([o | o <- items, o.key == q.key])
+       'by_namespace': out <- bag([o | o <- items, o.namespace == q.namespace]) *)
 Definition source : scommand :=
   SLetConstrained "items" row_ty [("_r", unique_cond "items" ["key"] row_ty)]
     (SForeach (EVar "queries") "q"
@@ -93,10 +93,10 @@ Definition removed_ns :=
 (* let mut items = {idx0 = unique_index(key), idx1 = bag_index(namespace)} in
    for q in queries:
      switch q.op:
-       "update":       let r = q{key, namespace, object} in idx0, idx1 := idx0[r.key := r], removed[r.namespace += {|r|}]
-       "delete":       idx0, idx1 := idx0 - q.key, removed
-       "get":          out <- bag(idx0[q.key])
-       "by_namespace": out <- idx1[q.namespace] ?? {||}
+       'update':       let r = q{key, namespace, object} in idx0, idx1 := idx0[r.key := r], removed[r.namespace += {|r|}]
+       'delete':       idx0, idx1 := idx0 - q.key, removed
+       'get':          out <- bag(idx0[q.key])
+       'by_namespace': out <- idx1[q.namespace] ?? {||}
    where removed = match idx0[q.key] with none -> idx1 | some o -> idx1[o.namespace -= {|o|}] *)
 Definition target : command :=
   CLetMut
