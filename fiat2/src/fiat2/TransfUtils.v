@@ -187,10 +187,10 @@ Section WithMap.
   Qed.
 
   Lemma fold_expr_sound : forall f,
-      expr_transf_sound (locals:=locals) f ->
-      expr_transf_sound (locals:=locals) (fold_expr f).
+      expr_rule_sound (locals:=locals) f ->
+      expr_rule_sound (locals:=locals) (fold_expr f).
   Proof.
-    unfold expr_transf_sound; intuition idtac.
+    unfold expr_rule_sound; intuition idtac.
     1:{ apply fold_expr_preserve_ty; auto.
         unfold preserve_ty; intros; apply H; auto. }
     1:{ eapply fold_expr_preserve_sem; resolve_locals_wf; eauto.

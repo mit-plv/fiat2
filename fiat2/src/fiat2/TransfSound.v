@@ -20,7 +20,7 @@ Section WithMap.
       locals_wf Gstore store -> locals_wf Genv env ->
       interp_expr store env (f e) = interp_expr store env e.
 
-  Definition transf_sound (f : tenv -> tenv -> command -> command) :=
+  Definition pass_sound (f : tenv -> tenv -> command -> command) :=
     forall (Gstore Genv : tenv) c,
       tenv_wf Gstore -> tenv_wf Genv ->
       well_typed Gstore Genv c ->
@@ -29,30 +29,17 @@ Section WithMap.
           locals_wf Gstore store -> locals_wf Genv env ->
           interp_command store env (f Gstore Genv c) = interp_command store env c.
 
-  Lemma transf_sound_compose : forall f g,
-      transf_sound f -> transf_sound g ->
-      transf_sound (fun Gstore Genv => Basics.compose (f Gstore Genv) (g Gstore Genv)).
+  Lemma pass_sound_compose : forall f g,
+      pass_sound f -> pass_sound g ->
+      pass_sound (fun Gstore Genv => Basics.compose (f Gstore Genv) (g Gstore Genv)).
   Proof.
-    unfold transf_sound; intros * H_f H_g; intros.
+    unfold pass_sound; intros * H_f H_g; intros.
     apply H_g in H1; auto; destruct H1.
     apply H_f in H1; intuition idtac.
     rewrite H4, H2; auto.
   Qed.
 
-  Lemma transf_sound__preserve_sem : forall f,
-      transf_sound f ->
-      forall (Gstore Genv : tenv) (c : command),
-        tenv_wf Gstore -> tenv_wf Genv ->
-        well_typed Gstore Genv c ->
-        forall (store env : locals),
-          locals_wf Gstore store -> locals_wf Genv env ->
-          interp_command store env (f Gstore Genv c) = interp_command store env c.
-  Proof.
-    unfold transf_sound; intuition idtac.
-    apply H; auto.
-  Qed.
-
-  Definition expr_transf_sound (f : expr -> expr) :=
+  Definition expr_rule_sound (f : expr -> expr) :=
     forall Gstore Genv e t,
       tenv_wf Gstore -> tenv_wf Genv ->
       type_of Gstore Genv e t ->
@@ -61,11 +48,11 @@ Section WithMap.
           locals_wf Gstore store -> locals_wf Genv env ->
           interp_expr store env (f e) = interp_expr store env e.
 
-  Lemma expr_transf_sound_compose : forall f g,
-      expr_transf_sound f -> expr_transf_sound g ->
-      expr_transf_sound (Basics.compose f g).
+  Lemma expr_rule_sound_compose : forall f g,
+      expr_rule_sound f -> expr_rule_sound g ->
+      expr_rule_sound (Basics.compose f g).
   Proof.
-    unfold expr_transf_sound; intros * H_f H_g; intros.
+    unfold expr_rule_sound; intros * H_f H_g; intros.
     apply H_g in H1; auto; destruct H1.
     apply H_f in H1; intuition idtac.
     rewrite H4, H2; auto.
@@ -78,4 +65,4 @@ Section WithMap.
     end.
 End WithMap.
 
-#[export] Hint Resolve transf_sound_compose : transf_hints.
+#[export] Hint Resolve pass_sound_compose : transf_hints.

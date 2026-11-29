@@ -27,15 +27,51 @@ You can skim `Utils.v`, `TypeSound.v`, `StringFacts.v` and `Substitute.v`. They 
   - Their meaning is `inv_holds` (`Invariant.v:128`).
 - **Where invariants live:** each `CLetMut` carries its own. `maintains_invs` (`:153`) says that a command keeps the invariants in scope.
   - `fold_command_with_ictx` (`:797`) walks a command, handing each rule the invariant context (ictx) in scope.
-- **Five soundness notions**, one per kind of rule:
-  - `expr_transf_sound` (`TransfSound.v:55`): a context-free expression rewrite.
-  - `ictx_rule_sound` (`Invariant.v:819`): an expression rewrite that may assume the context holds. Usually built from one of:
-    - `gated_rule_sound`: a gate on the context, then a context-free rewrite;
-    - `ictx_gated_rule_sound`: the rewrite needs the context to hold;
-    - `ictx_gated_dep_rule_sound`: the rewrite also reads the context;
-    - `ictx_expr_transf_sound`.
-  - `assign_rule_sound` (`:907`): rewrites the written expression of an assignment. It may assume the context holds both before and after the assignment.
-  - `ictx_cmd_rule_sound` (`:885`) and `inv_transf_sound` (`:416`): command-level rules, such as index creation.
+- **Six soundness notions.** A notion is named `<object>_sound` when context-free and `<object>_ictx_sound`
+  when it may assume the invariant context holds:
+
+  | object | context-free | context-aware |
+  |---|---|---|
+  | expression rewrite at a node | `expr_rule_sound` (`TransfSound.v:42`) | `expr_rule_ictx_sound` (`Invariant.v:819`) |
+  | written expression of an assignment | — | `assign_rule_ictx_sound` (`:907`) |
+  | command rewrite at a node | — | `cmd_rule_ictx_sound` (`:885`) |
+  | whole-program pass | `pass_sound` (`TransfSound.v:23`) | `pass_ictx_sound` (`:416`) |
+
+  - `pass_ictx_sound`: a pass keeps the context maintained and computes the same stores wherever it holds.
+    `pass_sound` only keeps well-typedness, for the erasure passes, which remove what the invariants refer to.
+  - `expr_rule_ictx_sound`: a rewrite may assume the context it is handed.
+  - `cmd_rule_ictx_sound`: a command rule is handed the context collected so far and must be sound in every
+    larger one, as a command can write and must not break invariants it was not told about.
+  - `assign_rule_ictx_sound`: a rewrite of `e` in `x := e` may also assume the context holds after the write,
+    which the original write guarantees; it must compute the same value, so the new write keeps the context too.
+    UniqUpdate and UniqUpdateWhere need this.
+- **Lemmas about the notions:**
+  - composition: `pass_sound_compose`, `pass_ictx_sound_compose`, `expr_rule_sound_compose`;
+  - embeddings, named `<from>__<to>`: `expr_rule_sound__expr_rule_ictx_sound`,
+    `assign_rule_ictx_sound__cmd_rule_ictx_sound`, `pass_ictx_sound__cmd_rule_ictx_sound`;
+  - constructors of `expr_rule_ictx_sound` from a rule's shape, named `<shape>_expr_rule_ictx_sound`:
+    `gated_dep` (`:825`: a gate on the context, and a rewrite that reads it and is sound where it holds),
+    `gated_ictx` (the rewrite does not read it), `gated` (the rewrite is context-free) and `dep` (no gate, and a
+    rewrite that reads the context but is context-free for each one);
+  - identities: `id_expr_rule_ictx_sound`, `id_cmd_rule_ictx_sound`;
+  - lifting, named after the function: `fold_command_with_ictx_sound` (`:1199`) turns an `expr_rule_ictx_sound`
+    and a `cmd_rule_ictx_sound` rule into a `pass_ictx_sound` pass; `at_letmut_sound` (`:1317`) restricts a
+    `pass_sound` pass to one table's binder.
+- **Top level** (`pipeline/Pipeline.v`). `compile` (`:81`) typechecks the elaborated source program, then runs
+  the invariant passes and then the erasure passes. `compile_sound` (`:126`) is compiler correctness: the target
+  is well-typed and means the same as `elab nil sc` in every well-formed store and environment, with no
+  invariants in the statement. It is not `pass_sound` of the passes, which would be false, as they trust the
+  invariants on each `CLetMut`. It chains:
+  1. `elab_prog_maintains_invs` (`constraint/Surface.v:215`): the elaborated source maintains its invariants in the
+     empty context, as writes are guarded and tables start empty;
+  2. `run_inv_passes` (`:92`): the `pass_ictx_sound` passes at the empty context, which always holds;
+  3. `run_wt_passes` (`:109`): the `pass_sound` erasure passes;
+  4. `command_typechecker_preserve_sem` (`TypeSound.v:2098`): the typechecked program means the same as the
+     elaborated one.
+
+  `compile_anno` (`:273`) is `compile` with the passes of an annotated program: Guard, the chosen rules, the
+  cleanups (`pass_of_sound`, `guard_pass_sound`, `cleanup_pass_sound`) and the erasures
+  (`erase_dead_field_at_sound`). `compile_anno_sound` (`:349`) is what each example's `target_sound` applies.
 
 ## Constraints (`constraint/`)
 
@@ -158,7 +194,7 @@ Guard (`guard_rule`, above) is not chosen: `guard_pass` (`pipeline/Pipeline.v:24
 3. the cleanups;
 4. the erasures.
 
-`compile_anno_sound` (end of the file) is the top theorem. `rows_served` is the one place that combines index kinds: it lets the write rules use the bag form of rows only when a stored index serves them, or serves the equality of an `x.a = k && q` that SplitAnd then splits.
+`compile_anno_sound` (`:349`) is the top theorem. `rows_served` is the one place that combines index kinds: it lets the write rules use the bag form of rows only when a stored index serves them, or serves the equality of an `x.a = k && q` that SplitAnd then splits.
 
 ## Examples × rules
 

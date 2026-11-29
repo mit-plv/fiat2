@@ -458,9 +458,9 @@ Section WithMap.
 
   Definition grid_read_rule (ictx : list invariant) (_ : tenv) : expr -> expr := grid_read_head ictx.
 
-  Theorem grid_read_rule_sound : ictx_rule_sound (locals := locals) grid_read_rule.
+  Theorem grid_read_rule_sound : expr_rule_ictx_sound (locals := locals) grid_read_rule.
   Proof.
-    unfold ictx_rule_sound, preserve_ty, preserve_sem, grid_read_rule, grid_read_head.
+    unfold expr_rule_ictx_sound, preserve_ty, preserve_sem, grid_read_rule, grid_read_head.
     intros ictx Gstore H_Gs H_ictx. split.
     1:{ intros e t Genv _ H_Ge H_e.
         destruct (grid_fold_of e) as [ [ [ [ ax ay ] cs ] l ] | ] eqn:E_f; [ | exact H_e ].
@@ -477,9 +477,9 @@ Section WithMap.
       map.get env "_tup" = Some v -> interp_expr store env (grid_key ax ay cs "_tup") = grid_cell ax ay cs v.
   Proof. intros. apply interp_grid_key. assumption. Qed.
 
-  Theorem grid_remove_head_sound : forall served, expr_transf_sound (locals := locals) (grid_remove_head served).
+  Theorem grid_remove_head_sound : forall served, expr_rule_sound (locals := locals) (grid_remove_head served).
   Proof.
-    unfold expr_transf_sound, grid_remove_head; intros served Gstore Genv e t H_Gs H_Ge H_e.
+    unfold expr_rule_sound, grid_remove_head; intros served Gstore Genv e t H_Gs H_Ge H_e.
     destruct (grid_remove_of e) as [ [ [ [ [ [ [ [ ax ay ] cs ] l ] x ] p ] t1 ] t2 ] | ] eqn:E;
       [ | split; [ exact H_e | intros; reflexivity ] ].
     apply grid_remove_of_spec in E as ->.
@@ -516,9 +516,9 @@ Section WithMap.
         1: intros env' H; apply interp_grid_key, H. }
   Qed.
 
-  Theorem grid_update_head_sound : forall served, expr_transf_sound (locals := locals) (grid_update_head served).
+  Theorem grid_update_head_sound : forall served, expr_rule_sound (locals := locals) (grid_update_head served).
   Proof.
-    unfold expr_transf_sound, grid_update_head; intros served Gstore Genv e t H_Gs H_Ge H_e.
+    unfold expr_rule_sound, grid_update_head; intros served Gstore Genv e t H_Gs H_Ge H_e.
     destruct (grid_update_of e) as [ [ [ [ [ [ [ [ ax ay ] cs ] l ] x ] p ] new ] t0 ] | ] eqn:E;
       [ | split; [ exact H_e | intros; reflexivity ] ].
     apply grid_update_of_spec in E as (-> & H_xt & H_xa & H_ft & H_fa).
@@ -643,9 +643,9 @@ Section WithMap.
       unfold cell in H; injection H; lia.
   Qed.
 
-  Theorem near_head_sound : forall cs_of, expr_transf_sound (locals := locals) (near_head cs_of).
+  Theorem near_head_sound : forall cs_of, expr_rule_sound (locals := locals) (near_head cs_of).
   Proof.
-    unfold expr_transf_sound, near_head; intros cs_of Gstore Genv e t H_Gs H_Ge H_e.
+    unfold expr_rule_sound, near_head; intros cs_of Gstore Genv e t H_Gs H_Ge H_e.
     destruct (near_of e) as [ [ [ [ [ [ [ [ [ l x ] ax ] ay ] px ] py ] r ] t1 ] t2 ] | ] eqn:E;
       [ | split; [ exact H_e | intros; reflexivity ] ].
     destruct (cs_of ax ay l) as [ cs | ]; [ | split; [ exact H_e | intros; reflexivity ] ].
@@ -798,8 +798,8 @@ Section Rules.
 
   Definition grid_near_rule (ictx : list invariant) (_ : tenv) : expr -> expr := near_head (grid_cs ictx).
 
-  Theorem grid_near_rule_sound : ictx_rule_sound (locals := locals) grid_near_rule.
+  Theorem grid_near_rule_sound : expr_rule_ictx_sound (locals := locals) grid_near_rule.
   Proof.
-    apply (ictx_expr_transf_sound (fun ictx => near_head (grid_cs ictx))). intros. apply near_head_sound.
+    apply (dep_expr_rule_ictx_sound (fun ictx => near_head (grid_cs ictx))). intros. apply near_head_sound.
   Qed.
 End Rules.

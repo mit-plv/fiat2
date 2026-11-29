@@ -66,9 +66,9 @@ Section WithMap.
   Context {tenv : map.map string type} {tenv_ok : map.ok tenv}.
   Context {locals : map.map string value} {locals_ok : map.ok locals}.
 
-  Theorem split_and_head_sound : expr_transf_sound (locals := locals) split_and_head.
+  Theorem split_and_head_sound : expr_rule_sound (locals := locals) split_and_head.
   Proof.
-    unfold expr_transf_sound, split_and_head; intros Gstore Genv e t H_Gs H_Ge H_e.
+    unfold expr_rule_sound, split_and_head; intros Gstore Genv e t H_Gs H_Ge H_e.
     destruct (split_and_of e) as [ [ [ [ [ [ b x ] p1 ] q ] t1 ] t2 ] | ] eqn:E;
       [ | split; [ exact H_e | intros; reflexivity ] ].
     apply split_and_of_spec in E; subst.

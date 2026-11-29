@@ -369,9 +369,9 @@ Section WithMap.
     inversion H_t as [ z E_z | | | | | | | | | | ]. exists z. exact (eq_sym E_z).
   Qed.
 
-  Theorem range_read_head_sound : expr_transf_sound (locals := locals) range_read_head.
+  Theorem range_read_head_sound : expr_rule_sound (locals := locals) range_read_head.
   Proof.
-    unfold expr_transf_sound, range_read_head; intros Gstore Genv e t H_Gs H_Ge H_e.
+    unfold expr_rule_sound, range_read_head; intros Gstore Genv e t H_Gs H_Ge H_e.
     destruct (range_read_of e) as [ [ [ [ attr l ] lo ] hi ] | ] eqn:E;
       [ | split; [ exact H_e | intros; reflexivity ] ].
     apply range_read_of_spec in E as (x & t1 & t2 & -> & H_lo & H_hi & H_some).
@@ -403,9 +403,9 @@ Section WithMap.
         eapply perm_trans; [ apply Permutation_flat_map, list_to_bag_to_list_Permutation | exact H_perm ]. }
   Qed.
 
-  Theorem range_write_head_sound : expr_transf_sound (locals := locals) range_write_head.
+  Theorem range_write_head_sound : expr_rule_sound (locals := locals) range_write_head.
   Proof.
-    unfold expr_transf_sound, range_write_head; intros Gstore Genv e t H_Gs H_Ge H_e.
+    unfold expr_rule_sound, range_write_head; intros Gstore Genv e t H_Gs H_Ge H_e.
     destruct (range_write_of e) as [ [ [ [ [ o attr ] l ] lo ] hi ] | ] eqn:E;
       [ | split; [ exact H_e | intros; reflexivity ] ].
     apply range_write_of_spec in E as (x & t1 & t2 & H_o & H_lo & H_hi & H_some).
@@ -463,9 +463,9 @@ Section WithMap.
     do 3 f_equal. lia.
   Qed.
 
-  Theorem min_key_head_sound : expr_transf_sound (locals := locals) min_key_head.
+  Theorem min_key_head_sound : expr_rule_sound (locals := locals) min_key_head.
   Proof.
-    unfold expr_transf_sound, min_key_head; intros Gstore Genv e t H_Gs H_Ge H_e.
+    unfold expr_rule_sound, min_key_head; intros Gstore Genv e t H_Gs H_Ge H_e.
     destruct (min_of e) as [ [ a l ] | ] eqn:E; [ | split; [ exact H_e | intros; reflexivity ] ].
     apply min_of_spec in E as (x & t0 & ->).
     inversion H_e; subst.
@@ -524,9 +524,9 @@ Section WithMap.
   Definition min_key_rule (ictx : list invariant) (_ : tenv) (e : expr) : expr :=
     if has_min_for ictx e then min_key_head e else e.
 
-  Theorem min_key_rule_sound : ictx_rule_sound (locals := locals) min_key_rule.
+  Theorem min_key_rule_sound : expr_rule_ictx_sound (locals := locals) min_key_rule.
   Proof.
-    apply (gated_rule_sound (fun ictx _ e => has_min_for ictx e)). exact min_key_head_sound.
+    apply (gated_expr_rule_ictx_sound (fun ictx _ e => has_min_for ictx e)). exact min_key_head_sound.
   Qed.
 
   Definition has_range_for (ictx : list invariant) (e : expr) : bool :=
@@ -542,8 +542,8 @@ Section WithMap.
   Definition range_lookup_rule (ictx : list invariant) (_ : tenv) (e : expr) : expr :=
     if has_range_for ictx e then range_read_head e else e.
 
-  Theorem range_lookup_rule_sound : ictx_rule_sound (locals := locals) range_lookup_rule.
+  Theorem range_lookup_rule_sound : expr_rule_ictx_sound (locals := locals) range_lookup_rule.
   Proof.
-    apply (gated_rule_sound (fun ictx _ e => has_range_for ictx e)). exact range_read_head_sound.
+    apply (gated_expr_rule_ictx_sound (fun ictx _ e => has_range_for ictx e)). exact range_read_head_sound.
   Qed.
 End WithMap.

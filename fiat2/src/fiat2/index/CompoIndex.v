@@ -235,9 +235,9 @@ Section WithIdxs.
     rewrite <- H_h. apply to_idx_ty; assumption.
   Qed.
 
-  Theorem create_idxs_sound : inv_transf_sound (locals := locals) (fun _ _ c => create_idxs c).
+  Theorem create_idxs_sound : pass_ictx_sound (locals := locals) (fun _ _ c => create_idxs c).
   Proof.
-    unfold inv_transf_sound; intros * H_Gs H_Ge H_ictx H_m.
+    unfold pass_ictx_sound; intros * H_Gs H_Ge H_ictx H_m.
     destruct (create_idx_sound (idx := compo_idx idxs hole0)
                 (idx_ok := compo_idx_ok idxs (idxs_ok := idxs_ok) H_tag_NoDup hole0 H_holes_eq)
                 id_tag aux_tag H_tags_diff Gstore Genv ictx path_cond c H_Gs H_Ge H_ictx H_m) as [ H_m' H_s ].

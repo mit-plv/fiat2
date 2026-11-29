@@ -858,9 +858,9 @@ Section WithMap.
      This is a letmut-level pass, so the outer environment is
      untouched and only the body's differs. *)
   Theorem erase_dead_field_sound : forall f,
-      transf_sound (locals := locals) (erase_dead_field f).
+      pass_sound (locals := locals) (erase_dead_field f).
   Proof.
-    unfold transf_sound, erase_dead_field; intros f Gstore Genv c H_Gs H_Ge H_wt.
+    unfold pass_sound, erase_dead_field; intros f Gstore Genv c H_Gs H_Ge H_wt.
     destruct c as [ | | | e tbl ot invs c0 | | | ];
       try (split; [ exact H_wt | intros; reflexivity ]).
     destruct (erasable_record e && writes_erasable tbl c0

@@ -34,9 +34,9 @@ Section WithMap.
   Context {tenv : map.map string type} {tenv_ok : map.ok tenv}.
   Context {locals : map.map string value} {locals_ok : map.ok locals}.
 
-  Theorem and_true_head_sound : expr_transf_sound (locals := locals) and_true_head.
+  Theorem and_true_head_sound : expr_rule_sound (locals := locals) and_true_head.
   Proof.
-    unfold expr_transf_sound, and_true_head; intros Gstore Genv e t H_Gs H_Ge H_e.
+    unfold expr_rule_sound, and_true_head; intros Gstore Genv e t H_Gs H_Ge H_e.
     destruct (and_true_of e) as [ e' | ] eqn:E; [ | split; [ exact H_e | intros; reflexivity ] ].
     apply and_true_of_spec in E as [ -> | -> ];
       inversion H_e; subst;
@@ -50,9 +50,9 @@ Section WithMap.
       cbn; rewrite ?Bool.andb_true_r; reflexivity.
   Qed.
 
-  Theorem if_const_head_sound : inv_transf_sound (locals := locals) (fun _ _ => if_const_head).
+  Theorem if_const_head_sound : pass_ictx_sound (locals := locals) (fun _ _ => if_const_head).
   Proof.
-    unfold inv_transf_sound; intros * H_Gs H_Ge H_ictx H_m.
+    unfold pass_ictx_sound; intros * H_Gs H_Ge H_ictx H_m.
     destruct c as [ | | | | | e c1 c2 | ]; try (split; [ exact H_m | intros; reflexivity ]).
     destruct e; try (split; [ exact H_m | intros; reflexivity ]).
     destruct a; try (split; [ exact H_m | intros; reflexivity ]).

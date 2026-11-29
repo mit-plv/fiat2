@@ -967,9 +967,9 @@ Section WithMap.
         | _ => c
         end.
 
-      Theorem create_idx_sound : inv_transf_sound (locals := locals) (fun _ _ c => create_idx c).
+      Theorem create_idx_sound : pass_ictx_sound (locals := locals) (fun _ _ c => create_idx c).
       Proof.
-        unfold inv_transf_sound, create_idx; intros * H_Gs H_Ge H_ictx H_m.
+        unfold pass_ictx_sound, create_idx; intros * H_Gs H_Ge H_ictx H_m.
         destruct c as [ | | | e x [ t | ] invs c0 | | | ];
           try (split; [ exact H_m | reflexivity ]).
         destruct (is_tbl_ty t) eqn:E_is; [ | split; [ exact H_m | reflexivity ] ].

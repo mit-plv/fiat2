@@ -99,9 +99,9 @@ Section WithMap.
     rewrite H_x in H_x'. injection H_x' as <-. exists rt. split; [ exact H_x | ]. constructor; [ split; assumption | exact H_rest ].
   Qed.
 
-  Lemma key_record_cond_sound : expr_transf_sound (locals := locals) key_record_cond.
+  Lemma key_record_cond_sound : expr_rule_sound (locals := locals) key_record_cond.
   Proof.
-    unfold expr_transf_sound, key_record_cond; intros Gstore Genv e t H_Gs H_Ge H_e.
+    unfold expr_rule_sound, key_record_cond; intros Gstore Genv e t H_Gs H_Ge H_e.
     destruct (key_record_of e) as [ [ x ps ] | ] eqn:E; [ | split; [ exact H_e | intros; reflexivity ] ].
     apply key_record_of_spec in E as (-> & H_ne & H_nd).
     assert (E_t : t = TBool).
@@ -135,9 +135,9 @@ Section WithMap.
             apply value_eqb_neq in E_v. apply E_v. rewrite H. reflexivity. } }
   Qed.
 
-  Theorem key_record_head_sound : expr_transf_sound (locals := locals) key_record_head.
+  Theorem key_record_head_sound : expr_rule_sound (locals := locals) key_record_head.
   Proof.
-    unfold expr_transf_sound, key_record_head; intros Gstore Genv e t H_Gs H_Ge H_e.
+    unfold expr_rule_sound, key_record_head; intros Gstore Genv e t H_Gs H_Ge H_e.
     destruct e; try (split; [ exact H_e | intros; reflexivity ]).
     inversion H_e; subst.
     lazymatch goal with H : type_of _ _ e1 TBool |- _ => destruct (key_record_cond_sound _ _ _ _ H_Gs H_Ge H) as [ H_c E_c ] end.

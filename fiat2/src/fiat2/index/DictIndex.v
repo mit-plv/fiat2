@@ -742,9 +742,9 @@ Section WithMap.
         cbn [interp_expr]. unfold get_local. rewrite map.get_put_same. reflexivity. }
   Qed.
 
-  Theorem fold_cons_head_sound : expr_transf_sound (locals := locals) fold_cons_head.
+  Theorem fold_cons_head_sound : expr_rule_sound (locals := locals) fold_cons_head.
   Proof.
-    unfold expr_transf_sound; intros Gstore Genv e t H_Gs H_Ge H_e.
+    unfold expr_rule_sound; intros Gstore Genv e t H_Gs H_Ge H_e.
     destruct e as [ | | | | | | | | | e1 d x acc body | | | | | | ];
       try (split; [ exact H_e | intros; reflexivity ]).
     destruct e1 as [ | | | | o r l | | | | | | | | | | | ];
@@ -770,9 +770,9 @@ Section WithMap.
         rewrite Properties.map.put_put_diff by congruence. reflexivity. }
   Qed.
 
-  Theorem dict_snoc_head_sound : expr_transf_sound (locals := locals) dict_snoc_head.
+  Theorem dict_snoc_head_sound : expr_rule_sound (locals := locals) dict_snoc_head.
   Proof.
-    unfold expr_transf_sound, dict_snoc_head; intros Gstore Genv e t H_Gs H_Ge H_e.
+    unfold expr_rule_sound, dict_snoc_head; intros Gstore Genv e t H_Gs H_Ge H_e.
     destruct (dict_snoc_of e) as [ [ l r ] | ] eqn:E; [ | split; [ exact H_e | intros; reflexivity ] ].
     apply dict_snoc_of_spec in E as (t0 & d & x & acc & body & dk & attr & -> & H_attr).
     inversion H_e; subst.
@@ -790,9 +790,9 @@ Section WithMap.
     symmetry. apply fold_dict_step_snoc.
   Qed.
 
-  Theorem dict_delete_head_sound : expr_transf_sound (locals := locals) dict_delete_head.
+  Theorem dict_delete_head_sound : expr_rule_sound (locals := locals) dict_delete_head.
   Proof.
-    unfold expr_transf_sound, dict_delete_head; intros Gstore Genv e t H_Gs H_Ge H_e.
+    unfold expr_rule_sound, dict_delete_head; intros Gstore Genv e t H_Gs H_Ge H_e.
     destruct (dict_delete_of e) as [ [ [ [ dk attr ] l ] k ] | ] eqn:E;
       [ | split; [ exact H_e | intros; reflexivity ] ].
     apply dict_delete_of_spec in E as (x & t1 & t2 & E_f & H_free).
@@ -820,9 +820,9 @@ Section WithMap.
         destruct (fold_dict_step_sorted (row_key attr) l0) as (d0 & -> & _). reflexivity. }
   Qed.
 
-  Theorem dict_remove_head_sound : forall served, expr_transf_sound (locals := locals) (dict_remove_head served).
+  Theorem dict_remove_head_sound : forall served, expr_rule_sound (locals := locals) (dict_remove_head served).
   Proof.
-    unfold expr_transf_sound, dict_remove_head; intros served Gstore Genv e t H_Gs H_Ge H_e.
+    unfold expr_rule_sound, dict_remove_head; intros served Gstore Genv e t H_Gs H_Ge H_e.
     destruct (dict_remove_of e) as [ [ [ [ [ [ [ dk attr ] l ] x ] p ] t1 ] t2 ] | ] eqn:E;
       [ | split; [ exact H_e | intros; reflexivity ] ].
     apply dict_remove_of_spec in E as E_f.
@@ -897,9 +897,9 @@ Section WithMap.
     intros env' w H. cbn [interp_expr]. unfold get_local. rewrite H. reflexivity.
   Qed.
 
-  Theorem dict_update_head_sound : forall served, expr_transf_sound (locals := locals) (dict_update_head served).
+  Theorem dict_update_head_sound : forall served, expr_rule_sound (locals := locals) (dict_update_head served).
   Proof.
-    unfold expr_transf_sound, dict_update_head; intros served Gstore Genv e t H_Gs H_Ge H_e.
+    unfold expr_rule_sound, dict_update_head; intros served Gstore Genv e t H_Gs H_Ge H_e.
     destruct (dict_update_of e) as [ [ [ [ [ [ [ dk attr ] l ] x ] p ] new ] t0 ] | ] eqn:E;
       [ | split; [ exact H_e | intros; reflexivity ] ].
     apply dict_update_of_spec in E as (E_f & H_xt & H_xa & H_ft & H_fa).
@@ -955,9 +955,9 @@ Section WithMap.
         apply fold_right_ext; intros v a. apply interp_dict_update_body; assumption. }
   Qed.
 
-  Theorem eq_filter_to_lookup_sound : forall dk, expr_transf_sound (locals := locals) (eq_filter_to_lookup dk).
+  Theorem eq_filter_to_lookup_sound : forall dk, expr_rule_sound (locals := locals) (eq_filter_to_lookup dk).
   Proof.
-    unfold expr_transf_sound, eq_filter_to_lookup; intros dk Gstore Genv e t H_Gs H_Ge H_e.
+    unfold expr_rule_sound, eq_filter_to_lookup; intros dk Gstore Genv e t H_Gs H_Ge H_e.
     destruct (eq_filter_of e) as [ [ [ attr l ] k ] | ] eqn:E_lk;
       [ | split; [ exact H_e | intros; reflexivity ] ].
     destruct (eq_filter_ty_inv _ _ _ _ _ _ _ E_lk H_e) as (rt & kt & -> & H_l & H_a & H_k).
@@ -983,9 +983,9 @@ Section WithMap.
     | None => e
     end.
 
-  Theorem dict_lookup_rule_sound : ictx_rule_sound (locals := locals) dict_lookup_rule.
+  Theorem dict_lookup_rule_sound : expr_rule_ictx_sound (locals := locals) dict_lookup_rule.
   Proof.
-    unfold ictx_rule_sound, preserve_ty, preserve_sem, dict_lookup_rule; intros ictx Gstore H_Gs _. split.
+    unfold expr_rule_ictx_sound, preserve_ty, preserve_sem, dict_lookup_rule; intros ictx Gstore H_Gs _. split.
     1:{ intros e t Genv _ H_Ge H_e. destruct (lookup_kind ictx e); [ | exact H_e ].
         apply eq_filter_to_lookup_sound; assumption. }
     1:{ intros store _ e t Genv env _ H_Ge H_e H_str H_env. destruct (lookup_kind ictx e); [ | reflexivity ].
@@ -994,9 +994,9 @@ Section WithMap.
 
   Definition dict_read_rule (ictx : list invariant) (_ : tenv) : expr -> expr := dict_read_head ictx.
 
-  Theorem dict_read_rule_sound : ictx_rule_sound (locals := locals) dict_read_rule.
+  Theorem dict_read_rule_sound : expr_rule_ictx_sound (locals := locals) dict_read_rule.
   Proof.
-    unfold ictx_rule_sound, preserve_ty, preserve_sem, dict_read_rule, dict_read_head.
+    unfold expr_rule_ictx_sound, preserve_ty, preserve_sem, dict_read_rule, dict_read_head.
     intros ictx Gstore H_Gs H_ictx. split.
     1:{ intros e t Genv _ H_Ge H_e.
         destruct (dict_fold_of e) as [ [ [ dk attr ] l ] | ] eqn:E_f; [ | exact H_e ].

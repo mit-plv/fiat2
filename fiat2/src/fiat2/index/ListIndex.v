@@ -565,9 +565,9 @@ Section WithMap.
         cbn [interp_expr]. unfold get_local. rewrite map.get_put_same. reflexivity. }
   Qed.
 
-  Theorem list_delete_head_sound : expr_transf_sound (locals := locals) list_delete_head.
+  Theorem list_delete_head_sound : expr_rule_sound (locals := locals) list_delete_head.
   Proof.
-    unfold expr_transf_sound, list_delete_head; intros Gstore Genv e t H_Gs H_Ge H_e.
+    unfold expr_rule_sound, list_delete_head; intros Gstore Genv e t H_Gs H_Ge H_e.
     destruct (list_delete_of e) as [ [ [ attr l ] k ] | ] eqn:E;
       [ | split; [ exact H_e | intros; reflexivity ] ].
     apply list_delete_of_spec in E as (x & t1 & t2 & E_f & H_free).
@@ -595,9 +595,9 @@ Section WithMap.
         destruct (fold_list_step_keyed (row_key attr) l0) as (d0 & -> & _). reflexivity. }
   Qed.
 
-  Theorem list_remove_head_sound : forall served, expr_transf_sound (locals := locals) (list_remove_head served).
+  Theorem list_remove_head_sound : forall served, expr_rule_sound (locals := locals) (list_remove_head served).
   Proof.
-    unfold expr_transf_sound, list_remove_head; intros served Gstore Genv e t H_Gs H_Ge H_e.
+    unfold expr_rule_sound, list_remove_head; intros served Gstore Genv e t H_Gs H_Ge H_e.
     destruct (list_remove_of e) as [ [ [ [ [ [ attr l ] x ] p ] t1 ] t2 ] | ] eqn:E;
       [ | split; [ exact H_e | intros; reflexivity ] ].
     apply list_remove_of_spec in E as E_f.
@@ -669,10 +669,10 @@ Section WithMap.
 
   Definition list_lookup_rule (ictx : list invariant) (_ : tenv) : expr -> expr := list_lookup_head ictx.
 
-  Theorem list_lookup_rule_sound : ictx_rule_sound (locals := locals) list_lookup_rule.
+  Theorem list_lookup_rule_sound : expr_rule_ictx_sound (locals := locals) list_lookup_rule.
   Proof.
-    apply ictx_expr_transf_sound. intros ictx.
-    unfold expr_transf_sound, list_lookup_head; intros Gstore Genv e t H_Gs H_Ge H_e.
+    apply dep_expr_rule_ictx_sound. intros ictx.
+    unfold expr_rule_sound, list_lookup_head; intros Gstore Genv e t H_Gs H_Ge H_e.
     destruct (eq_filter_list_of e) as [ [ [ attr l ] k ] | ] eqn:E_lk.
     1:{ destruct (has_list ictx attr l); [ | split; [ exact H_e | intros; reflexivity ] ].
         destruct (eq_filter_list_ty_inv _ _ _ _ _ _ _ E_lk H_e) as (rt & kt & -> & H_l & H_a & H_k).
@@ -691,9 +691,9 @@ Section WithMap.
 
   Definition list_read_rule (ictx : list invariant) (_ : tenv) : expr -> expr := list_read_head ictx.
 
-  Theorem list_read_rule_sound : ictx_rule_sound (locals := locals) list_read_rule.
+  Theorem list_read_rule_sound : expr_rule_ictx_sound (locals := locals) list_read_rule.
   Proof.
-    unfold ictx_rule_sound, preserve_ty, preserve_sem, list_read_rule, list_read_head.
+    unfold expr_rule_ictx_sound, preserve_ty, preserve_sem, list_read_rule, list_read_head.
     intros ictx Gstore H_Gs H_ictx. split.
     1:{ intros e t Genv _ H_Ge H_e.
         destruct (list_fold_of e) as [ [ attr l ] | ] eqn:E_f; [ | exact H_e ].

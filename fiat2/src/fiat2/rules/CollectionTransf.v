@@ -378,9 +378,9 @@ Section WithWord.
           eapply perm_trans; [ apply list_to_bag_to_list_Permutation | apply Permuted_value_sort ]. }
     Qed.
 
-    Theorem annotate_collection_sound : expr_transf_sound (locals:=locals) annotate_collection.
+    Theorem annotate_collection_sound : expr_rule_sound (locals:=locals) annotate_collection.
     Proof.
-      unfold expr_transf_sound; intros; intuition idtac.
+      unfold expr_rule_sound; intros; intuition idtac.
       1: apply annotate_collection_preserve_ty; auto.
       1: eapply annotate_collection_preserve_sem; eauto.
     Qed.
@@ -414,9 +414,9 @@ Section WithWord.
     Qed.
 
     Theorem snoc_to_cons_under_coercion_sound :
-      expr_transf_sound (locals:=locals) snoc_to_cons_under_coercion.
+      expr_rule_sound (locals:=locals) snoc_to_cons_under_coercion.
     Proof.
-      unfold expr_transf_sound; intros; intuition idtac.
+      unfold expr_rule_sound; intros; intuition idtac.
       1: apply snoc_to_cons_under_coercion_preserve_ty; auto.
       1: eapply snoc_to_cons_under_coercion_preserve_sem
            with (Gstore := Gstore) (Genv := Genv); eauto.
@@ -732,9 +732,9 @@ Section WithWord.
       1: invert_type_of_op; erewrite set_of_sem; eauto.
     Qed.
 
-    Theorem push_down_collection_sound : expr_transf_sound (locals:=locals) push_down_collection.
+    Theorem push_down_collection_sound : expr_rule_sound (locals:=locals) push_down_collection.
     Proof.
-      unfold expr_transf_sound; intros; intuition idtac.
+      unfold expr_rule_sound; intros; intuition idtac.
       1: apply push_down_collection_preserve_ty; auto.
       1: eapply push_down_collection_preserve_sem; eauto.
     Qed.
@@ -744,9 +744,9 @@ Section WithWord.
       intros * H. inversion H; subst; constructor; assumption.
     Qed.
 
-    Theorem set_filter_bag_head_sound : expr_transf_sound (locals:=locals) set_filter_bag_head.
+    Theorem set_filter_bag_head_sound : expr_rule_sound (locals:=locals) set_filter_bag_head.
     Proof.
-      unfold expr_transf_sound, set_filter_bag_head; intros Gstore Genv e t H_Gs H_Ge H_e.
+      unfold expr_rule_sound, set_filter_bag_head; intros Gstore Genv e t H_Gs H_Ge H_e.
       destruct (set_filter_of e) as [ [ [ [ [ l x ] p ] t1 ] t2 ] | ] eqn:E; [ | split; [ exact H_e | intros; reflexivity ] ].
       apply set_filter_of_spec in E; subst e.
       split.

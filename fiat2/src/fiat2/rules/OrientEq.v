@@ -54,9 +54,9 @@ Section WithMap.
         intros. cbn [interp_expr interp_binop]. rewrite value_eqb_sym. reflexivity. }
   Qed.
 
-  Theorem orient_eq_head_sound : expr_transf_sound (locals := locals) orient_eq_head.
+  Theorem orient_eq_head_sound : expr_rule_sound (locals := locals) orient_eq_head.
   Proof.
-    unfold expr_transf_sound, orient_eq_head; intros Gstore Genv e t H_Gs H_Ge H_e.
+    unfold expr_rule_sound, orient_eq_head; intros Gstore Genv e t H_Gs H_Ge H_e.
     destruct e; try (split; [ exact H_e | intros; reflexivity ]).
     destruct e2; try (split; [ exact H_e | intros; reflexivity ]).
     assert (E_p : forall (store env : locals), interp_expr store env (orient x e2_1) = interp_expr store env e2_1).

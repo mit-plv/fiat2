@@ -518,9 +518,9 @@ Section WithMap.
 
   Definition count_read_rule (ictx : list invariant) (_ : tenv) : expr -> expr := count_read_head ictx.
 
-  Theorem count_read_rule_sound : ictx_rule_sound (locals := locals) count_read_rule.
+  Theorem count_read_rule_sound : expr_rule_ictx_sound (locals := locals) count_read_rule.
   Proof.
-    unfold ictx_rule_sound, preserve_ty, preserve_sem, count_read_rule, count_read_head.
+    unfold expr_rule_ictx_sound, preserve_ty, preserve_sem, count_read_rule, count_read_head.
     intros ictx Gstore H_Gs H_ictx. split.
     1:{ intros e t Genv _ H_Ge H_e.
         destruct (count_fold_of e) as [ [ ks l ] | ] eqn:E_f; [ | exact H_e ].
@@ -537,9 +537,9 @@ Section WithMap.
   Lemma interp_ERecord_nil : forall (store env : locals), interp_expr store env (ERecord nil) = VRecord nil.
   Proof. reflexivity. Qed.
 
-  Theorem count_lookup_head_sound : expr_transf_sound (locals := locals) count_lookup_head.
+  Theorem count_lookup_head_sound : expr_rule_sound (locals := locals) count_lookup_head.
   Proof.
-    unfold expr_transf_sound, count_lookup_head; intros Gstore Genv e t H_Gs H_Ge H_e.
+    unfold expr_rule_sound, count_lookup_head; intros Gstore Genv e t H_Gs H_Ge H_e.
     destruct (count_read_of e) as [ [ [ ks l ] k ] | ] eqn:E; [ | split; [ exact H_e | intros; reflexivity ] ].
     apply count_read_of_spec in E as [ (x & t1 & t2 & -> & H_k & H_nd & H_ne) | (-> & -> & ->) ].
     1:{ inversion H_e; subst.
@@ -606,9 +606,9 @@ Section WithMap.
   Definition count_lookup_rule (ictx : list invariant) (_ : tenv) (e : expr) : expr :=
     if has_count_for ictx e then count_lookup_head e else e.
 
-  Theorem count_lookup_rule_sound : ictx_rule_sound (locals := locals) count_lookup_rule.
+  Theorem count_lookup_rule_sound : expr_rule_ictx_sound (locals := locals) count_lookup_rule.
   Proof.
-    apply (gated_rule_sound (fun ictx _ e => has_count_for ictx e)). exact count_lookup_head_sound.
+    apply (gated_expr_rule_ictx_sound (fun ictx _ e => has_count_for ictx e)). exact count_lookup_head_sound.
   Qed.
 
   Lemma count_filter_ty : forall (Gstore Genv : tenv) ks l x p t1 t2 t,
@@ -632,9 +632,9 @@ Section WithMap.
     rewrite interp_key_eq by exact H_k. reflexivity.
   Qed.
 
-  Theorem count_delete_head_sound : expr_transf_sound (locals := locals) count_delete_head.
+  Theorem count_delete_head_sound : expr_rule_sound (locals := locals) count_delete_head.
   Proof.
-    unfold expr_transf_sound, count_delete_head; intros Gstore Genv e t H_Gs H_Ge H_e.
+    unfold expr_rule_sound, count_delete_head; intros Gstore Genv e t H_Gs H_Ge H_e.
     destruct (count_delete_of e) as [ [ [ ks l ] k ] | ] eqn:E; [ | split; [ exact H_e | intros; reflexivity ] ].
     apply count_delete_of_spec in E as (x & t1 & t2 & -> & H_k & H_nd & H_ne).
     destruct (count_filter_ty _ _ _ _ _ _ _ _ _ H_e) as (tr & kt & -> & H_l & H_p & H_key).
@@ -670,9 +670,9 @@ Section WithMap.
   Definition count_key_delete_rule (ictx : list invariant) (_ : tenv) (e : expr) : expr :=
     if count_key_delete_ok ictx e then count_key_delete_head e else e.
 
-  Theorem count_key_delete_rule_sound : ictx_rule_sound (locals := locals) count_key_delete_rule.
+  Theorem count_key_delete_rule_sound : expr_rule_ictx_sound (locals := locals) count_key_delete_rule.
   Proof.
-    apply (ictx_gated_rule_sound (fun ictx _ e => count_key_delete_ok ictx e)).
+    apply (gated_ictx_expr_rule_ictx_sound (fun ictx _ e => count_key_delete_ok ictx e)).
     unfold count_key_delete_ok, count_key_delete_head; intros * H_Gs H_Ge _ H_ok H_e.
     destruct (count_key_delete_of e) as [ [ [ [ ks kks ] l ] k ] | ] eqn:E; [ | discriminate ].
     apply Bool.andb_true_iff in H_ok as [ H_key H_rl ]. apply Bool.negb_true_iff in H_rl.
@@ -783,9 +783,9 @@ Section WithMap.
     intros. cbn [free_immut_in]. destruct (String.eqb y x); cbn [negb andb orb]; rewrite ?Bool.orb_false_r; reflexivity.
   Qed.
 
-  Theorem count_sub_head_sound : expr_transf_sound (locals := locals) count_sub_head.
+  Theorem count_sub_head_sound : expr_rule_sound (locals := locals) count_sub_head.
   Proof.
-    unfold expr_transf_sound, count_sub_head; intros Gstore Genv e t H_Gs H_Ge H_e.
+    unfold expr_rule_sound, count_sub_head; intros Gstore Genv e t H_Gs H_Ge H_e.
     destruct (count_sub_of e) as [ [ [ [ [ l x ] p ] t1 ] t2 ] | ] eqn:E; [ | split; [ exact H_e | intros; reflexivity ] ].
     apply count_sub_of_spec in E as (-> & H_acc & H_n).
     destruct (count_fold_ty_inv _ _ _ _ _ H_e) as (tr0 & kt & H_f & -> & H_key).

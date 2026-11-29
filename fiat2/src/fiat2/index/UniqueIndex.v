@@ -808,9 +808,9 @@ Section WithMap.
 
   Definition uniq_read_rule (ictx : list invariant) (_ : tenv) : expr -> expr := uniq_read_head ictx.
 
-  Theorem uniq_read_rule_sound : ictx_rule_sound (locals := locals) uniq_read_rule.
+  Theorem uniq_read_rule_sound : expr_rule_ictx_sound (locals := locals) uniq_read_rule.
   Proof.
-    unfold ictx_rule_sound, preserve_ty, preserve_sem, uniq_read_rule, uniq_read_head.
+    unfold expr_rule_ictx_sound, preserve_ty, preserve_sem, uniq_read_rule, uniq_read_head.
     intros ictx Gstore H_Gs H_ictx. split.
     1:{ intros e t Genv _ H_Ge H_e.
         destruct (uniq_fold_of e) as [ [ ks l ] | ] eqn:E_f; [ | exact H_e ].
@@ -863,9 +863,9 @@ Section WithMap.
     destruct (interp_expr store env l); reflexivity.
   Qed.
 
-  Theorem uniq_delete_head_sound : expr_transf_sound (locals := locals) uniq_delete_head.
+  Theorem uniq_delete_head_sound : expr_rule_sound (locals := locals) uniq_delete_head.
   Proof.
-    unfold expr_transf_sound, uniq_delete_head; intros Gstore Genv e t H_Gs H_Ge H_e.
+    unfold expr_rule_sound, uniq_delete_head; intros Gstore Genv e t H_Gs H_Ge H_e.
     destruct (uniq_delete_of e) as [ [ [ [ ks ks' ] l ] k ] | ] eqn:E;
       [ | split; [ exact H_e | intros; reflexivity ] ].
     destruct (names_eqb ks ks') eqn:E_a; [ | split; [ exact H_e | intros; reflexivity ] ].
@@ -890,9 +890,9 @@ Section WithMap.
     auto.
   Qed.
 
-  Theorem uniq_cross_delete_rule_sound : ictx_rule_sound (locals := locals) uniq_cross_delete_rule.
+  Theorem uniq_cross_delete_rule_sound : expr_rule_ictx_sound (locals := locals) uniq_cross_delete_rule.
   Proof.
-    apply (ictx_gated_rule_sound (fun ictx _ => cross_delete_ok ictx)).
+    apply (gated_ictx_expr_rule_ictx_sound (fun ictx _ => cross_delete_ok ictx)).
     unfold cross_delete_ok, uniq_cross_delete_head; intros * H_Gs H_Ge _ H_ok H_e.
     destruct (uniq_delete_of e) as [ [ [ [ ks ks' ] l ] k ] | ] eqn:E; [ | discriminate ].
     apply Bool.andb_true_iff in H_ok as [ H_ok H_free ]. apply Bool.andb_true_iff in H_ok as [ H_key H_key' ].
@@ -964,9 +964,9 @@ Section WithMap.
   Definition uniq_lookup_rule (ictx : list invariant) (_ : tenv) (e : expr) : expr :=
     if lookup_ok ictx e then uniq_lookup_head e else e.
 
-  Theorem uniq_lookup_rule_sound : ictx_rule_sound (locals := locals) uniq_lookup_rule.
+  Theorem uniq_lookup_rule_sound : expr_rule_ictx_sound (locals := locals) uniq_lookup_rule.
   Proof.
-    apply (ictx_gated_rule_sound (fun ictx _ => lookup_ok ictx)).
+    apply (gated_ictx_expr_rule_ictx_sound (fun ictx _ => lookup_ok ictx)).
     unfold lookup_ok, lookup_key_of, uniq_lookup_head; intros * H_Gs H_Ge _ H_ok H_e.
     destruct (key_filter_of e) as [ [ [ ks l ] k ] | ] eqn:E_lk.
     1:{ apply Bool.andb_true_iff in H_ok as [ H_key _ ].
@@ -1134,9 +1134,9 @@ Section WithMap.
   Definition uniq_update_rule (ictx : list invariant) (x : string) (e : expr) : expr :=
     map_fields (uniq_update_head ictx (post_keys ictx x e)) e.
 
-  Theorem uniq_update_rule_sound : assign_rule_sound (locals := locals) uniq_update_rule.
+  Theorem uniq_update_rule_sound : assign_rule_ictx_sound (locals := locals) uniq_update_rule.
   Proof.
-    unfold assign_rule_sound, uniq_update_rule; intros * H_Gs H_Ge H_ictx H_x H_e. split.
+    unfold assign_rule_ictx_sound, uniq_update_rule; intros * H_Gs H_Ge H_ictx H_x H_e. split.
     1:{ eapply map_fields_ty; [ | exact H_e ]. intros; apply uniq_update_head_ty; assumption. }
     1:{ intros store env H_store H_env H_h H_post. eapply map_fields_sem; [ | exact H_e ].
         intros e' t' _. apply uniq_update_head_sem; [ exact H_h | ].
@@ -1260,9 +1260,9 @@ Section WithMap.
     (ictx : list invariant) (x : string) (e : expr) : expr :=
     map_fields (uniq_update_where_head (served ictx) ictx (post_keys ictx x e)) e.
 
-  Theorem uniq_update_where_rule_sound : forall served, assign_rule_sound (locals := locals) (uniq_update_where_rule served).
+  Theorem uniq_update_where_rule_sound : forall served, assign_rule_ictx_sound (locals := locals) (uniq_update_where_rule served).
   Proof.
-    unfold assign_rule_sound, uniq_update_where_rule; intros served * H_Gs H_Ge H_ictx H_x H_e. split.
+    unfold assign_rule_ictx_sound, uniq_update_where_rule; intros served * H_Gs H_Ge H_ictx H_x H_e. split.
     1:{ eapply map_fields_ty; [ | exact H_e ]. intros; apply uniq_update_where_head_ty; assumption. }
     1:{ intros store env H_store H_env H_h H_post. eapply map_fields_sem; [ | exact H_e ].
         intros e' t' H_e'. apply (uniq_update_where_head_sem (served ictx) ictx _ Gstore Genv store env e' t'); try assumption.
@@ -1273,9 +1273,9 @@ Section WithMap.
     (ictx : list invariant) (_ : tenv) (e : expr) : expr :=
     if delete_where_ok ictx e then uniq_delete_where_head (served ictx) e else e.
 
-  Theorem uniq_delete_where_rule_sound : forall served, ictx_rule_sound (locals := locals) (uniq_delete_where_rule served).
+  Theorem uniq_delete_where_rule_sound : forall served, expr_rule_ictx_sound (locals := locals) (uniq_delete_where_rule served).
   Proof.
-    intros served. apply (ictx_gated_dep_rule_sound (fun ictx _ => delete_where_ok ictx) (fun ictx => uniq_delete_where_head (served ictx))).
+    intros served. apply (gated_dep_expr_rule_ictx_sound (fun ictx _ => delete_where_ok ictx) (fun ictx => uniq_delete_where_head (served ictx))).
     unfold delete_where_ok, uniq_delete_where_head; intros * H_Gs H_Ge _ H_ok H_e.
     destruct (uniq_delete_where_of e) as [ [ [ [ [ [ ks l ] x ] p ] t1 ] t2 ] | ] eqn:E; [ | discriminate ].
     apply uniq_delete_where_of_spec in E as E_f.
@@ -1318,9 +1318,9 @@ Section WithMap.
 
   Definition uniq_scan_rule (ictx : list invariant) (_ : tenv) : expr -> expr := uniq_scan_head ictx.
 
-  Theorem uniq_scan_rule_sound : ictx_rule_sound (locals := locals) uniq_scan_rule.
+  Theorem uniq_scan_rule_sound : expr_rule_ictx_sound (locals := locals) uniq_scan_rule.
   Proof.
-    unfold ictx_rule_sound, preserve_ty, preserve_sem, uniq_scan_rule, uniq_scan_head.
+    unfold expr_rule_ictx_sound, preserve_ty, preserve_sem, uniq_scan_rule, uniq_scan_head.
     intros ictx Gstore H_Gs H_ictx.
     assert (H_ty : forall Genv l aux t, uniq_scan_aux ictx ictx l = Some aux -> type_of Gstore Genv l (TList t) ->
                                         exists ks rt, t = TRecord rt /\ has_key ictx ks l = true /\

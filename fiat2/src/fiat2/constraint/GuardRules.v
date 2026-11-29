@@ -1299,9 +1299,9 @@ Section WithMap.
     reflexivity.
   Qed.
 
-  Theorem guard_rule_sound : ictx_rule_sound guard_rule.
+  Theorem guard_rule_sound : expr_rule_ictx_sound guard_rule.
   Proof.
-    unfold ictx_rule_sound; intros ictx Gstore H_Gs H_ictx. split.
+    unfold expr_rule_ictx_sound; intros ictx Gstore H_Gs H_ictx. split.
     1:{ unfold preserve_ty; intros g t Genv _ H_Ge H_g. unfold guard_rule.
         destruct g; try exact H_g.
         lazymatch goal with
@@ -1319,8 +1319,8 @@ Section WithMap.
   Qed.
 
   Corollary guard_rules_sound :
-    inv_transf_sound (locals := locals) (fun Gstore _ c => fold_command_with_ictx guard_rule (fun _ _ c => c) nil Gstore c).
+    pass_ictx_sound (locals := locals) (fun Gstore _ c => fold_command_with_ictx guard_rule (fun _ _ c => c) nil Gstore c).
   Proof.
-    apply fold_command_with_ictx_sound; [ apply guard_rule_sound | apply id_cmd_rule_sound ].
+    apply fold_command_with_ictx_sound; [ apply guard_rule_sound | apply id_cmd_rule_ictx_sound ].
   Qed.
 End WithMap.

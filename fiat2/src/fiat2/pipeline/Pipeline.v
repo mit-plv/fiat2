@@ -91,7 +91,7 @@ Section WithMap.
 
   Lemma run_inv_passes : forall (Gstore Genv : tenv) ps c,
       tenv_wf Gstore -> tenv_wf Genv ->
-      Forall (inv_transf_sound (locals := locals)) ps ->
+      Forall (pass_ictx_sound (locals := locals)) ps ->
       maintains_invs (locals := locals) Gstore Genv nil (fun _ _ => True) c ->
       maintains_invs (locals := locals) Gstore Genv nil (fun _ _ => True) (run_passes Gstore Genv ps c) /\
         forall store env : locals, locals_wf Gstore store -> locals_wf Genv env ->
@@ -108,7 +108,7 @@ Section WithMap.
 
   Lemma run_wt_passes : forall (Gstore Genv : tenv) ps c,
       tenv_wf Gstore -> tenv_wf Genv ->
-      Forall (transf_sound (locals := locals)) ps ->
+      Forall (pass_sound (locals := locals)) ps ->
       well_typed Gstore Genv c ->
       well_typed Gstore Genv (run_passes Gstore Genv ps c) /\
         forall store env : locals, locals_wf Gstore store -> locals_wf Genv env ->
@@ -125,8 +125,8 @@ Section WithMap.
 
   Theorem compile_sound : forall (Gstore Genv : tenv) ipasses fpasses sc c,
       tenv_wf Gstore -> tenv_wf Genv ->
-      Forall (inv_transf_sound (locals := locals)) ipasses ->
-      Forall (transf_sound (locals := locals)) fpasses ->
+      Forall (pass_ictx_sound (locals := locals)) ipasses ->
+      Forall (pass_sound (locals := locals)) fpasses ->
       compile Gstore Genv ipasses fpasses sc = Success c ->
       well_typed Gstore Genv c /\
         forall store env : locals, locals_wf Gstore store -> locals_wf Genv env ->
@@ -145,10 +145,10 @@ Section WithMap.
   Qed.
 
   Corollary erase_dead_field_at_sound : forall tbl fld,
-      transf_sound (locals := locals)
+      pass_sound (locals := locals)
         (fun Gstore _ c => at_letmut tbl (fun Gstore c => erase_dead_field fld Gstore Gstore c) Gstore c).
   Proof.
-    intros. apply at_letmut_wt_sound. exact (erase_dead_field_sound fld).
+    intros. apply at_letmut_sound. exact (erase_dead_field_sound fld).
   Qed.
 
   Lemma idxs_from_ok : forall ics n, Forall (fun '(_, idx) => IndexInterface.ok idx) (idxs_from n ics).
@@ -274,26 +274,26 @@ Section WithMap.
     compile Gstore Genv (guard_pass :: List.map pass_of (passes ap) ++ List.map cleanup_pass cleanups)
       (List.map erase_pass (erasures ap)) (program ap).
 
-  Lemma create_at_sound : forall tbl ics, inv_transf_sound (locals := locals) (fun _ _ => create_at tbl ics).
+  Lemma create_at_sound : forall tbl ics, pass_ictx_sound (locals := locals) (fun _ _ => create_at tbl ics).
   Proof.
-    unfold inv_transf_sound; intros * H_Gs H_Ge H_ictx H_m.
+    unfold pass_ictx_sound; intros * H_Gs H_Ge H_ictx H_m.
     destruct c; try (split; [ exact H_m | intros; reflexivity ]). cbn [create_at].
     destruct (String.eqb x tbl); [ | split; [ exact H_m | intros; reflexivity ] ].
     exact (create_idxs_sound _ (idxs_ok := idxs_from_ok ics 0) (idxs_from_NoDup ics) "_h" (idxs_from_holes ics 0)
              "tbl" "idx" ltac:(discriminate) Gstore Genv ictx path_cond _ H_Gs H_Ge H_ictx H_m).
   Qed.
 
-  Lemma expr_rule_of_sound : forall r, ictx_rule_sound (locals := locals) (expr_rule_of r).
+  Lemma expr_rule_of_sound : forall r, expr_rule_ictx_sound (locals := locals) (expr_rule_of r).
   Proof.
     destruct r; cbn [expr_rule_of];
-      try apply id_rule_sound; try apply dict_lookup_rule_sound;
+      try apply id_expr_rule_ictx_sound; try apply dict_lookup_rule_sound;
       try apply dict_read_rule_sound; try apply list_lookup_rule_sound; try apply list_read_rule_sound; try apply range_lookup_rule_sound; try apply min_key_rule_sound; try apply uniq_cross_delete_rule_sound; try apply uniq_delete_where_rule_sound;
-      try (apply ictx_expr_transf_sound; intros;
+      try (apply dep_expr_rule_ictx_sound; intros;
            first [ apply dict_remove_head_sound | apply dict_update_head_sound | apply list_remove_head_sound | apply grid_remove_head_sound | apply grid_update_head_sound ]);
       try apply uniq_lookup_rule_sound;
       try apply uniq_read_rule_sound; try apply tri_lookup_rule_sound; try apply tri_contains_rule_sound; try apply uniq_scan_rule_sound; try apply count_lookup_rule_sound; try apply count_read_rule_sound;
       try apply count_key_delete_rule_sound; try apply grid_near_rule_sound; try apply grid_read_rule_sound; try apply tri_delete_rule_sound;
-      try apply tri_read_rule_sound; apply expr_transf__ictx_rule_sound.
+      try apply tri_read_rule_sound; apply expr_rule_sound__expr_rule_ictx_sound.
     1: apply annotate_collection_sound.
     1: apply push_down_collection_sound.
     1: apply set_filter_bag_head_sound.
@@ -310,29 +310,29 @@ Section WithMap.
     1: apply count_sub_head_sound.
   Qed.
 
-  Lemma cmd_rule_of_sound : forall r, ictx_cmd_rule_sound (locals := locals) (cmd_rule_of r).
+  Lemma cmd_rule_of_sound : forall r, cmd_rule_ictx_sound (locals := locals) (cmd_rule_of r).
   Proof.
-    destruct r; cbn [cmd_rule_of]; try apply id_cmd_rule_sound.
-    1: apply assign_rule_sound__ictx_cmd_rule_sound, uniq_update_rule_sound.
-    1: apply assign_rule_sound__ictx_cmd_rule_sound, uniq_update_where_rule_sound.
-    1: apply inv_transf__ictx_cmd_rule_sound, create_at_sound.
+    destruct r; cbn [cmd_rule_of]; try apply id_cmd_rule_ictx_sound.
+    1: apply assign_rule_ictx_sound__cmd_rule_ictx_sound, uniq_update_rule_sound.
+    1: apply assign_rule_ictx_sound__cmd_rule_ictx_sound, uniq_update_where_rule_sound.
+    1: apply pass_ictx_sound__cmd_rule_ictx_sound, create_at_sound.
   Qed.
 
-  Lemma pass_of_sound : forall r, inv_transf_sound (locals := locals) (pass_of r).
+  Lemma pass_of_sound : forall r, pass_ictx_sound (locals := locals) (pass_of r).
   Proof.
     intros. apply fold_command_with_ictx_sound; [ apply expr_rule_of_sound | apply cmd_rule_of_sound ].
   Qed.
 
-  Lemma guard_pass_sound : inv_transf_sound (locals := locals) guard_pass.
+  Lemma guard_pass_sound : pass_ictx_sound (locals := locals) guard_pass.
   Proof.
-    apply fold_command_with_ictx_sound; [ apply guard_rule_sound | apply id_cmd_rule_sound ].
+    apply fold_command_with_ictx_sound; [ apply guard_rule_sound | apply id_cmd_rule_ictx_sound ].
   Qed.
 
-  Lemma cleanup_pass_sound : forall r, inv_transf_sound (locals := locals) (cleanup_pass r).
+  Lemma cleanup_pass_sound : forall r, pass_ictx_sound (locals := locals) (cleanup_pass r).
   Proof.
     intros. apply fold_command_with_ictx_sound.
-    1: destruct r; cbn [cleanup_expr_of]; try apply id_rule_sound; try apply keep_probed_key_rule_sound;
-       apply expr_transf__ictx_rule_sound.
+    1: destruct r; cbn [cleanup_expr_of]; try apply id_expr_rule_ictx_sound; try apply keep_probed_key_rule_sound;
+       apply expr_rule_sound__expr_rule_ictx_sound.
     1: apply reuse_lookup_head_sound.
     1: apply keep_key_head_sound.
     1: apply keep_key_rows_head_sound.
@@ -342,8 +342,8 @@ Section WithMap.
     1: apply unused_let_head_sound.
     1: apply some_id_head_sound.
     1: apply and_true_head_sound.
-    1: destruct r; cbn [cleanup_cmd_of]; try apply id_cmd_rule_sound.
-       apply inv_transf__ictx_cmd_rule_sound, if_const_head_sound.
+    1: destruct r; cbn [cleanup_cmd_of]; try apply id_cmd_rule_ictx_sound.
+       apply pass_ictx_sound__cmd_rule_ictx_sound, if_const_head_sound.
   Qed.
 
   Theorem compile_anno_sound : forall (Gstore Genv : tenv) ap c,

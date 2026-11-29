@@ -351,9 +351,9 @@ Section WithMap.
     inversion H_v; subst. eexists; split; [ reflexivity | apply sorted_dict_wf; assumption ].
   Qed.
 
-  Theorem single_row_head_sound : expr_transf_sound (locals := locals) single_row_head.
+  Theorem single_row_head_sound : expr_rule_sound (locals := locals) single_row_head.
   Proof.
-    unfold expr_transf_sound, single_row_head; intros Gstore Genv e t H_Gs H_Ge H_e.
+    unfold expr_rule_sound, single_row_head; intros Gstore Genv e t H_Gs H_Ge H_e.
     repeat match goal with
       | |- context [ match ?e with _ => _ end ] => is_var e; destruct e; try (split; [ exact H_e | intros; reflexivity ])
       end.
@@ -386,9 +386,9 @@ Section WithMap.
         rewrite <- (not_free_immut_put_sem _ _ _ _ _ E_x). reflexivity. }
   Qed.
 
-  Theorem single_list_row_head_sound : expr_transf_sound (locals := locals) single_list_row_head.
+  Theorem single_list_row_head_sound : expr_rule_sound (locals := locals) single_list_row_head.
   Proof.
-    unfold expr_transf_sound, single_list_row_head; intros Gstore Genv e t H_Gs H_Ge H_e.
+    unfold expr_rule_sound, single_list_row_head; intros Gstore Genv e t H_Gs H_Ge H_e.
     repeat match goal with
       | |- context [ match ?e with _ => _ end ] => is_var e; destruct e; try (split; [ exact H_e | intros; reflexivity ])
       end.
@@ -419,9 +419,9 @@ Section WithMap.
         rewrite <- (not_free_immut_put_sem _ _ _ _ _ E_x). reflexivity. }
   Qed.
 
-  Theorem unused_let_head_sound : expr_transf_sound (locals := locals) unused_let_head.
+  Theorem unused_let_head_sound : expr_rule_sound (locals := locals) unused_let_head.
   Proof.
-    unfold expr_transf_sound, unused_let_head; intros Gstore Genv e t H_Gs H_Ge H_e.
+    unfold expr_rule_sound, unused_let_head; intros Gstore Genv e t H_Gs H_Ge H_e.
     destruct e; try (split; [ exact H_e | intros; reflexivity ]).
     destruct (free_immut_in x e2) eqn:E_x; [ split; [ exact H_e | intros; reflexivity ] | ].
     inversion H_e; subst. split.
@@ -429,9 +429,9 @@ Section WithMap.
     1: intros store env _ _; cbn [interp_expr]; rewrite <- (not_free_immut_put_sem _ _ _ _ _ E_x); reflexivity.
   Qed.
 
-  Theorem some_id_head_sound : expr_transf_sound (locals := locals) some_id_head.
+  Theorem some_id_head_sound : expr_rule_sound (locals := locals) some_id_head.
   Proof.
-    unfold expr_transf_sound, some_id_head; intros Gstore Genv e t H_Gs H_Ge H_e.
+    unfold expr_rule_sound, some_id_head; intros Gstore Genv e t H_Gs H_Ge H_e.
     repeat match goal with
       | |- context [ match ?e with _ => _ end ] => is_var e; destruct e; try (split; [ exact H_e | intros; reflexivity ])
       end.
@@ -450,9 +450,9 @@ Section WithMap.
     unfold get_local; rewrite map.get_put_same. reflexivity.
   Qed.
 
-  Theorem keep_key_rows_head_sound : expr_transf_sound (locals := locals) keep_key_rows_head.
+  Theorem keep_key_rows_head_sound : expr_rule_sound (locals := locals) keep_key_rows_head.
   Proof.
-    unfold expr_transf_sound, keep_key_rows_head; intros Gstore Genv e t H_Gs H_Ge H_e.
+    unfold expr_rule_sound, keep_key_rows_head; intros Gstore Genv e t H_Gs H_Ge H_e.
     destruct (keep_key_rows_of e) as [ [ [ [ [ rows d ] ks ] x ] new ] | ] eqn:E;
       [ | split; [ exact H_e | intros; reflexivity ] ].
     assert (E_e : e = EFold rows (EFold rows d "_tup" "_acc" (uniq_remove_body ks)) "_tup" "_acc"
@@ -657,9 +657,9 @@ Section WithMap.
       rewrite Properties.map.put_put_diff in H by congruence; exact (not_free_immut_put_ty _ _ _ _ _ _ H_fa H) end.
   Qed.
 
-  Theorem same_bucket_head_sound : expr_transf_sound (locals := locals) same_bucket_head.
+  Theorem same_bucket_head_sound : expr_rule_sound (locals := locals) same_bucket_head.
   Proof.
-    unfold expr_transf_sound, same_bucket_head; intros Gstore Genv e t H_Gs H_Ge H_e.
+    unfold expr_rule_sound, same_bucket_head; intros Gstore Genv e t H_Gs H_Ge H_e.
     destruct (same_bucket_of e) as [ [ [ attr x ] new ] | ] eqn:E; [ | split; [ exact H_e | intros; reflexivity ] ].
     assert (E_e : e = dict_update_body attr x new /\ keeps_attr x attr new = true /\ x <> "_tup" /\ x <> "_acc"
                   /\ free_immut_in "_tup" new = false /\ free_immut_in "_acc" new = false).
@@ -754,9 +754,9 @@ Section WithMap.
     rewrite dict_insert_delete_same by exact H_wf. reflexivity.
   Qed.
 
-  Theorem keep_key_head_sound : expr_transf_sound (locals := locals) keep_key_head.
+  Theorem keep_key_head_sound : expr_rule_sound (locals := locals) keep_key_head.
   Proof.
-    unfold expr_transf_sound, keep_key_head; intros Gstore Genv e t H_Gs H_Ge H_e.
+    unfold expr_rule_sound, keep_key_head; intros Gstore Genv e t H_Gs H_Ge H_e.
     destruct (keep_key_of e) as [ [ [ d acc ] rest ] | ] eqn:E.
     2:{ destruct (keep_new_key_of e) as [ [ [ d acc ] rest ] | ] eqn:E'; [ | split; [ exact H_e | intros; reflexivity ] ].
         apply keep_new_key_of_spec in E' as (k & row & tup & attr & -> & -> & H_at & H_fr & H_fk & H_f).
@@ -794,9 +794,9 @@ Section WithMap.
   Definition keep_probed_key_rule (ictx : list invariant) (_ : tenv) (e : expr) : expr :=
     if keep_probed_key_ok ictx e then keep_probed_key_head e else e.
 
-  Theorem keep_probed_key_rule_sound : ictx_rule_sound (locals := locals) keep_probed_key_rule.
+  Theorem keep_probed_key_rule_sound : expr_rule_ictx_sound (locals := locals) keep_probed_key_rule.
   Proof.
-    apply (ictx_gated_rule_sound (fun ictx _ => keep_probed_key_ok ictx)).
+    apply (gated_ictx_expr_rule_ictx_sound (fun ictx _ => keep_probed_key_ok ictx)).
     intros * H_Gs H_Ge _ H_ok H_e.
     apply keep_probed_key_ok_spec in H_ok as (d & k & n & r & acc & rest & ks & -> & E_ok & H_fd & H_fk & H_st).
     cbn [keep_probed_key_head].
@@ -835,9 +835,9 @@ Section WithMap.
     injection H as <- <- <- <- <- <-. subst. eexists _, _, _. eauto.
   Qed.
 
-  Theorem reuse_lookup_head_sound : expr_transf_sound (locals := locals) reuse_lookup_head.
+  Theorem reuse_lookup_head_sound : expr_rule_sound (locals := locals) reuse_lookup_head.
   Proof.
-    unfold expr_transf_sound, reuse_lookup_head; intros Gstore Genv e t H_Gs H_Ge H_e.
+    unfold expr_rule_sound, reuse_lookup_head; intros Gstore Genv e t H_Gs H_Ge H_e.
     destruct (reuse_lookup_of e) as [ [ [ [ [ [ s n ] r ] e' ] y ] body ] | ] eqn:E;
       [ | split; [ exact H_e | intros; reflexivity ] ].
     apply reuse_lookup_of_spec in E as (d & k & n' & -> & -> & H_p & H_f).

@@ -426,9 +426,9 @@ Section WithMap2.
 
   Definition tri_read_rule (ictx : list invariant) (_ : tenv) : expr -> expr := tri_read_head ictx.
 
-  Theorem tri_read_rule_sound : ictx_rule_sound (locals := locals) tri_read_rule.
+  Theorem tri_read_rule_sound : expr_rule_ictx_sound (locals := locals) tri_read_rule.
   Proof.
-    unfold ictx_rule_sound, preserve_ty, preserve_sem, tri_read_rule, tri_read_head.
+    unfold expr_rule_ictx_sound, preserve_ty, preserve_sem, tri_read_rule, tri_read_head.
     intros ictx Gstore H_Gs H_ictx. split.
     1:{ intros e t Genv _ H_Ge H_e.
         destruct (tri_fold_of e) as [ [ [ [ attr pk ] seps ] l ] | ] eqn:E_f; [ | exact H_e ].
@@ -1193,9 +1193,9 @@ Section WithMap4.
     destruct (set_insert _ _) eqn:E; [ apply set_insert_not_nil in E; contradiction | cbn [List.length]; lia ].
   Qed.
 
-  Theorem tri_lookup_rule_sound : ictx_rule_sound (locals := locals) tri_lookup_rule.
+  Theorem tri_lookup_rule_sound : expr_rule_ictx_sound (locals := locals) tri_lookup_rule.
   Proof.
-    unfold ictx_rule_sound, preserve_ty, preserve_sem, tri_lookup_rule.
+    unfold expr_rule_ictx_sound, preserve_ty, preserve_sem, tri_lookup_rule.
     intros ictx Gstore H_Gs H_ictx.
     assert (H_core : forall Genv e t pk, tenv_wf Genv -> tri_lookup_pk ictx e = Some pk -> type_of Gstore Genv e t ->
                                          type_of Gstore Genv (tri_lookup_head pk e) t /\
@@ -1309,9 +1309,9 @@ Section WithMap4.
     subst. intuition auto.
   Qed.
 
-  Theorem tri_contains_rule_sound : ictx_rule_sound (locals := locals) tri_contains_rule.
+  Theorem tri_contains_rule_sound : expr_rule_ictx_sound (locals := locals) tri_contains_rule.
   Proof.
-    unfold ictx_rule_sound, preserve_ty, preserve_sem, tri_contains_rule.
+    unfold expr_rule_ictx_sound, preserve_ty, preserve_sem, tri_contains_rule.
     intros ictx Gstore H_Gs H_ictx.
     assert (H_core : forall Genv e t pk seps, tenv_wf Genv -> tri_contains_pk ictx e = Some (pk, seps) ->
                                               type_of Gstore Genv e t ->
@@ -1708,9 +1708,9 @@ Section WithMap5.
 
   Definition tri_delete_rule (ictx : list invariant) (_ : tenv) (e : expr) : expr :=
     if tri_delete_ok ictx e then tri_delete_head e else e.
-  Theorem tri_delete_rule_sound : ictx_rule_sound (locals := locals) tri_delete_rule.
+  Theorem tri_delete_rule_sound : expr_rule_ictx_sound (locals := locals) tri_delete_rule.
   Proof.
-    apply (ictx_gated_rule_sound (fun ictx _ => tri_delete_ok ictx)).
+    apply (gated_ictx_expr_rule_ictx_sound (fun ictx _ => tri_delete_ok ictx)).
     unfold tri_delete_ok, tri_delete_head; intros * H_Gs H_Ge _ H_ok H_e.
     destruct (tri_delete_of e) as [ [ [ [ [ attr pk ] seps ] l ] k ] | ] eqn:E; [ | discriminate ].
     apply Bool.andb_true_iff in H_ok as [ H_key H_rl ]. apply Bool.negb_true_iff in H_rl.
