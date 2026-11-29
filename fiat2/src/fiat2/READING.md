@@ -13,7 +13,7 @@ Paths are relative to `src/fiat2/`. Line numbers are as of commit a579477; the g
 | 5 | `index/IndexInterface.v`, `IndexTransf.v`, `CompoIndex.v`, `IndexUtils.v` | 1.7k | how an index is created and its invariant installed |
 | 6 | `index/DictIndex.v`, `ListIndex.v`, `RangeIndex.v`, `UniqueIndex.v` | 3.6k | the main index kinds and their rules |
 | 7 | `index/CountIndex.v`, `TrigramIndex.v`, `Cleanup.v` | 3.4k | the remaining kinds; cleanups |
-| 8 | `rules/CollectionTransf.v`, `KeyRecord.v`, `OrientEq.v`, `BoolTransf.v`, `EraseField.v` | 2k | the rules that are not about one index kind |
+| 8 | `rules/CollectionTransf.v`, `KeyRecord.v`, `OrientEq.v`, `SplitAnd.v`, `BoolTransf.v`, `EraseField.v` | 2k | the rules that are not about one index kind |
 | 9 | `pipeline/Pipeline.v` | 0.3k | how the pieces compose, and the top theorem |
 | 10 | `eval/` | 2k | the examples |
 
@@ -92,12 +92,13 @@ The dictionary and grid indexes share their insert, remove and update steps (`ke
 
 **Shared and normalizing**
 
-Guard (`guard_rule`, above) is not chosen: `guard_pass` (`pipeline/Pipeline.v:237`) runs it first on every program, and it is the identity on a table without constraints.
+Guard (`guard_rule`, above) is not chosen: `guard_pass` (`pipeline/Pipeline.v:243`) runs it first on every program, and it is the identity on a table without constraints.
 
 | rule | function | rewrites | gate |
 |---|---|---|---|
 | KeyRecord | `key_record_head` (`rules/KeyRecord.v:38`) | `x.a1 = k1 && … ` → `{a1: x.a1, …} = {a1: k1, …}` | — |
 | OrientEq | `orient_eq_head` (`rules/OrientEq.v:22`) | `k = x.a` → `x.a = k` in a flatmap condition | — |
+| SplitAnd | `split_and_head` (`rules/SplitAnd.v:30`) | bag filter on `x.a = k && q` → filter on `q` of the filter on `x.a = k` | — |
 | AnnotateCollection | `annotate_collection` (`rules/CollectionTransf.v:6`) | order-insensitive list reads (sort, sum, length, min, `= []`) → bag or set form | — |
 | PushDownCollection | `push_down_collection` (`:51`) | pushes `OBagOfList`/`OSetOfList` into flatmaps, cons and `if` | — |
 | SetFilterBag | `set_filter_bag_head` (`:65`) | set filter of `OSetOfList l` → `OSetOfBag` of the bag filter | — |
@@ -157,7 +158,7 @@ Guard (`guard_rule`, above) is not chosen: `guard_pass` (`pipeline/Pipeline.v:23
 3. the cleanups;
 4. the erasures.
 
-`compile_anno_sound` (end of the file) is the top theorem. `rows_served` is the one place that combines index kinds: it lets the write rules use the bag form of rows only when a stored index serves them.
+`compile_anno_sound` (end of the file) is the top theorem. `rows_served` is the one place that combines index kinds: it lets the write rules use the bag form of rows only when a stored index serves them, or serves the equality of an `x.a = k && q` that SplitAnd then splits.
 
 ## Examples × rules
 
@@ -168,7 +169,7 @@ All examples use CreateIdxs, FoldCons, AnnotateCollection and PushDownCollection
 | ProviderRegistry | Uniq id, Uniq alias | UniqUpdate, UniqDelete, UniqCrossDelete, UniqLookup, UniqRead |
 | AreaRegistry | Uniq id, Uniq name, Dict floor | + UniqUpdateWhere, DictDelete, DictRemove, DictUpdate, SetFilterBag, DictLookup, DictRead |
 | InformerCache | Uniq key, Dict namespace | UniqDelete, UniqCrossDelete, DictDelete, DictRemove, lookups, reads |
-| EntityRegistry | 1 + 5 indexes, a foreign key | KeyRecord, UniqUpdate(Where), UniqDelete(Where), UniqCrossDelete, Dict*, lookups, reads |
+| EntityRegistry | 1 + 5 indexes, a foreign key | KeyRecord, UniqUpdate(Where), UniqDelete(Where), UniqCrossDelete, Dict*, SplitAnd, lookups, reads |
 | WindowStore | Range start | RangeWrite, RangeLookup, DictRead |
 | FuzzySearch | Uniq id, Tri title | UniqDelete, TriDelete, TriLookup, UniqLookup, UniqRead, TriRead |
 | TargetResolution | 2 + 3 indexes, a foreign key | UniqUpdate, UniqDelete, DictRemove, DictUpdate, SetFilterBag, lookups, reads |
@@ -181,7 +182,7 @@ Every example lists its rules in the same shape:
 1. KeyRecord, then CreateIdxs;
 2. write rules;
 3. AnnotateCollection and PushDownCollection;
-4. read rewrites (SetFilterBag, TriContains, MinKey);
+4. read rewrites (SetFilterBag, SplitAnd, TriContains, MinKey);
 5. lookups;
 6. reads.
 
@@ -190,7 +191,7 @@ Every example lists its rules in the same shape:
 | example | simplification |
 |---|---|
 | AreaRegistry | the name stands for HA's normalized name |
-| EntityRegistry | labels and device removal left out |
+| EntityRegistry | labels and config subentries left out |
 | TargetResolution | child devices, floors, labels, hidden entities and categories left out |
 | FuzzySearch | whole-word similarity only, blanks as the only separator, exact threshold 3/10, no ranking |
 | UserSearch | no case folding, no id order |

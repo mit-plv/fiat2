@@ -389,7 +389,9 @@ Module Entity.
   Import EntityRegistry.
   Definition ab : list abbrev := (idxs "config_entries" "cf" 1 ++ idxs "entities" "en" 5 ++
                      [("moved", Some "e", moved); ("cleared", Some "e", cleared); ("cleared", Some "e", with_area (EAtom (ANone None))); ("of_entry", None, of_entry);
-                      ("in_area", None, in_area)])%list.
+                      ("in_area", None, in_area); ("unplugged", Some "e", unplugged);
+                      ("unplugged", Some "e", with_device (EAtom (ANone None))); ("on_device", None, on_device);
+                      ("of_device_entry", None, of_device_entry)])%list.
   Example printed_source : print_scommand ab source =
 "table config_entries : list {domain: string, id: string} where unique(id) in
 table entities : list {area_id: option string, config_entry_id: option string, device_id: option string, domain: string, entity_id: string, platform: string, unique_id: string} where unique(entity_id), unique(domain, platform, unique_id), config_entry_id -> config_entries.id in
@@ -403,6 +405,9 @@ for q in queries:
     'update': entities := [if e.entity_id == q.entity_id then moved(e) else e | e <- entities]
     'remove': entities := [e | e <- entities, e.entity_id != q.entity_id]
     'area_removed': entities := [if e.area_id == q.area_id then cleared(e) else e | e <- entities]
+    'device_removed':
+      entities := [e | e <- entities, !(e.device_id == q.device_id && e.config_entry_id == q.config_entry_id)];
+      entities := [if e.device_id == q.device_id then unplugged(e) else e | e <- entities]
     'by_entity_id': out <- fold([e | e <- entities, e.entity_id == q.entity_id], none, (found, e) -> some(e))
     'by_triple': ids <- fold([e | e <- entities, e.domain == q.domain && e.platform == q.platform && e.unique_id == q.unique_id], none, (found, e) -> some(e.entity_id))
     'by_config_entry': listed <- bag([e | e <- entities, e.config_entry_id == q.config_entry_id])
@@ -452,6 +457,19 @@ for q in queries:
         fold(in_area, en2, (_acc, _tup) -> _acc[_tup.config_entry_id: {|_tup|} ~> {|cleared(_tup)|}]),
         fold(in_area, en3, (_acc, _tup) -> _acc[_tup.device_id: {|_tup|} ~> {|cleared(_tup)|}]),
         fold(in_area, en4, (_acc, _tup) -> _acc[_tup.area_id -= {|_tup|}][none += {|cleared(_tup)|}])
+    'device_removed':
+      en0, en1, en2, en3, en4 :=
+        fold(of_device_entry, en0, (_acc, _tup) -> _acc - _tup.entity_id),
+        fold(of_device_entry, en1, (_acc, _tup) -> _acc - _tup{domain, platform, unique_id}),
+        fold(of_device_entry, en2, (_acc, _tup) -> _acc[_tup.config_entry_id -= {|_tup|}]),
+        fold(of_device_entry, en3, (_acc, _tup) -> _acc[_tup.device_id -= {|_tup|}]),
+        fold(of_device_entry, en4, (_acc, _tup) -> _acc[_tup.area_id -= {|_tup|}]);
+      en0, en1, en2, en3, en4 :=
+        fold(on_device, en0, (_acc, _tup) -> _acc[_tup.entity_id := unplugged(_tup)]),
+        fold(on_device, en1, (_acc, _tup) -> _acc[_tup{domain, platform, unique_id} := unplugged(_tup)]),
+        fold(on_device, en2, (_acc, _tup) -> _acc[_tup.config_entry_id: {|_tup|} ~> {|unplugged(_tup)|}]),
+        fold(on_device, en3, (_acc, _tup) -> _acc[_tup.device_id -= {|_tup|}][none += {|unplugged(_tup)|}]),
+        fold(on_device, en4, (_acc, _tup) -> _acc[_tup.area_id: {|_tup|} ~> {|unplugged(_tup)|}])
     'by_entity_id': out <- en0[q.entity_id]
     'by_triple': ids <- match en1[q{domain, platform, unique_id}] with none -> none | some e -> some(e.entity_id)
     'by_config_entry': listed <- en2[q.config_entry_id] ?? {||}
