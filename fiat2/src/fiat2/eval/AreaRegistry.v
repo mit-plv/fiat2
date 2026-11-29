@@ -28,7 +28,11 @@ Definition row_ty := TRecord [("floor", TOption TString); ("id", TString); ("nam
 
 Definition query_ty := TRecord [("floor", TOption TString); ("id", TString); ("name", TString); ("op", TString)].
 
-Definition Gstore : tenv := map.put (map.put map.empty "out" (TList (TOption row_ty))) "ids" (TList (TSet TString)).
+Definition answer_ty := TRecord [("ids", TSet TString); ("row", TOption row_ty)].
+
+Definition answer_fields := [("ids", EAtom (AEmptySet (Some TString))); ("row", EAtom (ANone (Some row_ty)))].
+
+Definition Gstore : tenv := map.put map.empty "out" (TList answer_ty).
 
 Definition Genv : tenv := map.put map.empty "queries" (TList query_ty).
 
@@ -57,7 +61,7 @@ Definition update_where (l : expr) (t : option type) (attr : string) (k floor na
        (EIf (attr_is attr k) (updated floor name) (EVar "a"))
        (EAtom (ANil t))).
 
-Definition emit (x : string) (e : expr) := SAssign x (EBinop OCons e (ELoc x)) SSkip.
+Definition emit (f : string) (e : expr) := SAssign "out" (EBinop OCons (answer answer_fields f e) (ELoc "out")) SSkip.
 
 (* table areas : list {floor: option string, id: string, name: string} where unique(id), unique(name) in
    for q in queries:
@@ -66,9 +70,9 @@ Definition emit (x : string) (e : expr) := SAssign x (EBinop OCons e (ELoc x)) S
        'delete':        areas := [a | a <- areas, a.id != q.id]
        'update':        areas := [if a.id == q.id then {floor: q.floor, id: a.id, name: q.name} else a | a <- areas]
        'floor_removed': areas := [if a.floor == q.floor then {floor: none, id: a.id, name: a.name} else a | a <- areas]
-       'by_id':         out <- fold([a | a <- areas, a.id == q.id], none, (found, a) -> some(a))
-       'by_name':       out <- fold([a | a <- areas, a.name == q.name], none, (found, a) -> some(a))
-       'by_floor':      ids <- set([a.id | a <- [a | a <- areas, a.floor == q.floor]]) *)
+       'by_id':         out <- {row: fold([a | a <- areas, a.id == q.id], none, (found, a) -> some(a))}
+       'by_name':       out <- {row: fold([a | a <- areas, a.name == q.name], none, (found, a) -> some(a))}
+       'by_floor':      out <- {ids: set([a.id | a <- [a | a <- areas, a.floor == q.floor]])} *)
 Definition source : scommand :=
   SLetConstrained "areas" row_ty
     [("_r", unique_cond "areas" ["id"] row_ty);
@@ -82,8 +86,8 @@ Definition source : scommand :=
           (SAssign "areas"
              (update_where (ELoc "areas") None "floor" (field "floor") (EAtom (ANone None))
                 (EAccess (EVar "a") "name")) SSkip)
-       (SIf (op_is "by_id") (emit "out" (the (by_attr "id" (field "id"))))
-       (SIf (op_is "by_name") (emit "out" (the (by_attr "name" (field "name"))))
+       (SIf (op_is "by_id") (emit "row" (the (by_attr "id" (field "id"))))
+       (SIf (op_is "by_name") (emit "row" (the (by_attr "name" (field "name"))))
        (SIf (op_is "by_floor") (emit "ids" (ids_of (by_attr "floor" (field "floor"))))
           SSkip)))))))).
 
@@ -140,7 +144,7 @@ Definition by_id_row (body : expr) :=
 
 Definition dispatch (op : string) (c1 c2 : command) := CIf (op_is op) c1 c2.
 
-Definition emitted (x : string) (e : expr) := CAssign x (EBinop OCons e (ELoc x)).
+Definition emitted (f : string) (e : expr) := CAssign "out" (EBinop OCons (answer answer_fields f e) (ELoc "out")).
 
 Definition write (i0 i1 i2 : expr) :=
   CAssign "areas" (ERecord [("idx", ERecord [("idx0", i0); ("idx1", i1); ("idx2", i2)])]).
@@ -168,9 +172,9 @@ Definition write (i0 i1 i2 : expr) :=
            fold(on_floor, idx0, (d, a) -> d[a.id := cleared(a)]),
            fold(on_floor, idx1, (d, a) -> d[a.name := cleared(a)]),
            fold(on_floor, idx2, (d, a) -> d[a.floor -= {|a|}][none += {|cleared(a)|}])
-       'by_id':    out <- idx0[q.id]
-       'by_name':  out <- idx1[q.name]
-       'by_floor': ids <- { a.id | a <- set(idx2[q.floor] ?? {||}) }
+       'by_id':    out <- {row: idx0[q.id]}
+       'by_name':  out <- {row: idx1[q.name]}
+       'by_floor': out <- {ids: { a.id | a <- set(idx2[q.floor] ?? {||}) }}
    where renamed(a) = {floor: q.floor, id: a.id, name: q.name}, cleared(a) = {floor: none, id: a.id, name: a.name},
          on_floor = list(idx2[q.floor] ?? {||}) *)
 Definition target : command :=
@@ -200,8 +204,8 @@ Definition target : command :=
        (dispatch "floor_removed"
           (write (clear_floor "idx0" "id") (clear_floor "idx1" "name")
              (EFold (ESort LikeBag on_floor) (idx_at "idx2") "_tup" "_acc" (dict_update_body "floor" "a" cleared)))
-       (dispatch "by_id" (emitted "out" (EBinop OLookup (idx_at "idx0") (field "id")))
-       (dispatch "by_name" (emitted "out" (EBinop OLookup (idx_at "idx1") (field "name")))
+       (dispatch "by_id" (emitted "row" (EBinop OLookup (idx_at "idx0") (field "id")))
+       (dispatch "by_name" (emitted "row" (EBinop OLookup (idx_at "idx1") (field "name")))
        (dispatch "by_floor" (emitted "ids" (flatmap_proj_set (EUnop OSetOfBag on_floor) "a" (EAccess (EVar "a") "id") (Some TString)))
           CSkip)))))))).
 
@@ -239,19 +243,15 @@ Definition run_queries :=
     q "by_name" "" "Lobby" vnone; q "by_id" "bed" "" vnone; q "delete" "kitchen" "" vnone;
     q "by_id" "kitchen" "" vnone; q "by_name" "" "Kitchen" vnone; q "by_floor" "" "" (vsome "g") ].
 
-Definition found :=
-  [ VOption (Some (area "hall" "Lobby" vnone)); VOption (Some (area "bed" "Bedroom" vnone)); vnone; vnone ].
+Definition ans := vanswer [("ids", vset []); ("row", vnone)].
 
-Definition ids := [ vset [vstr "kitchen"; vstr "hall"]; vset [vstr "bed"; vstr "hall"]; vset [vstr "bed"; vstr "hall"]; vset [] ].
+Definition expected :=
+  [ ans "ids" (vset [vstr "kitchen"; vstr "hall"]); ans "ids" (vset [vstr "bed"; vstr "hall"]);
+    ans "ids" (vset [vstr "bed"; vstr "hall"]); ans "row" (VOption (Some (area "hall" "Lobby" vnone)));
+    ans "row" (VOption (Some (area "bed" "Bedroom" vnone))); ans "row" vnone; ans "row" vnone; ans "ids" (vset []) ].
 
-Example source_found : outputs_at ["out"; "ids"] "out" (elab nil source) run_queries = found.
+Example source_run : outputs (elab nil source) run_queries = expected.
 Proof. vm_compute. reflexivity. Qed.
 
-Example target_found : outputs_at ["out"; "ids"] "out" target run_queries = found.
-Proof. vm_compute. reflexivity. Qed.
-
-Example source_ids : outputs_at ["out"; "ids"] "ids" (elab nil source) run_queries = ids.
-Proof. vm_compute. reflexivity. Qed.
-
-Example target_ids : outputs_at ["out"; "ids"] "ids" target run_queries = ids.
+Example target_run : outputs target run_queries = expected.
 Proof. vm_compute. reflexivity. Qed.

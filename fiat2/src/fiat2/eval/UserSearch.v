@@ -31,7 +31,11 @@ Definition row_ty := TRecord row_tl.
 
 Definition query_ty := TRecord [("id", TString); ("name", TString); ("op", TString); ("token", TString)].
 
-Definition Gstore : tenv := map.put (map.put map.empty "out" (TList (TOption row_ty))) "suggested" (TList (TSet row_ty)).
+Definition answer_ty := TRecord [("row", TOption row_ty); ("suggested", TSet row_ty)].
+
+Definition answer_fields := [("row", EAtom (ANone (Some row_ty))); ("suggested", EAtom (AEmptySet (Some row_ty)))].
+
+Definition Gstore : tenv := map.put map.empty "out" (TList answer_ty).
 
 Definition Genv : tenv := map.put map.empty "queries" (TList query_ty).
 
@@ -47,15 +51,15 @@ Definition the (l : expr) := EFold l (EAtom (ANone None)) "u" "found" (EUnop OSo
 
 Definition contains_token := EBinop OStrContains (EAccess (EVar "u") "name") (field "token").
 
-Definition emit (x : string) (e : expr) := SAssign x (EBinop OCons e (ELoc x)) SSkip.
+Definition emit (f : string) (e : expr) := SAssign "out" (EBinop OCons (answer answer_fields f e) (ELoc "out")) SSkip.
 
 (* table users : list {id: string, name: string} where unique(id) in
    for q in queries:
      switch q.op:
        'add':     users := q{id, name} :: users
        'remove':  users := [u | u <- users, u.id != q.id]
-       'find':    out <- fold([u | u <- users, u.id == q.token], none, (found, u) -> some(u))
-       'suggest': suggested <- set([u | u <- users, contains(u.name, q.token)]) *)
+       'find':    out <- {row: fold([u | u <- users, u.id == q.token], none, (found, u) -> some(u))}
+       'suggest': out <- {suggested: set([u | u <- users, contains(u.name, q.token)])} *)
 Definition source : scommand :=
   SLetConstrained "users" row_ty [("_r", unique_cond "users" ["id"] row_ty)]
     (SForeach (EVar "queries") "q"
@@ -64,7 +68,7 @@ Definition source : scommand :=
           (SAssign "users"
              (flatmap_filter_list (ELoc "users") "u" (EUnop ONot (EBinop OEq (EAccess (EVar "u") "id") (field "id"))) "u"
                 None None) SSkip)
-       (SIf (op_is "find") (emit "out" (the (users_where (EBinop OEq (EAccess (EVar "u") "id") (field "token")))))
+       (SIf (op_is "find") (emit "row" (the (users_where (EBinop OEq (EAccess (EVar "u") "id") (field "token")))))
        (SIf (op_is "suggest") (emit "suggested" (EUnop OSetOfList (users_where contains_token)))
           SSkip))))).
 
@@ -83,7 +87,7 @@ Definition dispatch (op : string) (c1 c2 : command) := CIf (op_is op) c1 c2.
 
 Definition write (i0 i1 : expr) := CAssign "users" (ERecord [("idx", ERecord [("idx0", i0); ("idx1", i1)])]).
 
-Definition emitted (x : string) (e : expr) := CAssign x (EBinop OCons e (ELoc x)).
+Definition emitted (f : string) (e : expr) := CAssign "out" (EBinop OCons (answer answer_fields f e) (ELoc "out")).
 
 Definition key_guard :=
   ELet row_of_query "_pk_row"
@@ -119,12 +123,12 @@ Definition scan :=
            match idx0[q.id] with
            | none -> idx1
            | some r -> fold(words('', r.name), idx1, (d, w) -> fold(trigrams(pad(w)), d, (d, g) -> d[g -= {r.id}]))
-       'find': out <- idx0[q.token]
+       'find': out <- {row: idx0[q.token]}
        'suggest':
-         suggested <- if 0 < size(set(trigrams(q.token))) && words('', q.token) == [q.token]
-                then let qs = set(trigrams(q.token)) in
-                     { u | c <- set(values(shared(qs, idx1))), !(c.n * 1 < 1 * size(qs)), u <- idx0[c.k], contains(u.name, q.token) }
-                else set({| u | u <- values(idx0), contains(u.name, q.token) |}) *)
+         out <- {suggested: if 0 < size(set(trigrams(q.token))) && words('', q.token) == [q.token]
+                   then let qs = set(trigrams(q.token)) in
+                        { u | c <- set(values(shared(qs, idx1))), !(c.n * 1 < 1 * size(qs)), u <- idx0[c.k], contains(u.name, q.token) }
+                   else set({| u | u <- values(idx0), contains(u.name, q.token) |})} *)
 Definition target : command :=
   CLetMut
     (ERecord [("idx", ERecord [("idx0", uniq_fold ["id"] (EAtom (ANil row_t)));
@@ -140,7 +144,7 @@ Definition target : command :=
           (write (EBinop ODelete (idx_at "idx0") (field "id"))
              (EOptMatch (EBinop OLookup (idx_at "idx0") (field "id")) (idx_at "idx1") "_r"
                 (tri_remove "name" "id" "" (idx_at "idx1"))))
-       (dispatch "find" (emitted "out" (EBinop OLookup (idx_at "idx0") (field "token")))
+       (dispatch "find" (emitted "row" (EBinop OLookup (idx_at "idx0") (field "token")))
        (dispatch "suggest" (emitted "suggested" (EIf (substr_guard "" (field "token")) probe scan))
           CSkip))))).
 
@@ -176,25 +180,21 @@ Definition run_queries :=
     q "add" "bob" "Robert" ""; suggest "Smith"; suggest "mith"; suggest "e S"; suggest "Jo"; suggest "";
     suggest "xyz"; q "find" "" "" "carol"; q "remove" "alice" "" ""; suggest "Smith"; q "find" "" "" "alice" ].
 
-Definition found := [ VOption (Some (user "carol" "Carol Jones")); vnone ].
+Definition ans := vanswer [("row", vnone); ("suggested", vset [])].
 
-Definition suggested :=
-  [ vset [user "alice" "Alice Smith"; user "bob" "Bob Smithers"];
-    vset [user "alice" "Alice Smith"; user "bob" "Bob Smithers"];
-    vset [user "alice" "Alice Smith"];
-    vset [user "carol" "Carol Jones"];
-    vset [user "alice" "Alice Smith"; user "bob" "Bob Smithers"; user "carol" "Carol Jones"];
-    vset [];
-    vset [user "bob" "Bob Smithers"] ].
+Definition expected :=
+  [ ans "suggested" (vset [user "alice" "Alice Smith"; user "bob" "Bob Smithers"]);
+    ans "suggested" (vset [user "alice" "Alice Smith"; user "bob" "Bob Smithers"]);
+    ans "suggested" (vset [user "alice" "Alice Smith"]);
+    ans "suggested" (vset [user "carol" "Carol Jones"]);
+    ans "suggested" (vset [user "alice" "Alice Smith"; user "bob" "Bob Smithers"; user "carol" "Carol Jones"]);
+    ans "suggested" (vset []);
+    ans "row" (VOption (Some (user "carol" "Carol Jones")));
+    ans "suggested" (vset [user "bob" "Bob Smithers"]);
+    ans "row" vnone ].
 
-Example source_found : outputs_at ["out"; "suggested"] "out" (elab nil source) run_queries = found.
+Example source_run : outputs (elab nil source) run_queries = expected.
 Proof. vm_compute. reflexivity. Qed.
 
-Example target_found : outputs_at ["out"; "suggested"] "out" target run_queries = found.
-Proof. vm_compute. reflexivity. Qed.
-
-Example source_suggested : outputs_at ["out"; "suggested"] "suggested" (elab nil source) run_queries = suggested.
-Proof. vm_compute. reflexivity. Qed.
-
-Example target_suggested : outputs_at ["out"; "suggested"] "suggested" target run_queries = suggested.
+Example target_run : outputs target run_queries = expected.
 Proof. vm_compute. reflexivity. Qed.

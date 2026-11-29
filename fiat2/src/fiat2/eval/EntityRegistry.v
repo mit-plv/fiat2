@@ -45,9 +45,12 @@ Definition query_ty :=
            ("domain", TString); ("entity_id", TString); ("entry_domain", TString); ("entry_id", TString);
            ("op", TString); ("platform", TString); ("unique_id", TString)].
 
-Definition Gstore : tenv :=
-  map.put (map.put (map.put map.empty "out" (TList (TOption row_ty))) "ids" (TList (TOption TString))) "listed"
-    (TList (TBag row_ty)).
+Definition answer_ty := TRecord [("id", TOption TString); ("listed", TBag row_ty); ("row", TOption row_ty)].
+
+Definition answer_fields :=
+  [("id", EAtom (ANone (Some TString))); ("listed", EAtom (AEmptyBag (Some row_ty))); ("row", EAtom (ANone (Some row_ty)))].
+
+Definition Gstore : tenv := map.put map.empty "out" (TList answer_ty).
 
 Definition Genv : tenv := map.put map.empty "queries" (TList query_ty).
 
@@ -84,7 +87,7 @@ Definition remove_of_device :=
     (EUnop ONot (EBinop OAnd (attr_is "device_id" (field "device_id")) (attr_is "config_entry_id" (field "config_entry_id"))))
     "e" None None.
 
-Definition emit (x : string) (e : expr) := SAssign x (EBinop OCons e (ELoc x)) SSkip.
+Definition emit (f : string) (e : expr) := SAssign "out" (EBinop OCons (answer answer_fields f e) (ELoc "out")) SSkip.
 
 Definition entry_of_query := ERecord [("domain", field "entry_domain"); ("id", field "entry_id")].
 
@@ -117,13 +120,13 @@ Definition remove_entry :=
        'device_removed':
          entities := [e | e <- entities, !(e.device_id == q.device_id && e.config_entry_id == q.config_entry_id)];
          entities := [if e.device_id == q.device_id then {e with device_id: none} else e | e <- entities]
-       'by_entity_id':    out <- fold([e | e <- entities, e.entity_id == q.entity_id], none, (found, e) -> some(e))
+       'by_entity_id':    out <- {row: fold([e | e <- entities, e.entity_id == q.entity_id], none, (found, e) -> some(e))}
        'by_triple':
-         ids <- fold([e | e <- entities, e.domain == q.domain && e.platform == q.platform && e.unique_id == q.unique_id],
-                     none, (found, e) -> some(e.entity_id))
-       'by_config_entry': listed <- bag([e | e <- entities, e.config_entry_id == q.config_entry_id])
-       'by_device':       listed <- bag([e | e <- entities, e.device_id == q.device_id])
-       'by_area':         listed <- bag([e | e <- entities, e.area_id == q.area_id]) *)
+         out <- {id: fold([e | e <- entities, e.domain == q.domain && e.platform == q.platform && e.unique_id == q.unique_id],
+                          none, (found, e) -> some(e.entity_id))}
+       'by_config_entry': out <- {listed: bag([e | e <- entities, e.config_entry_id == q.config_entry_id])}
+       'by_device':       out <- {listed: bag([e | e <- entities, e.device_id == q.device_id])}
+       'by_area':         out <- {listed: bag([e | e <- entities, e.area_id == q.area_id])} *)
 Definition source : scommand :=
   SLetConstrained "config_entries" entry_ty [("_r", unique_cond "config_entries" ["id"] entry_ty)]
   (SLetConstrained "entities" row_ty
@@ -145,8 +148,8 @@ Definition source : scommand :=
        (SIf (op_is "device_removed")
           (SSeq (SAssign "entities" remove_of_device SSkip)
              (SAssign "entities" (update_where "device_id" (field "device_id") (with_device (EAtom (ANone None)))) SSkip))
-       (SIf (op_is "by_entity_id") (emit "out" (the (by_attr "entity_id" (field "entity_id")) (EVar "e")))
-       (SIf (op_is "by_triple") (emit "ids" (the by_triple (EAccess (EVar "e") "entity_id")))
+       (SIf (op_is "by_entity_id") (emit "row" (the (by_attr "entity_id" (field "entity_id")) (EVar "e")))
+       (SIf (op_is "by_triple") (emit "id" (the by_triple (EAccess (EVar "e") "entity_id")))
        (SIf (op_is "by_config_entry") (emit "listed" (EUnop OBagOfList (by_attr "config_entry_id" (field "config_entry_id"))))
        (SIf (op_is "by_device") (emit "listed" (EUnop OBagOfList (by_attr "device_id" (field "device_id"))))
        (SIf (op_is "by_area") (emit "listed" (EUnop OBagOfList (by_attr "area_id" (field "area_id"))))
@@ -234,7 +237,7 @@ Definition by_id_row (tag : string) (body : expr) :=
 
 Definition dispatch (op : string) (c1 c2 : command) := CIf (op_is op) c1 c2.
 
-Definition emitted (x : string) (e : expr) := CAssign x (EBinop OCons e (ELoc x)).
+Definition emitted (f : string) (e : expr) := CAssign "out" (EBinop OCons (answer answer_fields f e) (ELoc "out")).
 
 Definition write (i0 i1 i2 i3 i4 : expr) :=
   CAssign "entities" (ERecord [("idx", ERecord [("idx0", i0); ("idx1", i1); ("idx2", i2); ("idx3", i3); ("idx4", i4)])]).
@@ -295,11 +298,11 @@ Definition write (i0 i1 i2 i3 i4 : expr) :=
            fold(on_device, en2, (d, e) -> d[e.config_entry_id: {|e|} ~> {|unplugged(e)|}]),
            fold(on_device, en3, (d, e) -> d[e.device_id -= {|e|}][none += {|unplugged(e)|}]),
            fold(on_device, en4, (d, e) -> d[e.area_id: {|e|} ~> {|unplugged(e)|}])
-       'by_entity_id':    out <- en0[q.entity_id]
-       'by_triple':       ids <- match en1[key(q)] with none -> none | some e -> some(e.entity_id)
-       'by_config_entry': listed <- en2[q.config_entry_id] ?? {||}
-       'by_device':       listed <- en3[q.device_id] ?? {||}
-       'by_area':         listed <- en4[q.area_id] ?? {||}
+       'by_entity_id':    out <- {row: en0[q.entity_id]}
+       'by_triple':       out <- {id: match en1[key(q)] with none -> none | some e -> some(e.entity_id)}
+       'by_config_entry': out <- {listed: en2[q.config_entry_id] ?? {||}}
+       'by_device':       out <- {listed: en3[q.device_id] ?? {||}}
+       'by_area':         out <- {listed: en4[q.area_id] ?? {||}}
    where cf0 = config_entries.idx0, eni = entities.idxi, key(e) = {domain: e.domain, platform: e.platform, unique_id: e.unique_id},
          moved(e) = {e with area_id: q.area_id}, cleared(e) = {e with area_id: none},
          unplugged(e) = {e with device_id: none}, of_entry = list(en2[some(q.entry_id)] ?? {||}),
@@ -364,9 +367,9 @@ Definition target : command :=
                 (EFold on_device (idx_at "idx2") "_tup" "_acc" (same_bucket_body "config_entry_id" "e" unplugged))
                 (update_rows on_device "idx3" "device_id" unplugged)
                 (EFold on_device (idx_at "idx4") "_tup" "_acc" (same_bucket_body "area_id" "e" unplugged))))
-       (dispatch "by_entity_id" (emitted "out" (EBinop OLookup (idx_at "idx0") (field "entity_id")))
+       (dispatch "by_entity_id" (emitted "row" (EBinop OLookup (idx_at "idx0") (field "entity_id")))
        (dispatch "by_triple"
-          (emitted "ids"
+          (emitted "id"
              (EOptMatch (EBinop OLookup (idx_at "idx1") (key_at triple (EVar "q"))) (EAtom (ANone (Some TString))) "e"
                 (EUnop OSome (EAccess (EVar "e") "entity_id"))))
        (dispatch "by_config_entry" (emitted "listed" (bucket "idx2" (field "config_entry_id")))
@@ -442,40 +445,29 @@ Definition run_queries :=
     q "by_entity_id" [("entity_id", vstr "switch.p")];
     q "by_config_entry" [("config_entry_id", vsome "e2")] ].
 
-Definition found := [ VOption (Some (ent "sensor.y" "sensor" "zha" "z1" vnone vnone vnone)); vnone; vnone ].
+Definition ans := vanswer [("id", vnone); ("listed", vbag []); ("row", vnone)].
 
-Definition ids := [ vsome "light.a"; vnone ].
+Definition expected :=
+  [ ans "id" (vsome "light.a");
+    ans "listed" (vbag [ent "light.a" "light" "hue" "u1" (vsome "e1") (vsome "d1") (vsome "kitchen");
+                        ent "light.b" "light" "hue" "u2" (vsome "e1") (vsome "d1") (vsome "kitchen");
+                        ent "sensor.y" "sensor" "zha" "z1" vnone vnone (vsome "kitchen")]);
+    ans "listed" (vbag [ent "light.a" "light" "hue" "u1" (vsome "e1") (vsome "d1") vnone;
+                        ent "sensor.y" "sensor" "zha" "z1" vnone vnone vnone]);
+    ans "listed" (vbag [ent "light.b" "light" "hue" "u2" (vsome "e1") (vsome "d1") (vsome "bedroom")]);
+    ans "listed" (vbag []);
+    ans "row" (VOption (Some (ent "sensor.y" "sensor" "zha" "z1" vnone vnone vnone)));
+    ans "row" vnone;
+    ans "id" vnone;
+    ans "listed" (vbag []);
+    ans "listed" (vbag []);
+    ans "listed" (vbag [ent "sensor.y" "sensor" "zha" "z1" vnone vnone vnone;
+                        ent "switch.q" "switch" "zwave" "q1" vnone vnone (vsome "hall")]);
+    ans "row" vnone;
+    ans "listed" (vbag [ent "switch.r" "switch" "zwave" "r1" (vsome "e2") (vsome "d3") vnone]) ].
 
-Definition listed :=
-  [ vbag [ent "light.a" "light" "hue" "u1" (vsome "e1") (vsome "d1") (vsome "kitchen");
-          ent "light.b" "light" "hue" "u2" (vsome "e1") (vsome "d1") (vsome "kitchen");
-          ent "sensor.y" "sensor" "zha" "z1" vnone vnone (vsome "kitchen")];
-    vbag [ent "light.a" "light" "hue" "u1" (vsome "e1") (vsome "d1") vnone;
-          ent "sensor.y" "sensor" "zha" "z1" vnone vnone vnone];
-    vbag [ent "light.b" "light" "hue" "u2" (vsome "e1") (vsome "d1") (vsome "bedroom")];
-    vbag [];
-    vbag [];
-    vbag [];
-    vbag [ent "sensor.y" "sensor" "zha" "z1" vnone vnone vnone;
-          ent "switch.q" "switch" "zwave" "q1" vnone vnone (vsome "hall")];
-    vbag [ent "switch.r" "switch" "zwave" "r1" (vsome "e2") (vsome "d3") vnone] ].
-
-Definition outs := ["out"; "ids"; "listed"].
-
-Example source_found : outputs_at outs "out" (elab nil source) run_queries = found.
+Example source_run : outputs (elab nil source) run_queries = expected.
 Proof. vm_compute. reflexivity. Qed.
 
-Example target_found : outputs_at outs "out" target run_queries = found.
-Proof. vm_compute. reflexivity. Qed.
-
-Example source_ids : outputs_at outs "ids" (elab nil source) run_queries = ids.
-Proof. vm_compute. reflexivity. Qed.
-
-Example target_ids : outputs_at outs "ids" target run_queries = ids.
-Proof. vm_compute. reflexivity. Qed.
-
-Example source_listed : outputs_at outs "listed" (elab nil source) run_queries = listed.
-Proof. vm_compute. reflexivity. Qed.
-
-Example target_listed : outputs_at outs "listed" target run_queries = listed.
+Example target_run : outputs target run_queries = expected.
 Proof. vm_compute. reflexivity. Qed.

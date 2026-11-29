@@ -36,9 +36,15 @@ Definition row_ty := TRecord row_tl.
 
 Definition query_ty := TRecord [("id", TInt); ("node", TString); ("op", TString)].
 
-Definition Gstore : tenv :=
-  map.put (map.put (map.put (map.put (map.put map.empty "out" (TList TInt)) "sendable" (TList TBool))
-                      "completed" (TList row_ty)) "last" (TList (TOption row_ty))) "cleared" (TList (TList row_ty)).
+Definition answer_ty :=
+  TRecord [("cleared", TList row_ty); ("completed", TOption row_ty); ("count", TInt); ("last", TOption row_ty);
+           ("sendable", TBool)].
+
+Definition answer_fields :=
+  [("cleared", EAtom (ANil (Some row_ty))); ("completed", EAtom (ANone (Some row_ty))); ("count", EAtom (AInt 0));
+   ("last", EAtom (ANone (Some row_ty))); ("sendable", EAtom (ABool false))].
+
+Definition Gstore : tenv := map.put map.empty "out" (TList answer_ty).
 
 Definition Genv : tenv := map.put map.empty "queries" (TList query_ty).
 
@@ -59,7 +65,7 @@ Definition except (a : string) (k : expr) :=
 
 Definition max_in_flight := EAtom (AInt 5).
 
-Definition emit (x : string) (e : expr) := SAssign x (EBinop OCons e (ELoc x)) SSkip.
+Definition emit (f : string) (e : expr) := SAssign "out" (EBinop OCons (answer answer_fields f e) (ELoc "out")) SSkip.
 
 (* The first of a list, and its last *)
 Definition first (l : expr) := EFold l (EAtom (ANone None)) "r" "found" (EUnop OSome (EVar "r")).
@@ -79,15 +85,15 @@ Definition list_of_opt (o : expr) (t : option type) :=
        'add':            requests := q{id, node} :: requests
        'complete_next':
          for o in list(fold(of_node, none, (found, r) -> some(found ?? r))):
-           completed <- o;
+           out <- {completed: some(o)};
            requests := [r | r <- requests, r.id != o.id]
-       'last_sent':      last <- fold(of_node, none, (found, r) -> some(r))
+       'last_sent':      out <- {last: fold(of_node, none, (found, r) -> some(r))}
        'clear_all':
-         cleared <- fold(of_node, [], (acc, r) -> acc ++ [r]);
+         out <- {cleared: fold(of_node, [], (acc, r) -> acc ++ [r])};
          requests := [r | r <- requests, r.node != q.node]
-       'count_node':     out <- len(of_node)
-       'count':          out <- len(requests)
-       'can_send_more':  sendable <- len(of_node) < 5
+       'count_node':     out <- {count: len(of_node)}
+       'count':          out <- {count: len(requests)}
+       'can_send_more':  out <- {sendable: len(of_node) < 5}
    where of_node = [r | r <- requests, r.node == q.node] *)
 Definition source : scommand :=
   SLetConstrained "requests" row_ty [("_r", unique_cond "requests" ["id"] row_ty)]
@@ -95,12 +101,12 @@ Definition source : scommand :=
        (SIf (op_is "add") (SAssign "requests" (EBinop OCons row_of_query (ELoc "requests")) SSkip)
        (SIf (op_is "complete_next")
           (SForeach (list_of_opt (last node_rows (Some row_ty)) (Some row_ty)) "o"
-             (SSeq (emit "completed" (EVar "o")) (SAssign "requests" (except "id" (attr "o" "id")) SSkip)))
+             (SSeq (emit "completed" (EUnop OSome (EVar "o"))) (SAssign "requests" (except "id" (attr "o" "id")) SSkip)))
        (SIf (op_is "last_sent") (emit "last" (first node_rows))
        (SIf (op_is "clear_all")
           (SSeq (emit "cleared" (reversed node_rows)) (SAssign "requests" (except "node" (field "node")) SSkip))
-       (SIf (op_is "count_node") (emit "out" to_node)
-       (SIf (op_is "count") (emit "out" (EUnop OLength (ELoc "requests")))
+       (SIf (op_is "count_node") (emit "count" to_node)
+       (SIf (op_is "count") (emit "count" (EUnop OLength (ELoc "requests")))
        (SIf (op_is "can_send_more") (emit "sendable" (EBinop OLess to_node max_in_flight))
           SSkip)))))))).
 
@@ -120,7 +126,7 @@ Definition dispatch (op : string) (c1 c2 : command) := CIf (op_is op) c1 c2.
 Definition write (i0 i1 i2 i3 : expr) :=
   CAssign "requests" (ERecord [("idx", ERecord [("idx0", i0); ("idx1", i1); ("idx2", i2); ("idx3", i3)])]).
 
-Definition emitted (x : string) (e : expr) := CAssign x (EBinop OCons e (ELoc x)).
+Definition emitted (f : string) (e : expr) := CAssign "out" (EBinop OCons (answer answer_fields f e) (ELoc "out")).
 
 Definition probe (k : expr) :=
   EOptMatch (EBinop OLookup (idx_at "idx0") k) (EAtom (AEmptyBag None)) "_r" (EBinop OBagInsert (EAtom (AEmptyBag None)) (EVar "_r")).
@@ -146,19 +152,19 @@ Definition by_id (tag x : string) (body : expr) := EOptMatch (EBinop OLookup (id
            idx0, idx1, idx2, idx3 := idx0[r.id := r], idx1[r.node ::= r], idx2[r.node += 1], idx3[{} += 1]
        'complete_next':
          for o in list(fold(bucket, none, (found, r) -> some(found ?? r))):
-           completed <- o;
+           out <- {completed: some(o)};
            idx0, idx1, idx2, idx3 :=
              idx0 - o.id,
              match idx0[o.id] with none -> idx1 | some r -> idx1[r.node -= [r]],
              match idx0[o.id] with none -> idx2 | some r -> idx2[r.node -= 1],
              idx3[{} -= count(bag(idx0[o.id]))]
-       'last_sent':     last <- fold(bucket, none, (found, r) -> some(r))
+       'last_sent':     out <- {last: fold(bucket, none, (found, r) -> some(r))}
        'clear_all':
-         cleared <- fold(bucket, [], (acc, r) -> acc ++ [r]);
+         out <- {cleared: fold(bucket, [], (acc, r) -> acc ++ [r])};
          idx0, idx1, idx2, idx3 := fold(bucket, idx0, (d, r) -> d - r.id), idx1 - q.node, idx2 - q.node, idx3[{} -= of_node]
-       'count_node':    out <- of_node
-       'count':         out <- idx3[{}] ?? 0
-       'can_send_more': sendable <- of_node < 5
+       'count_node':    out <- {count: of_node}
+       'count':         out <- {count: idx3[{}] ?? 0}
+       'can_send_more': out <- {sendable: of_node < 5}
    where bucket = idx1[q.node] ?? [], of_node = idx2[q.node] ?? 0 *)
 Definition target : command :=
   CLetMut
@@ -178,7 +184,7 @@ Definition target : command :=
              CSkip)
        (dispatch "complete_next"
           (CForeach (EOptMatch (last bucket row_t) (EAtom (ANil row_t)) "o" (EBinop OCons (EVar "o") (EAtom (ANil row_t)))) "o"
-             (CSeq (emitted "completed" (EVar "o"))
+             (CSeq (emitted "completed" (EUnop OSome (EVar "o")))
                 (write (EBinop ODelete (idx_at "idx0") (attr "o" "id"))
                    (by_id "idx1" "_tup" (ELet (idx_at "idx1") "_acc" (list_remove_body "node" "_tup" "_acc" "_b")))
                    (by_id "idx2" "_r" (count_dec ["node"] (idx_at "idx2") (EVar "_r")))
@@ -191,8 +197,8 @@ Definition target : command :=
              (write (EFold bucket (idx_at "idx0") "_tup" "_acc" (uniq_remove_body ["id"]))
                 (EBinop ODelete (idx_at "idx1") (field "node")) (EBinop ODelete (idx_at "idx2") (field "node"))
                 (ELet (idx_at "idx3") "_acc" (count_sub of_node))))
-       (dispatch "count_node" (emitted "out" of_node)
-       (dispatch "count" (emitted "out" (count_at "idx3" (ERecord nil)))
+       (dispatch "count_node" (emitted "count" of_node)
+       (dispatch "count" (emitted "count" (count_at "idx3" (ERecord nil)))
        (dispatch "can_send_more" (emitted "sendable" (EBinop OLess of_node max_in_flight))
           CSkip)))))))).
 
@@ -229,44 +235,20 @@ Definition run_queries :=
     q "complete_next" 0 "n1"; q "complete_next" 0 "n9"; q "clear_all" 0 "n1"; q "count_node" 0 "n1"; q "count" 0 "";
     q "can_send_more" 0 "n1"; q "last_sent" 0 "n1"; q "complete_next" 0 "n2"; q "count" 0 ""; q "count_node" 0 "n2" ].
 
-Definition outs := ["out"; "sendable"; "completed"; "last"; "cleared"].
+Definition ans := vanswer [("cleared", VList []); ("completed", vnone); ("count", VInt 0); ("last", vnone);
+                           ("sendable", VBool false)].
 
-Definition counts := List.map (fun n : Z => VInt n) [2; 3; 4; 5; 0; 1; 0; 0]%Z.
+Definition count (n : Z) := ans "count" (VInt n).
 
-Definition sendable := List.map VBool [true; false; true].
+Definition expected :=
+  [ count 2; count 3; ans "sendable" (VBool true); ans "last" (VOption (Some (req 2 "n1")));
+    ans "sendable" (VBool false); ans "completed" (VOption (Some (req 1 "n1"))); count 4; count 5;
+    ans "last" (VOption (Some (req 6 "n1"))); ans "completed" (VOption (Some (req 2 "n1")));
+    ans "cleared" (VList [req 4 "n1"; req 5 "n1"; req 6 "n1"]); count 0; count 1; ans "sendable" (VBool true);
+    ans "last" vnone; ans "completed" (VOption (Some (req 3 "n2"))); count 0; count 0 ].
 
-Definition completed := [req 1 "n1"; req 2 "n1"; req 3 "n2"].
-
-Definition last_sent := [VOption (Some (req 2 "n1")); VOption (Some (req 6 "n1")); vnone].
-
-Definition cleared := [VList [req 4 "n1"; req 5 "n1"; req 6 "n1"]].
-
-Example source_counts : outputs_at outs "out" (elab nil source) run_queries = counts.
+Example source_run : outputs (elab nil source) run_queries = expected.
 Proof. vm_compute. reflexivity. Qed.
 
-Example target_counts : outputs_at outs "out" target run_queries = counts.
-Proof. vm_compute. reflexivity. Qed.
-
-Example source_sendable : outputs_at outs "sendable" (elab nil source) run_queries = sendable.
-Proof. vm_compute. reflexivity. Qed.
-
-Example target_sendable : outputs_at outs "sendable" target run_queries = sendable.
-Proof. vm_compute. reflexivity. Qed.
-
-Example source_completed : outputs_at outs "completed" (elab nil source) run_queries = completed.
-Proof. vm_compute. reflexivity. Qed.
-
-Example target_completed : outputs_at outs "completed" target run_queries = completed.
-Proof. vm_compute. reflexivity. Qed.
-
-Example source_last : outputs_at outs "last" (elab nil source) run_queries = last_sent.
-Proof. vm_compute. reflexivity. Qed.
-
-Example target_last : outputs_at outs "last" target run_queries = last_sent.
-Proof. vm_compute. reflexivity. Qed.
-
-Example source_cleared : outputs_at outs "cleared" (elab nil source) run_queries = cleared.
-Proof. vm_compute. reflexivity. Qed.
-
-Example target_cleared : outputs_at outs "cleared" target run_queries = cleared.
+Example target_run : outputs target run_queries = expected.
 Proof. vm_compute. reflexivity. Qed.

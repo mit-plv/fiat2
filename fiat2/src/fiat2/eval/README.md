@@ -28,8 +28,12 @@ run: a few queries exercising every operation and its edge cases, with the outpu
 checked for both the source and the compiled program (`Run.v`).
 
 Each program is a loop over an input list `queries`, each query a record with an `op` tag and its
-parameters, dispatching to one read or write; tables start empty, and reads emit their results into output
-locations, one for each type of result, with the type the original's read returns or its callers use.
+parameters, dispatching to one read or write; tables start empty, and reads emit their results into one
+output list `out`, which the program never reads. A result has the type the original's read returns or its
+callers use; an example with several kinds of result emits records with a field for each kind, the fields
+that don't apply empty, as a query is a record with fields for every operation. The answers are then in
+query order, so the compiler's theorem says the source and the compiled program give the same answers in
+the same order, on every prefix of the queries: `out` can be read as an output stream.
 Experiments scale by the generated queries: the initial adds set the table size.
 
 ## Concrete syntax
@@ -46,7 +50,8 @@ Programs:
 - `let mut T = {idx0 = I0, ...} in c`: a table replaced by its indexes, `T.idxi` written `idxi` when there
   is one table; `idx0, idx1 := e0, e1` sets them at once, each `ei` reading the old values
 - `for q in queries: c`, `c1; c2`, `if e then c`, `let x = e in c`, `x := e`, and `out <- e` for
-  `out := e :: out`
+  `out := e :: out`; in the comments of an example with several kinds of result, `out <- {f: e}` emits the
+  record whose field `f` is `e` and whose other fields are empty (`none`, an empty collection, `0` or `false`)
 - `switch q.op: 'a': c ...` for `if q.op == 'a' then c else ...`, with no command when none matches
 
 Expressions:
