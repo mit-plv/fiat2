@@ -115,7 +115,7 @@ Definition source : scommand :=
           SSkip)))))))).
 
 Definition rules : list rule :=
-  [ Guard; CreateIdxs "devices" [UniqIdx ["id"]; DictIdx "area_id"];
+  [ CreateIdxs "devices" [UniqIdx ["id"]; DictIdx "area_id"];
     CreateIdxs "entities" [UniqIdx ["entity_id"]; DictIdx "device_id"; DictIdx "area_id"];
     UniqUpdate; FoldCons; UniqDelete; DictRemove; DictUpdate; AnnotateCollection; PushDownCollection; SetFilterBag; UniqLookup;
     DictLookup; UniqRead; DictRead ].

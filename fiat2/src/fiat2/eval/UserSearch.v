@@ -69,7 +69,7 @@ Definition source : scommand :=
           SSkip))))).
 
 Definition rules : list rule :=
-  [ Guard; CreateIdxs "users" [UniqIdx ["id"]; TriIdx "name" "id" ""];
+  [ CreateIdxs "users" [UniqIdx ["id"]; TriIdx "name" "id" ""];
     FoldCons; UniqDelete; TriDelete; AnnotateCollection; PushDownCollection; TriContains; SetFilterBag; UniqLookup;
     UniqScan; UniqRead; TriRead ].
 

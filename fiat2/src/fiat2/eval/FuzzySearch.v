@@ -65,7 +65,7 @@ Definition source : scommand :=
           SSkip)))).
 
 Definition rules : list rule :=
-  [ Guard; CreateIdxs "entries" [UniqIdx ["id"]; TriIdx "title" "id" " "];
+  [ CreateIdxs "entries" [UniqIdx ["id"]; TriIdx "title" "id" " "];
     FoldCons; UniqDelete; TriDelete; AnnotateCollection; PushDownCollection; TriLookup; UniqLookup; UniqRead; TriRead ].
 
 Definition annotated := {| program := source; passes := rules; erasures := [("entries", "tbl")] |}.

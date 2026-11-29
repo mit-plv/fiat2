@@ -92,9 +92,10 @@ The dictionary and grid indexes share their insert, remove and update steps (`ke
 
 **Shared and normalizing**
 
+Guard (`guard_rule`, above) is not chosen: `guard_pass` (`pipeline/Pipeline.v:237`) runs it first on every program, and it is the identity on a table without constraints.
+
 | rule | function | rewrites | gate |
 |---|---|---|---|
-| Guard | `guard_rule` | general constraint check → cheap check (above) | constraints in ictx |
 | KeyRecord | `key_record_head` (`rules/KeyRecord.v:38`) | `x.a1 = k1 && … ` → `{a1: x.a1, …} = {a1: k1, …}` | — |
 | OrientEq | `orient_eq_head` (`rules/OrientEq.v:22`) | `k = x.a` → `x.a = k` in a flatmap condition | — |
 | AnnotateCollection | `annotate_collection` (`rules/CollectionTransf.v:6`) | order-insensitive list reads (sort, sum, length, min, `= []`) → bag or set form | — |
@@ -151,15 +152,16 @@ The dictionary and grid indexes share their insert, remove and update steps (`ke
 - **AndTrue** and **IfConst**.
 
 **Pipeline** (`pipeline/Pipeline.v`). `compile_anno` runs:
-1. the chosen rules, each as a pass over the whole program;
-2. the cleanups;
-3. the erasures.
+1. Guard;
+2. the chosen rules, each as a pass over the whole program;
+3. the cleanups;
+4. the erasures.
 
 `compile_anno_sound` (end of the file) is the top theorem. `rows_served` is the one place that combines index kinds: it lets the write rules use the bag form of rows only when a stored index serves them.
 
 ## Examples × rules
 
-All examples use Guard (except WindowStore), CreateIdxs, FoldCons, AnnotateCollection and PushDownCollection; the table lists the rest.
+All examples use CreateIdxs, FoldCons, AnnotateCollection and PushDownCollection; the table lists the rest.
 
 | example | indexes | rules beyond the common ones |
 |---|---|---|
@@ -176,7 +178,7 @@ All examples use Guard (except WindowStore), CreateIdxs, FoldCons, AnnotateColle
 | MarkerGrid | Uniq id, Grid (x, y) with cells 160 wide | UniqUpdate, UniqDelete, GridRemove, GridUpdate, GridNear, UniqLookup, reads |
 
 Every example lists its rules in the same shape:
-1. Guard, then KeyRecord, then CreateIdxs;
+1. KeyRecord, then CreateIdxs;
 2. write rules;
 3. AnnotateCollection and PushDownCollection;
 4. read rewrites (SetFilterBag, TriContains, MinKey);

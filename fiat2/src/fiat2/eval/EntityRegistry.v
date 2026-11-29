@@ -139,7 +139,7 @@ Definition source : scommand :=
           SSkip))))))))))))).
 
 Definition rules : list rule :=
-  [ Guard; KeyRecord; CreateIdxs "config_entries" [UniqIdx ["id"]];
+  [ KeyRecord; CreateIdxs "config_entries" [UniqIdx ["id"]];
     CreateIdxs "entities"
       [UniqIdx ["entity_id"]; UniqIdx triple; DictIdx "config_entry_id"; DictIdx "device_id"; DictIdx "area_id"];
     UniqUpdate; UniqUpdateWhere; FoldCons; UniqDelete; UniqCrossDelete; UniqDeleteWhere; DictDelete; DictRemove;

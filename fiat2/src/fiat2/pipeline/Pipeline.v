@@ -33,7 +33,7 @@ Fixpoint idxs_from (n : nat) (ics : list index_choice) : list (string * IndexInt
 
 (* The rules a selector chooses among *)
 Variant rule :=
-  | Guard | AnnotateCollection | PushDownCollection | SetFilterBag | KeyRecord | OrientEq
+  | AnnotateCollection | PushDownCollection | SetFilterBag | KeyRecord | OrientEq
   | DictSnoc | FoldCons | DictDelete | DictRemove | DictUpdate | DictLookup | DictRead
   | ListDelete | ListRemove | ListLookup | ListRead | RangeLookup | RangeWrite | MinKey
   | UniqUpdate | UniqUpdateWhere | UniqDelete | UniqCrossDelete | UniqDeleteWhere | UniqLookup | UniqRead
@@ -181,7 +181,6 @@ Section WithMap.
 
   Definition expr_rule_of (r : rule) : list invariant -> tenv -> expr -> expr :=
     match r with
-    | Guard => guard_rule
     | AnnotateCollection => fun _ _ => annotate_collection
     | PushDownCollection => fun _ _ => push_down_collection
     | SetFilterBag => fun _ _ => set_filter_bag_head
@@ -234,6 +233,10 @@ Section WithMap.
   Definition pass_of (r : rule) : tenv -> tenv -> command -> command :=
     fun Gstore _ c => fold_command_with_ictx (expr_rule_of r) (cmd_rule_of r) nil Gstore c.
 
+  (* Every program's checks are guarded first; a table without constraints leaves it the identity *)
+  Definition guard_pass : tenv -> tenv -> command -> command :=
+    fun Gstore _ c => fold_command_with_ictx guard_rule (fun _ _ c => c) nil Gstore c.
+
   Definition cleanup_expr_of (r : cleanup) : list invariant -> tenv -> expr -> expr :=
     match r with
     | ReuseLookup => fun _ _ => reuse_lookup_head
@@ -262,7 +265,7 @@ Section WithMap.
     fun Gstore _ c => at_letmut (fst tf) (fun Gstore c => erase_dead_field (snd tf) Gstore Gstore c) Gstore c.
 
   Definition compile_anno (Gstore Genv : tenv) (ap : anno_program) : result command :=
-    compile Gstore Genv (List.map pass_of (passes ap) ++ List.map cleanup_pass cleanups)
+    compile Gstore Genv (guard_pass :: List.map pass_of (passes ap) ++ List.map cleanup_pass cleanups)
       (List.map erase_pass (erasures ap)) (program ap).
 
   Lemma create_at_sound : forall tbl ics, inv_transf_sound (locals := locals) (fun _ _ => create_at tbl ics).
@@ -277,7 +280,7 @@ Section WithMap.
   Lemma expr_rule_of_sound : forall r, ictx_rule_sound (locals := locals) (expr_rule_of r).
   Proof.
     destruct r; cbn [expr_rule_of];
-      try apply id_rule_sound; try apply guard_rule_sound; try apply dict_lookup_rule_sound;
+      try apply id_rule_sound; try apply dict_lookup_rule_sound;
       try apply dict_read_rule_sound; try apply list_lookup_rule_sound; try apply list_read_rule_sound; try apply range_lookup_rule_sound; try apply min_key_rule_sound; try apply uniq_cross_delete_rule_sound; try apply uniq_delete_where_rule_sound;
       try (apply ictx_expr_transf_sound; intros;
            first [ apply dict_remove_head_sound | apply dict_update_head_sound | apply list_remove_head_sound | apply grid_remove_head_sound | apply grid_update_head_sound ]);
@@ -313,6 +316,11 @@ Section WithMap.
     intros. apply fold_command_with_ictx_sound; [ apply expr_rule_of_sound | apply cmd_rule_of_sound ].
   Qed.
 
+  Lemma guard_pass_sound : inv_transf_sound (locals := locals) guard_pass.
+  Proof.
+    apply fold_command_with_ictx_sound; [ apply guard_rule_sound | apply id_cmd_rule_sound ].
+  Qed.
+
   Lemma cleanup_pass_sound : forall r, inv_transf_sound (locals := locals) (cleanup_pass r).
   Proof.
     intros. apply fold_command_with_ictx_sound.
@@ -339,7 +347,8 @@ Section WithMap.
           interp_command store env c = interp_command store env (elab nil (program ap)).
   Proof.
     intros * H_Gs H_Ge H. eapply compile_sound; [ exact H_Gs | exact H_Ge | | | exact H ].
-    1: apply Forall_app; split; apply Forall_map, Forall_forall; intros; [ apply pass_of_sound | apply cleanup_pass_sound ].
+    1: constructor; [ apply guard_pass_sound | ];
+       apply Forall_app; split; apply Forall_map, Forall_forall; intros; [ apply pass_of_sound | apply cleanup_pass_sound ].
     1: apply Forall_map, Forall_forall; intros; apply erase_dead_field_at_sound.
   Qed.
 End WithMap.

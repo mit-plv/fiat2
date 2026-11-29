@@ -83,7 +83,7 @@ Definition source : scommand :=
           SSkip))))).
 
 Definition rules : list rule :=
-  [ Guard; CreateIdxs "markers" [UniqIdx ["id"]; GridIdx "x" "y" (2 * radius)]; UniqUpdate; FoldCons; UniqDelete; GridRemove;
+  [ CreateIdxs "markers" [UniqIdx ["id"]; GridIdx "x" "y" (2 * radius)]; UniqUpdate; FoldCons; UniqDelete; GridRemove;
     GridUpdate; AnnotateCollection; PushDownCollection; GridNear; UniqLookup; UniqRead; GridRead ].
 
 Definition annotated := {| program := source; passes := rules; erasures := [("markers", "tbl")] |}.

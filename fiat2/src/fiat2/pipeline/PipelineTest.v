@@ -9,7 +9,7 @@ Open Scope Z_scope.
 Definition tenv := SortedListString.map type.
 
 Definition rules (ics : list index_choice) : list rule :=
-  [ Guard; CreateIdxs "users" ics;
+  [ CreateIdxs "users" ics;
     DictSnoc; FoldCons; DictDelete; AnnotateCollection; PushDownCollection; DictLookup; DictRead ].
 
 Definition row_ty := TRecord [("age", TInt); ("id", TInt)].

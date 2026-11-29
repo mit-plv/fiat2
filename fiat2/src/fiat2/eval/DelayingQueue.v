@@ -96,7 +96,7 @@ Definition source : scommand :=
           SSkip))).
 
 Definition rules : list rule :=
-  [ Guard; CreateIdxs "waiting" [UniqIdx ["data"]; RangeIdx "ready_at"]; UniqUpdate; FoldCons; UniqCrossDelete;
+  [ CreateIdxs "waiting" [UniqIdx ["data"]; RangeIdx "ready_at"]; UniqUpdate; FoldCons; UniqCrossDelete;
     DictUpdate; RangeWrite; UniqDeleteWhere; AnnotateCollection; PushDownCollection; MinKey; RangeLookup; UniqLookup;
     UniqRead; DictRead ].
 

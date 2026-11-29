@@ -105,7 +105,7 @@ Definition source : scommand :=
           SSkip)))))))).
 
 Definition rules : list rule :=
-  [ Guard; CreateIdxs "requests" [UniqIdx ["id"]; ListIdx "node"; CountIdx ["node"]; CountIdx nil];
+  [ CreateIdxs "requests" [UniqIdx ["id"]; ListIdx "node"; CountIdx ["node"]; CountIdx nil];
     FoldCons; UniqDelete; UniqDeleteWhere; ListDelete; ListRemove; CountDelete; CountKeyDelete; CountSub;
     AnnotateCollection; PushDownCollection; CountLookup; UniqLookup; ListLookup; UniqRead; ListRead; CountRead ].
 
