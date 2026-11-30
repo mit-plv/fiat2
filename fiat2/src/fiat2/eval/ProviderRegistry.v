@@ -1,12 +1,9 @@
 (* Inspired by: keycloak/keycloak model/infinispan/src/main/java/org/keycloak/models/cache/infinispan/entities/CachedRealm.java:301
      @ dd4ae31d1b67c91a7f85f7c60df5c9718b111f0a; reads at .../infinispan/RealmAdapter.java:1572, :1579
-   Motivation: a realm caches its required-action providers in one list plus two maps, by id and by alias,
-     filled by one loop and read by point lookups on either attribute. Writes go to the database and the
-     cache is rebuilt (model/jpa/.../RealmAdapter.java): add (:1953), removal by id (:1975), and an admin
-     update by id that may rename the alias (:2008, via AuthenticationManagementResource.java:1283). The id
-     is a database primary key, but the alias is only checked on add, and no schema constraint backs it.
-     A duplicate alias leaves both rows in the list while the cached map keeps the last one and the
-     uncached lookup returns the first. Here both keys are declared, so every write is checked.
+   Motivation: Keycloak caches each realm's required actions (the steps a user must complete at login, such
+     as updating a password) for lookup by id or by alias, and rebuilds the cache as an admin adds, removes or
+     renames them. The id is a database primary key, but the alias is checked only on add, so a rename can
+     duplicate it; here both are declared keys, so every write is checked.
    Patterns: unique-key check on insert; unique-key check on update; point lookup by a unique attribute;
      update by a unique attribute; delete by a unique attribute; several indexes on one table; table
      replaced by its indexes.
