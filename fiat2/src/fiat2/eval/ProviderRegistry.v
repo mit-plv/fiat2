@@ -2,8 +2,9 @@
      @ dd4ae31d1b67c91a7f85f7c60df5c9718b111f0a; reads at .../infinispan/RealmAdapter.java:1572, :1579
    Motivation: Keycloak caches each realm's required actions (the steps a user must complete at login, such
      as updating a password) for lookup by id or by alias, and rebuilds the cache as an admin adds, removes or
-     renames them. The id is a database primary key, but the alias is checked only on add, so a rename can
-     duplicate it; here both are declared keys, so every write is checked.
+     renames them. The id is a database primary key, and the alias is meant to be unique too (the admin API
+     names required actions by it), but only add checks it, so a rename can duplicate it; here both are
+     declared keys, so every write is checked.
    Patterns: unique-key check on insert; unique-key check on update; point lookup by a unique attribute;
      update by a unique attribute; delete by a unique attribute; several indexes on one table; table
      replaced by its indexes.
