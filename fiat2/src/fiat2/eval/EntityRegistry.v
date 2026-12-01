@@ -1,12 +1,14 @@
 (* Inspired by: home-assistant/core homeassistant/helpers/entity_registry.py:982 @ e751cd2b
    Motivation: Home Assistant's entity registry records every entity of a home (a light, a sensor, ...) with
      the config entry (the configured connection to a device brand or service, such as Hue), device and area
-     it belongs to, for lookup by entity id, by (domain, platform, unique id) and by each of the three; removing a config entry removes its entities, and
-     removing a device or an area removes or detaches its entities. The search behind the UI's list of related
-     items collects the ids of the entities of a config entry, device or area into a set. The original enforces
-     all three constraints: entity ids are generated free and renames are checked, create returns the entity
-     already registered under the same triple, and an entity may only link to an existing config entry; here a
-     create breaking one answers that entity, or the original's error.
+     it belongs to, for lookup by entity id, by (domain, platform, unique id) and by each of the three; removing
+     a config entry removes its entities, and removing a device or an area removes or detaches its entities.
+     The search behind the UI's list of related items collects the ids of the entities of a config entry,
+     device or area into a set. The original enforces all three constraints: entity ids are generated free and
+     renames are checked, create returns the entity already registered under the same triple, and an entity
+     may only link to an existing config entry. Here all three are declared and checked on every write; a
+     create of a registered triple answers the entity registered under it, as the original's does, and one of
+     a taken entity id or a missing config entry answers the original's error message for it.
    Patterns: unique-key check on insert; foreign-key check on insert; rejection with a reason; key on several
      attributes; point lookup by a unique attribute; group lookup by an attribute; update by a unique attribute;
      update by an attribute; delete by a unique attribute; delete by an attribute; delete by an attribute and a
