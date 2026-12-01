@@ -346,7 +346,7 @@ Module Entity.
   Import EntityRegistry.
   Definition ab : list abbrev := (idxs "config_entries" "cf" 1 ++ idxs "devices" "dv" 2 ++ idxs "entities" "en" 5 ++
                      [("moved", Some "e", moved); ("cleared", Some "e", cleared); ("cleared", Some "e", with_area (EAtom (ANone None))); ("of_entry", None, of_entry);
-                      ("in_area", None, in_area); ("unplugged", Some "e", unplugged);
+                      ("in_area", None, in_area); ("devices_in_area", None, devices_in_area); ("unplugged", Some "e", unplugged);
                       ("unplugged", Some "e", with_device (EAtom (ANone None))); ("on_device", None, on_device);
                       ("of_device_entry", None, of_device_entry); ("registered", None, registered);
                       ("registered", None, registered_t); ("taken", None, taken); ("taken", None, taken_t);
@@ -368,7 +368,9 @@ for q in queries:
       otherwise out <- match registered with none -> {error: some(if taken then 'Entity with this ID is already registered' else if entry_missing then 'Can't link entity to unknown config entry ' ++ (q.config_entry_id ?? '') else 'Device ' ++ (q.device_id ?? '') ++ ' does not exist'), id: none, ids: ∅, row: none} | some _id -> {error: none, id: some(_id), ids: ∅, row: none}
     'update': entities := [if e.entity_id == q.entity_id then moved(e) else e | e <- entities]
     'remove': entities := [e | e <- entities, e.entity_id != q.entity_id]
-    'area_removed': entities := [if e.area_id == q.area_id then cleared(e) else e | e <- entities]
+    'area_removed':
+      devices := [if d.area_id == q.area_id then {area_id: none, id: d.id} else d | d <- devices];
+      entities := [if e.area_id == q.area_id then cleared(e) else e | e <- entities]
     'device_removed':
       entities := [e | e <- entities, !(e.device_id == some(q.device) && e.config_entry_id == q.config_entry_id)];
       entities := [if e.device_id == some(q.device) then unplugged(e) else e | e <- entities];
@@ -428,6 +430,9 @@ for q in queries:
         match en0[q.entity_id] with none -> en3 | some _tup -> en3[_tup.device_id -= {|_tup|}],
         match en0[q.entity_id] with none -> en4 | some _tup -> en4[_tup.area_id -= {|_tup|}]
     'area_removed':
+      dv0, dv1 :=
+        fold(devices_in_area, dv0, (_acc, _tup) -> let _tup = {area_id: none, id: _tup.id} in _acc[_tup.id := _tup]),
+        fold(devices_in_area, dv1, (_acc, _tup) -> let _acc = _acc[_tup.area_id -= {|_tup|}] in let _tup = {area_id: none, id: _tup.id} in _acc[_tup.area_id += {|_tup|}]);
       en0, en1, en2, en3, en4 :=
         fold(in_area, en0, (_acc, _tup) -> _acc[_tup.entity_id := cleared(_tup)]),
         fold(in_area, en1, (_acc, _tup) -> _acc[_tup{domain, platform, unique_id} := cleared(_tup)]),
