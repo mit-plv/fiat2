@@ -1,7 +1,7 @@
 (* Inspired by: home-assistant/core homeassistant/helpers/entity_registry.py:982 @ e751cd2b
    Motivation: Home Assistant's entity registry records every entity of a home (a light, a sensor, ...) with
-     the config entry (the integration instance), device and area it belongs to, for lookup by entity id, by
-     (domain, platform, unique id) and by each of the three; removing a config entry removes its entities, and
+     the config entry (the configured connection to a device brand or service, such as Hue), device and area
+     it belongs to, for lookup by entity id, by (domain, platform, unique id) and by each of the three; removing a config entry removes its entities, and
      removing a device or an area removes or detaches its entities. The search behind the UI's list of related
      items collects the ids of the entities of a config entry, device or area into a set. The original enforces
      all three constraints: entity ids are generated free and renames are checked, create returns the entity

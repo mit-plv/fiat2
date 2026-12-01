@@ -1,9 +1,9 @@
 (* Inspired by: home-assistant/core homeassistant/helpers/area_registry.py:169 @ e751cd2b; the write hooks at
      helpers/registry.py:38, :61 and the name index at helpers/normalized_name_base_registry.py:48
-   Motivation: the registry of the areas (rooms) of a home, which integrations and the UI read by id, by name and
-     by floor, and which changes as areas are created, renamed, moved between floors or deleted, and as floors
-     are removed. The original keeps ids unique by construction and checks names on create and on update; here
-     both are declared keys.
+   Motivation: the registry of the areas (rooms) of a home, read by id, by name and by floor, and changed as
+     areas are created, renamed, moved between floors or deleted, and as floors are removed. The original keeps
+     ids unique by construction and checks that names are unique on create and on update; here both are
+     declared unique attributes.
    Patterns: unique-key check on insert; unique-key check on update; point lookup by a unique attribute;
      group lookup by an attribute; update by a unique attribute; update by an attribute; delete by a unique
      attribute; several indexes on one table; table replaced by its indexes.
