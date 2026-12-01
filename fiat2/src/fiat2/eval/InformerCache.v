@@ -1,13 +1,10 @@
 (* Inspired by: kubernetes/client-go tools/cache/thread_safe_store.go:257 @ 96596e7a; the namespace index at
      tools/cache/index.go:85
-   Motivation: an informer keeps a local copy of every object of one kind in a cluster, up to 150,000 pods
-     (kubernetes/website docs/setup/best-practices/cluster-large.md), in a map by key plus named indexes from
-     an indexed value to the set of keys, maintained by hand on every write (updateSingleIndex :175,
-     deleteKeyFromIndex :242). Writes are add or update by key (:309, :313), which replaces the object with
-     that key if any, and delete by key (:333). Reads are by key (:363) and by namespace (:466). The key is
-     unique since it keys the map. Its hand-written maintenance has left a deleted object in an index when an
-     index function failed (kubernetes/kubernetes#43566), and kept emptied sets forever
-     (kubernetes/kubernetes#84959); here the indexes are proved to be those of the table.
+   Motivation: an informer keeps a local, indexed copy of the objects of one kind in a Kubernetes cluster, up
+     to 150,000 pods (kubernetes/website docs/setup/best-practices/cluster-large.md), so that controllers read
+     them by key or by namespace without asking the API server. The key is unique since it keys the map. The
+     indexes are maintained by hand, which has left a deleted object in an index (kubernetes/kubernetes#43566)
+     and kept emptied sets forever (kubernetes/kubernetes#84959); here they are proved to be those of the table.
    Patterns: upsert by a unique attribute; point lookup by a unique attribute; group lookup by an attribute;
      delete by a unique attribute; several indexes on one table; table replaced by its indexes.
    Expected: every lookup is an index probe, every write maintains both indexes incrementally, dropping a
