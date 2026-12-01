@@ -124,16 +124,19 @@ End Informer.
 
 Module Provider.
   Import ProviderRegistry.
-  Definition ab : list abbrev := (idxs "providers" "idx" 2 ++ [("renamed", Some "p", renamed_row)])%list.
+  Definition ab : list abbrev := (idxs "providers" "idx" 2 ++ [("renamed", Some "p", renamed_row); ("alias_taken", None, alias_taken);
+                                                                    ("alias_taken", None, alias_taken_t)])%list.
   Example printed_source : print_scommand ab source =
 "table providers : list {alias: string, id: string, name: string} where unique(id), unique(alias) in
 for q in queries:
   switch q.op:
-    'add': providers := q{alias, id, name} :: providers
+    'add':
+      providers := q{alias, id, name} :: providers
+      otherwise if alias_taken then out <- {error: some('A Required Action Provider with given alias already exists.'), row: none}
     'rename': providers := [if p.id == q.id then renamed(p) else p | p <- providers]
     'remove': providers := [p | p <- providers, p.id != q.id]
-    'by_id': out <- fold([p | p <- providers, p.id == q.id], none, (found, p) -> some(p))
-    'by_alias': out <- fold([p | p <- providers, p.alias == q.alias], none, (found, p) -> some(p))".
+    'by_id': out <- {error: none, row: fold([p | p <- providers, p.id == q.id], none, (found, p) -> some(p))}
+    'by_alias': out <- {error: none, row: fold([p | p <- providers, p.alias == q.alias], none, (found, p) -> some(p))}".
   Proof. vm_compute. reflexivity. Qed.
   Example printed_target : print_command ab target =
 "let mut providers = {idx0 = unique_index(id), idx1 = unique_index(alias)} in
@@ -144,6 +147,7 @@ for q in queries:
         idx0, idx1 :=
           idx0[q.id := q{alias, id, name}],
           idx1[q.alias := q{alias, id, name}]
+      else if alias_taken then out <- {error: some('A Required Action Provider with given alias already exists.'), row: none}
     'rename':
       if {| _pk_scan | p <- bag(idx0[q.id]), _pk_scan <- bag(idx1[q.alias]), _pk_scan.id != q.id |} == {||} then
         idx0, idx1 :=
@@ -153,26 +157,32 @@ for q in queries:
       idx0, idx1 :=
         idx0 - q.id,
         match idx0[q.id] with none -> idx1 | some _r -> idx1 - _r.alias
-    'by_id': out <- idx0[q.id]
-    'by_alias': out <- idx1[q.alias]".
+    'by_id': out <- {error: none, row: idx0[q.id]}
+    'by_alias': out <- {error: none, row: idx1[q.alias]}".
   Proof. vm_compute. reflexivity. Qed.
 End Provider.
 
 Module Area.
   Import AreaRegistry.
   Definition ab : list abbrev := (idxs "areas" "idx" 3 ++ [("renamed", Some "a", renamed); ("cleared", Some "a", cleared);
-                                            ("on_floor", None, ESort LikeBag on_floor)])%list.
+                                            ("on_floor", None, ESort LikeBag on_floor);
+                                            ("name_taken", None, name_taken holder); ("name_taken", None, name_taken holder_t);
+                                            ("name_in_use", None, name_in_use holder); ("name_in_use", None, name_in_use holder_t)])%list.
   Example printed_source : print_scommand ab source =
 "table areas : list {floor: option string, id: string, name: string} where unique(id), unique(name) in
 for q in queries:
   switch q.op:
-    'create': areas := q{floor, id, name} :: areas
+    'create':
+      areas := q{floor, id, name} :: areas
+      otherwise if name_taken then out <- {error: some(name_in_use), ids: ∅, row: none}
     'delete': areas := [a | a <- areas, a.id != q.id]
-    'update': areas := [if a.id == q.id then renamed(a) else a | a <- areas]
+    'update':
+      areas := [if a.id == q.id then renamed(a) else a | a <- areas]
+      otherwise out <- {error: some(name_in_use), ids: ∅, row: none}
     'floor_removed': areas := [if a.floor == q.floor then {floor: none, id: a.id, name: a.name} else a | a <- areas]
-    'by_id': out <- {ids: ∅, row: fold([a | a <- areas, a.id == q.id], none, (found, a) -> some(a))}
-    'by_name': out <- {ids: ∅, row: fold([a | a <- areas, a.name == q.name], none, (found, a) -> some(a))}
-    'by_floor': out <- {ids: set([a.id | a <- [a | a <- areas, a.floor == q.floor]]), row: none}".
+    'by_id': out <- {error: none, ids: ∅, row: fold([a | a <- areas, a.id == q.id], none, (found, a) -> some(a))}
+    'by_name': out <- {error: none, ids: ∅, row: fold([a | a <- areas, a.name == q.name], none, (found, a) -> some(a))}
+    'by_floor': out <- {error: none, ids: set([a.id | a <- [a | a <- areas, a.floor == q.floor]]), row: none}".
   Proof. vm_compute. reflexivity. Qed.
   Example printed_target : print_command ab target =
 "let mut areas = {idx0 = unique_index(id), idx1 = unique_index(name), idx2 = bag_index(floor)} in
@@ -184,6 +194,7 @@ for q in queries:
           idx0[q.id := q{floor, id, name}],
           idx1[q.name := q{floor, id, name}],
           idx2[q.floor += {|q{floor, id, name}|}]
+      else if name_taken then out <- {error: some(name_in_use), ids: ∅, row: none}
     'delete':
       idx0, idx1, idx2 :=
         idx0 - q.id,
@@ -195,14 +206,15 @@ for q in queries:
           match idx0[q.id] with none -> idx0 | some _r -> idx0[_r.id := renamed(_r)],
           match idx0[q.id] with none -> idx1 | some _r -> (idx1 - _r.name)[q.name := renamed(_r)],
           match idx0[q.id] with none -> idx2 | some _tup -> idx2[_tup.floor -= {|_tup|}][q.floor += {|renamed(_tup)|}]
+      else out <- {error: some(name_in_use), ids: ∅, row: none}
     'floor_removed':
       idx0, idx1, idx2 :=
         fold(on_floor, idx0, (_acc, _tup) -> _acc[_tup.id := cleared(_tup)]),
         fold(on_floor, idx1, (_acc, _tup) -> _acc[_tup.name := cleared(_tup)]),
         fold(on_floor, idx2, (_acc, _tup) -> _acc[_tup.floor -= {|_tup|}][none += {|cleared(_tup)|}])
-    'by_id': out <- {ids: ∅, row: idx0[q.id]}
-    'by_name': out <- {ids: ∅, row: idx1[q.name]}
-    'by_floor': out <- {ids: { a.id | a <- set(idx2[q.floor] ?? {||}) }, row: none}".
+    'by_id': out <- {error: none, ids: ∅, row: idx0[q.id]}
+    'by_name': out <- {error: none, ids: ∅, row: idx1[q.name]}
+    'by_floor': out <- {error: none, ids: { a.id | a <- set(idx2[q.floor] ?? {||}) }, row: none}".
   Proof. vm_compute. reflexivity. Qed.
 End Area.
 

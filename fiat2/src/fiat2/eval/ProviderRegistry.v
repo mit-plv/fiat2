@@ -1,15 +1,17 @@
 (* Inspired by: keycloak/keycloak model/infinispan/src/main/java/org/keycloak/models/cache/infinispan/entities/CachedRealm.java:301
-     @ dd4ae31d1b67c91a7f85f7c60df5c9718b111f0a; reads at .../infinispan/RealmAdapter.java:1572, :1579
+     @ dd4ae31d1b67c91a7f85f7c60df5c9718b111f0a; reads at .../infinispan/RealmAdapter.java:1572, :1579; the
+     alias check at model/jpa/.../jpa/RealmAdapter.java:1955
    Motivation: Keycloak caches each realm's required actions (the steps a user must complete at login, such
      as updating a password) for lookup by id or by alias, and rebuilds the cache as an admin adds, removes or
      renames them. The id is a database primary key, and the alias is meant to be unique too (the admin API
-     names required actions by it), but only add checks it, so a rename can duplicate it; here both are
-     declared keys, so every write is checked.
-   Patterns: unique-key check on insert; unique-key check on update; point lookup by a unique attribute;
-     update by a unique attribute; delete by a unique attribute; several indexes on one table; table
-     replaced by its indexes.
-   Expected: every key check and lookup is an index probe, every write maintains both indexes
-     incrementally, and the list is erased. *)
+     names required actions by it), but only add checks it, raising an error, so a rename can duplicate it;
+     here both are declared keys, so every write is checked, and an add duplicating an alias answers the
+     original's error message.
+   Patterns: unique-key check on insert; unique-key check on update; rejection with a reason; point lookup by a
+     unique attribute; update by a unique attribute; delete by a unique attribute; several indexes on one
+     table; table replaced by its indexes.
+   Expected: every key check and lookup is an index probe, the alias check behind the error too, every write
+     maintains both indexes incrementally, and the list is erased. *)
 
 Require Import fiat2.Language fiat2.Value fiat2.Interpret fiat2.TypeSystem fiat2.TypeSound fiat2.Utils fiat2.Invariant fiat2.constraint.Surface fiat2.constraint.KeyCheck
   fiat2.index.UniqueIndex fiat2.FlatmapForms fiat2.pipeline.Pipeline fiat2.eval.Run.
@@ -24,7 +26,11 @@ Definition row_ty := TRecord [("alias", TString); ("id", TString); ("name", TStr
 
 Definition query_ty := TRecord [("alias", TString); ("id", TString); ("name", TString); ("op", TString)].
 
-Definition Gstore : tenv := map.put map.empty "out" (TList (TOption row_ty)).
+Definition answer_ty := TRecord [("error", TOption TString); ("row", TOption row_ty)].
+
+Definition answer_fields := [("error", EAtom (ANone (Some TString))); ("row", EAtom (ANone (Some row_ty)))].
+
+Definition Gstore : tenv := map.put map.empty "out" (TList answer_ty).
 
 Definition Genv : tenv := map.put map.empty "queries" (TList query_ty).
 
@@ -52,26 +58,38 @@ Definition rename (l : expr) (t : option type) (id alias : expr) :=
 Definition remove (l : expr) (t : option type) (id : expr) :=
   flatmap_filter_list l "p" (EUnop ONot (id_is id)) "p" t t.
 
-Definition emit (e : expr) := SAssign "out" (EBinop OCons e (ELoc "out")) SSkip.
+Definition emit (f : string) (e : expr) := SAssign "out" (EBinop OCons (answer answer_fields f e) (ELoc "out")) SSkip.
+
+Definition alias_taken :=
+  EOptMatch (EFold (by_attr "alias" (field "alias")) (EAtom (ANone (Some row_ty))) "p" "found" (EUnop OSome (EVar "p")))
+    (EAtom (ABool false)) "_" (EAtom (ABool true)).
+
+Definition alias_exists := EUnop OSome (EAtom (AString "A Required Action Provider with given alias already exists.")).
 
 (* table providers : list {alias: string, id: string, name: string} where unique(id), unique(alias) in
    for q in queries:
      switch q.op:
-       'add':      providers := q{alias, id, name} :: providers
+       'add':
+         providers := q{alias, id, name} :: providers
+         otherwise if alias_taken then out <- {error: some('A Required Action Provider with given alias already exists.')}
        'rename':   providers := [if p.id == q.id then {alias: q.alias, id: p.id, name: p.name} else p | p <- providers]
        'remove':   providers := [p | p <- providers, p.id != q.id]
-       'by_id':    out <- fold([p | p <- providers, p.id == q.id], none, (found, p) -> some(p))
-       'by_alias': out <- fold([p | p <- providers, p.alias == q.alias], none, (found, p) -> some(p)) *)
+       'by_id':    out <- {row: fold([p | p <- providers, p.id == q.id], none, (found, p) -> some(p))}
+       'by_alias': out <- {row: fold([p | p <- providers, p.alias == q.alias], none, (found, p) -> some(p))}
+   where alias_taken = match fold([p | p <- providers, p.alias == q.alias], none, (found, p) -> some(p)) with
+                       none -> false | some _ -> true *)
 Definition source : scommand :=
   SLetConstrained "providers" row_ty
     [("_r", unique_cond "providers" ["id"] row_ty);
      ("_r", unique_cond "providers" ["alias"] row_ty)]
     (SForeach (EVar "queries") "q"
-       (SIf (op_is "add") (SAssign "providers" (EBinop OCons row_of_query (ELoc "providers")) SSkip)
+       (SIf (op_is "add")
+          (SAssign "providers" (EBinop OCons row_of_query (ELoc "providers"))
+             (SIf alias_taken (emit "error" alias_exists) SSkip))
        (SIf (op_is "rename") (SAssign "providers" (rename (ELoc "providers") None (field "id") (field "alias")) SSkip)
        (SIf (op_is "remove") (SAssign "providers" (remove (ELoc "providers") None (field "id")) SSkip)
-       (SIf (op_is "by_id") (emit (the (by_attr "id" (field "id"))))
-       (SIf (op_is "by_alias") (emit (the (by_attr "alias" (field "alias"))))
+       (SIf (op_is "by_id") (emit "row" (the (by_attr "id" (field "id"))))
+       (SIf (op_is "by_alias") (emit "row" (the (by_attr "alias" (field "alias"))))
           SSkip)))))).
 
 Definition rules : list rule :=
@@ -116,7 +134,9 @@ Definition update_into (tag attr : string) (deleted : expr) :=
 
 Definition dispatch (op : string) (c1 c2 : command) := CIf (op_is op) c1 c2.
 
-Definition emitted (e : expr) := CAssign "out" (EBinop OCons e (ELoc "out")).
+Definition emitted (f : string) (e : expr) := CAssign "out" (EBinop OCons (answer answer_fields f e) (ELoc "out")).
+
+Definition alias_taken_t := EOptMatch (EBinop OLookup (idx_at "idx1") (field "alias")) (EAtom (ABool false)) "_" (EAtom (ABool true)).
 
 (* let mut providers = {idx0 = unique_index(id), idx1 = unique_index(alias)} in
    for q in queries:
@@ -124,15 +144,17 @@ Definition emitted (e : expr) := CAssign "out" (EBinop OCons e (ELoc "out")).
        'add':
          if bag(idx0[q.id]) == {||} && bag(idx1[q.alias]) == {||} then
            let r = q{alias, id, name} in idx0, idx1 := idx0[r.id := r], idx1[r.alias := r]
+         else if alias_taken then out <- {error: some('A Required Action Provider with given alias already exists.')}
        'rename':
          if {| s | p <- bag(idx0[q.id]), s <- bag(idx1[q.alias]), s.id != q.id |} == {||} then
            idx0, idx1 :=
              match idx0[q.id] with none -> idx0 | some p -> idx0[p.id := renamed(p)],
              match idx0[q.id] with none -> idx1 | some p -> (idx1 - p.alias)[q.alias := renamed(p)]
        'remove':   idx0, idx1 := idx0 - q.id, match idx0[q.id] with none -> idx1 | some p -> idx1 - p.alias
-       'by_id':    out <- idx0[q.id]
-       'by_alias': out <- idx1[q.alias]
-   where renamed(p) = {alias: q.alias, id: p.id, name: p.name} *)
+       'by_id':    out <- {row: idx0[q.id]}
+       'by_alias': out <- {row: idx1[q.alias]}
+   where renamed(p) = {alias: q.alias, id: p.id, name: p.name},
+         alias_taken = match idx1[q.alias] with none -> false | some _ -> true *)
 Definition target : command :=
   CLetMut
     (ERecord [("idx", ERecord [("idx0", uniq_fold ["id"] (EAtom (ANil (Some row_ty))));
@@ -146,7 +168,7 @@ Definition target : command :=
              (CAssign "providers"
                 (ERecord [("idx", ERecord [("idx0", insert_into "idx0" "id");
                                            ("idx1", insert_into "idx1" "alias")])]))
-             CSkip)
+             (CIf alias_taken_t (emitted "error" alias_exists) CSkip))
        (dispatch "rename"
           (CIf alias_free
              (CAssign "providers"
@@ -156,8 +178,8 @@ Definition target : command :=
              CSkip)
        (dispatch "remove"
           (CAssign "providers" (ERecord [("idx", ERecord [("idx0", delete_id); ("idx1", delete_alias)])]))
-       (dispatch "by_id" (emitted (EBinop OLookup (idx_at "idx0") (field "id")))
-       (dispatch "by_alias" (emitted (EBinop OLookup (idx_at "idx1") (field "alias")))
+       (dispatch "by_id" (emitted "row" (EBinop OLookup (idx_at "idx0") (field "id")))
+       (dispatch "by_alias" (emitted "row" (EBinop OLookup (idx_at "idx1") (field "alias")))
           CSkip)))))).
 
 Example compiled : compile_anno Gstore Genv annotated = Success target.
@@ -178,7 +200,8 @@ Proof.
     apply tenv_wf_step; try apply tenv_wf_empty; apply type_wf_comp_sound; reflexivity.
 Qed.
 
-(* A run: duplicate ids and aliases are rejected on add and on rename, a rename to the alias a row already has
+(* A run: duplicate ids and aliases are rejected on add and on rename, only a duplicate alias on add with the
+   original's message, as the original checks nothing else; a rename to the alias a row already has
    is kept, a rename of a missing id changes nothing, and a removed alias can be taken again *)
 Definition q (op id alias name : string) :=
   vrec [("alias", vstr alias); ("id", vstr id); ("name", vstr name); ("op", vstr op)].
@@ -191,9 +214,13 @@ Definition run_queries :=
     q "by_alias" "" "w" ""; q "remove" "a1" "" ""; q "by_id" "a1" "" ""; q "add" "a3" "x" "N3";
     q "rename" "a3" "x" ""; q "by_alias" "" "x" ""; q "rename" "a9" "v" ""; q "by_id" "a2" "" "" ].
 
+Definition ans := vanswer [("error", vnone); ("row", vnone)].
+
+Definition row (id alias name : string) := ans "row" (VOption (Some (prov id alias name))).
+
 Definition expected :=
-  [ VOption (Some (prov "a1" "x" "N1")); vnone; VOption (Some (prov "a2" "w" "N2")); vnone;
-    VOption (Some (prov "a3" "x" "N3")); VOption (Some (prov "a2" "w" "N2")) ].
+  [ ans "error" (vsome "A Required Action Provider with given alias already exists."); row "a1" "x" "N1";
+    ans "row" vnone; row "a2" "w" "N2"; ans "row" vnone; row "a3" "x" "N3"; row "a2" "w" "N2" ].
 
 Example source_run : outputs (elab nil source) run_queries = expected.
 Proof. vm_compute. reflexivity. Qed.
