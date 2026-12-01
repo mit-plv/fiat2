@@ -89,30 +89,36 @@ End Window.
 
 Module Informer.
   Import InformerCache.
-  Definition ab : list abbrev := (idxs "items" "idx" 2 ++ [("removed", None, removed_ns)])%list.
+  Definition ab : list abbrev :=
+    (idxs "items" "idx" 3 ++ [("removed", None, removed_ns); ("uncounted", None, removed_count);
+                              ("of_namespace", None, by_attr "namespace" (field "namespace"))])%list.
   Example printed_source : print_scommand ab source =
 "table items : list {key: string, namespace: string, object: string} where unique(key) in
 for q in queries:
   switch q.op:
     'update': items := q{key, namespace, object} :: [o | o <- items, o.key != q.key]
     'delete': items := [o | o <- items, o.key != q.key]
-    'get': out <- {listed: {||}, row: fold([o | o <- items, o.key == q.key], none, (found, o) -> some(o))}
-    'by_namespace': out <- {listed: bag([o | o <- items, o.namespace == q.namespace]), row: none}".
+    'get': out <- {count: 0, listed: {||}, row: fold([o | o <- items, o.key == q.key], none, (found, o) -> some(o))}
+    'by_namespace': out <- {count: 0, listed: bag(of_namespace), row: none}
+    'count': out <- {count: len(of_namespace), listed: {||}, row: none}".
   Proof. vm_compute. reflexivity. Qed.
   Example printed_target : print_command ab target =
-"let mut items = {idx0 = unique_index(key), idx1 = bag_index(namespace)} in
+"let mut items = {idx0 = unique_index(key), idx1 = bag_index(namespace), idx2 = count_index(namespace)} in
 for q in queries:
   switch q.op:
     'update':
-      idx0, idx1 :=
+      idx0, idx1, idx2 :=
         idx0[q.key := q{key, namespace, object}],
-        removed[q.namespace += {|q{key, namespace, object}|}]
+        removed[q.namespace += {|q{key, namespace, object}|}],
+        uncounted[q.namespace += 1]
     'delete':
-      idx0, idx1 :=
+      idx0, idx1, idx2 :=
         idx0 - q.key,
-        removed
-    'get': out <- {listed: {||}, row: idx0[q.key]}
-    'by_namespace': out <- {listed: idx1[q.namespace] ?? {||}, row: none}".
+        removed,
+        uncounted
+    'get': out <- {count: 0, listed: {||}, row: idx0[q.key]}
+    'by_namespace': out <- {count: 0, listed: idx1[q.namespace] ?? {||}, row: none}
+    'count': out <- {count: idx2[q.namespace] ?? 0, listed: {||}, row: none}".
   Proof. vm_compute. reflexivity. Qed.
 End Informer.
 
