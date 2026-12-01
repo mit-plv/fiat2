@@ -4,7 +4,8 @@
      to 150,000 pods (kubernetes/website docs/setup/best-practices/cluster-large.md), so that controllers read
      them by key or by namespace without asking the API server. The key is unique since it keys the map. The
      indexes are maintained by hand, which has left a deleted object in an index (kubernetes/kubernetes#43566)
-     and kept emptied sets forever (kubernetes/kubernetes#84959); here they are proved to be those of the table.
+     and kept emptied sets forever (kubernetes/kubernetes#84959); here each index is proved to equal, after
+     every write, the one built from the table, so it holds no deleted object and no empty set.
    Patterns: upsert by a unique attribute; point lookup by a unique attribute; group lookup by an attribute;
      delete by a unique attribute; several indexes on one table; table replaced by its indexes.
    Expected: every lookup is an index probe, every write maintains both indexes incrementally, dropping a
