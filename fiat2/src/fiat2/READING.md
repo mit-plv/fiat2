@@ -205,10 +205,9 @@ All examples use CreateIdxs, FoldCons, AnnotateCollection and PushDownCollection
 | ProviderRegistry | Uniq id, Uniq alias | UniqUpdate, UniqDelete, UniqCrossDelete, UniqLookup, UniqRead |
 | AreaRegistry | Uniq id, Uniq name, Dict floor | + UniqUpdateWhere, DictDelete, DictRemove, DictUpdate, SetFilterBag, DictLookup, DictRead |
 | InformerCache | Uniq key, Dict namespace, Count namespace | UniqDelete, UniqCrossDelete, DictDelete, DictRemove, CountKeyDelete, lookups, reads |
-| EntityRegistry | 1 + 5 indexes, a foreign key | KeyRecord, UniqUpdate(Where), UniqDelete(Where), UniqCrossDelete, Dict*, SetFilterBag, SplitAnd, lookups, reads |
+| EntityRegistry | 1 + 2 + 5 indexes, two foreign keys | KeyRecord, UniqUpdate(Where), UniqDelete(Where), UniqCrossDelete, Dict*, SetFilterBag, SplitAnd, lookups, reads |
 | WindowStore | Range start | RangeWrite, RangeLookup, DictRead |
 | FuzzySearch | Uniq id, Tri title | UniqDelete, TriDelete, TriLookup, UniqLookup, UniqRead, TriRead |
-| TargetResolution | 2 + 3 indexes, a foreign key | UniqUpdate, UniqDelete, DictRemove, DictUpdate, SetFilterBag, lookups, reads |
 | UserSearch | Uniq id, Tri name | UniqDelete, TriDelete, TriContains, SetFilterBag, UniqLookup, UniqScan, reads |
 | DelayingQueue | Uniq data, Range ready_at | UniqUpdate, UniqCrossDelete, DictUpdate, RangeWrite, UniqDeleteWhere, MinKey, RangeLookup, UniqLookup, reads |
 | InFlightRequests | Uniq id, List node, Count node, Count total | UniqDelete, UniqDeleteWhere, ListDelete, ListRemove, CountDelete, CountKeyDelete, CountSub, CountLookup, UniqLookup, ListLookup, reads |
@@ -228,7 +227,6 @@ Every example lists its rules in the same shape:
 |---|---|
 | AreaRegistry | the name stands for HA's normalized name |
 | EntityRegistry | labels and config subentries left out |
-| TargetResolution | child devices, floors, labels, hidden entities and categories left out |
 | FuzzySearch | whole-word similarity only, blanks as the only separator, exact threshold 3/10, no ranking |
 | UserSearch | no case folding, no id order |
 | WindowStore | exclusive upper bound; records with the same start and key in order of value, not of put |

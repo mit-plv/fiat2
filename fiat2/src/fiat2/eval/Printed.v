@@ -1,7 +1,7 @@
 Require Import fiat2.Language fiat2.eval.Print.
 Require fiat2.eval.InFlightRequests fiat2.eval.WindowStore fiat2.eval.InformerCache fiat2.eval.ProviderRegistry
   fiat2.eval.AreaRegistry fiat2.eval.DelayingQueue fiat2.eval.MarkerGrid fiat2.eval.FuzzySearch fiat2.eval.UserSearch
-  fiat2.eval.TargetResolution fiat2.eval.EntityRegistry.
+  fiat2.eval.EntityRegistry.
 From Stdlib Require Import String List Ascii.
 Import ListNotations.
 Open Scope string_scope.
@@ -342,89 +342,47 @@ for q in queries:
   Proof. vm_compute. reflexivity. Qed.
 End User.
 
-Module Target.
-  Import TargetResolution.
-  Definition ab : list abbrev := (idxs "devices" "dv" 2 ++ idxs "entities" "en" 3 ++ [("moved", Some "e", moved_entity)])%list.
-  Example printed_source : print_scommand ab source =
-"table devices : list {area_id: option string, id: string} where unique(id) in
-table entities : list {area_id: option string, device_id: option string, entity_id: string} where unique(entity_id), device_id -> devices.id in
-for q in queries:
-  switch q.op:
-    'add_device': devices := {area_id: q.area_id, id: q.device} :: devices
-    'move_device': devices := [if d.id == q.device then {area_id: q.area_id, id: d.id} else d | d <- devices]
-    'add_entity': entities := q{area_id, device_id, entity_id} :: entities
-    'move_entity': entities := [if e.entity_id == q.entity_id then moved(e) else e | e <- entities]
-    'remove_entity': entities := [e | e <- entities, e.entity_id != q.entity_id]
-    'in_area': out <- set([e.entity_id | e <- [e | e <- entities, e.area_id == q.area_id]]) ∪ set([e.entity_id | d <- [d | d <- devices, d.area_id == q.area_id], e <- [e | e <- entities, e.device_id == some(d.id)], e.area_id == none])".
-  Proof. vm_compute. reflexivity. Qed.
-  Example printed_target : print_command ab target =
-"let mut devices = {idx0 = unique_index(id), idx1 = bag_index(area_id)} in
-let mut entities = {idx0 = unique_index(entity_id), idx1 = bag_index(device_id), idx2 = bag_index(area_id)} in
-for q in queries:
-  switch q.op:
-    'add_device':
-      if bag(dv0[q.device]) == {||} then
-        dv0, dv1 :=
-          dv0[q.device := {area_id: q.area_id, id: q.device}],
-          dv1[q.area_id += {|{area_id: q.area_id, id: q.device}|}]
-    'move_device':
-      dv0, dv1 :=
-        match dv0[q.device] with none -> dv0 | some _r -> dv0[_r.id := {area_id: q.area_id, id: _r.id}],
-        match dv0[q.device] with none -> dv1 | some _tup -> dv1[_tup.area_id -= {|_tup|}][q.area_id += {|{area_id: q.area_id, id: _tup.id}|}]
-    'add_entity':
-      if bag(en0[q.entity_id]) == {||} && (match q.device_id with none -> true | some _k -> bag(dv0[_k]) != {||}) then
-        en0, en1, en2 :=
-          en0[q.entity_id := q{area_id, device_id, entity_id}],
-          en1[q.device_id += {|q{area_id, device_id, entity_id}|}],
-          en2[q.area_id += {|q{area_id, device_id, entity_id}|}]
-    'move_entity':
-      en0, en1, en2 :=
-        match en0[q.entity_id] with none -> en0 | some _r -> en0[_r.entity_id := moved(_r)],
-        match en0[q.entity_id] with none -> en1 | some _tup -> en1[_tup.device_id: {|_tup|} ~> {|moved(_tup)|}],
-        match en0[q.entity_id] with none -> en2 | some _tup -> en2[_tup.area_id -= {|_tup|}][q.area_id += {|moved(_tup)|}]
-    'remove_entity':
-      en0, en1, en2 :=
-        en0 - q.entity_id,
-        match en0[q.entity_id] with none -> en1 | some _tup -> en1[_tup.device_id -= {|_tup|}],
-        match en0[q.entity_id] with none -> en2 | some _tup -> en2[_tup.area_id -= {|_tup|}]
-    'in_area': out <- { e.entity_id | e <- set(en2[q.area_id] ?? {||}) } ∪ { e.entity_id | d <- set(dv1[q.area_id] ?? {||}), e <- set(en1[some(d.id)] ?? {||}), e.area_id == none }".
-  Proof. vm_compute. reflexivity. Qed.
-End Target.
-
 Module Entity.
   Import EntityRegistry.
-  Definition ab : list abbrev := (idxs "config_entries" "cf" 1 ++ idxs "entities" "en" 5 ++
+  Definition ab : list abbrev := (idxs "config_entries" "cf" 1 ++ idxs "devices" "dv" 2 ++ idxs "entities" "en" 5 ++
                      [("moved", Some "e", moved); ("cleared", Some "e", cleared); ("cleared", Some "e", with_area (EAtom (ANone None))); ("of_entry", None, of_entry);
                       ("in_area", None, in_area); ("unplugged", Some "e", unplugged);
                       ("unplugged", Some "e", with_device (EAtom (ANone None))); ("on_device", None, on_device);
                       ("of_device_entry", None, of_device_entry); ("registered", None, registered);
-                      ("registered", None, registered_t); ("taken", None, taken); ("taken", None, taken_t)])%list.
+                      ("registered", None, registered_t); ("taken", None, taken); ("taken", None, taken_t);
+                      ("entry_missing", None, entry_missing); ("entry_missing", None, entry_missing_t)])%list.
   Example printed_source : print_scommand ab source =
 "table config_entries : list {domain: string, id: string} where unique(id) in
-table entities : list {area_id: option string, config_entry_id: option string, device_id: option string, domain: string, entity_id: string, platform: string, unique_id: string} where unique(entity_id), unique(domain, platform, unique_id), config_entry_id -> config_entries.id in
+table devices : list {area_id: option string, id: string} where unique(id) in
+table entities : list {area_id: option string, config_entry_id: option string, device_id: option string, domain: string, entity_id: string, platform: string, unique_id: string} where unique(entity_id), unique(domain, platform, unique_id), config_entry_id -> config_entries.id, device_id -> devices.id in
 for q in queries:
   switch q.op:
     'add_config_entry': config_entries := {domain: q.entry_domain, id: q.entry_id} :: config_entries
     'remove_config_entry':
       entities := [e | e <- entities, e.config_entry_id != some(q.entry_id)];
       config_entries := [c | c <- config_entries, c.id != q.entry_id]
+    'add_device': devices := {area_id: q.area_id, id: q.device} :: devices
+    'move_device': devices := [if d.id == q.device then {area_id: q.area_id, id: d.id} else d | d <- devices]
     'create':
       entities := q{area_id, config_entry_id, device_id, domain, entity_id, platform, unique_id} :: entities
-      otherwise out <- match registered with none -> {error: some(if taken then 'Entity with this ID is already registered' else 'Can't link entity to unknown config entry'), id: none, ids: ∅, row: none} | some _id -> {error: none, id: some(_id), ids: ∅, row: none}
+      otherwise out <- match registered with none -> {error: some(if taken then 'Entity with this ID is already registered' else if entry_missing then 'Can't link entity to unknown config entry ' ++ (q.config_entry_id ?? '') else 'Device ' ++ (q.device_id ?? '') ++ ' does not exist'), id: none, ids: ∅, row: none} | some _id -> {error: none, id: some(_id), ids: ∅, row: none}
     'update': entities := [if e.entity_id == q.entity_id then moved(e) else e | e <- entities]
     'remove': entities := [e | e <- entities, e.entity_id != q.entity_id]
     'area_removed': entities := [if e.area_id == q.area_id then cleared(e) else e | e <- entities]
     'device_removed':
-      entities := [e | e <- entities, !(e.device_id == q.device_id && e.config_entry_id == q.config_entry_id)];
-      entities := [if e.device_id == q.device_id then unplugged(e) else e | e <- entities]
+      entities := [e | e <- entities, !(e.device_id == some(q.device) && e.config_entry_id == q.config_entry_id)];
+      entities := [if e.device_id == some(q.device) then unplugged(e) else e | e <- entities];
+      devices := [d | d <- devices, d.id != q.device]
     'by_entity_id': out <- {error: none, id: none, ids: ∅, row: fold([e | e <- entities, e.entity_id == q.entity_id], none, (found, e) -> some(e))}
     'by_triple': out <- {error: none, id: fold([e | e <- entities, e.domain == q.domain && e.platform == q.platform && e.unique_id == q.unique_id], none, (found, e) -> some(e.entity_id)), ids: ∅, row: none}
     'by_config_entry': out <- {error: none, id: none, ids: set([e.entity_id | e <- [e | e <- entities, e.config_entry_id == q.config_entry_id]]), row: none}
     'by_device': out <- {error: none, id: none, ids: set([e.entity_id | e <- [e | e <- entities, e.device_id == q.device_id]]), row: none}
-    'by_area': out <- {error: none, id: none, ids: set([e.entity_id | e <- [e | e <- entities, e.area_id == q.area_id]]), row: none}".
+    'by_area': out <- {error: none, id: none, ids: set([e.entity_id | e <- [e | e <- entities, e.area_id == q.area_id]]), row: none}
+    'target_area': out <- {error: none, id: none, ids: set([e.entity_id | e <- [e | e <- entities, e.area_id == q.area_id]]) ∪ set([e.entity_id | d <- [d | d <- devices, d.area_id == q.area_id], e <- [e | e <- entities, e.device_id == some(d.id)], e.area_id == none]), row: none}".
   Proof. vm_compute. reflexivity. Qed.
   Example printed_target : print_command ab target =
 "let mut config_entries = {idx0 = unique_index(id)} in
+let mut devices = {idx0 = unique_index(id), idx1 = bag_index(area_id)} in
 let mut entities = {idx0 = unique_index(entity_id), idx1 = unique_index(domain, platform, unique_id), idx2 = bag_index(config_entry_id), idx3 = bag_index(device_id), idx4 = bag_index(area_id)} in
 for q in queries:
   switch q.op:
@@ -437,15 +395,24 @@ for q in queries:
         fold(of_entry, en3, (_acc, _tup) -> _acc[_tup.device_id -= {|_tup|}]),
         fold(of_entry, en4, (_acc, _tup) -> _acc[_tup.area_id -= {|_tup|}]);
       if (en2[some(q.entry_id)] ?? {||}) == {||} then cf0 := cf0 - q.entry_id
+    'add_device':
+      if bag(dv0[q.device]) == {||} then
+        dv0, dv1 :=
+          dv0[q.device := {area_id: q.area_id, id: q.device}],
+          dv1[q.area_id += {|{area_id: q.area_id, id: q.device}|}]
+    'move_device':
+      dv0, dv1 :=
+        match dv0[q.device] with none -> dv0 | some _r -> dv0[_r.id := {area_id: q.area_id, id: _r.id}],
+        match dv0[q.device] with none -> dv1 | some _tup -> dv1[_tup.area_id -= {|_tup|}][q.area_id += {|{area_id: q.area_id, id: _tup.id}|}]
     'create':
-      if bag(en0[q.entity_id]) == {||} && bag(en1[q{domain, platform, unique_id}]) == {||} && (match q.config_entry_id with none -> true | some _k -> bag(cf0[_k]) != {||}) then
+      if bag(en0[q.entity_id]) == {||} && bag(en1[q{domain, platform, unique_id}]) == {||} && (match q.config_entry_id with none -> true | some _k -> bag(cf0[_k]) != {||}) && (match q.device_id with none -> true | some _k -> bag(dv0[_k]) != {||}) then
         en0, en1, en2, en3, en4 :=
           en0[q.entity_id := q{area_id, config_entry_id, device_id, domain, entity_id, platform, unique_id}],
           en1[q{domain, platform, unique_id} := q{area_id, config_entry_id, device_id, domain, entity_id, platform, unique_id}],
           en2[q.config_entry_id += {|q{area_id, config_entry_id, device_id, domain, entity_id, platform, unique_id}|}],
           en3[q.device_id += {|q{area_id, config_entry_id, device_id, domain, entity_id, platform, unique_id}|}],
           en4[q.area_id += {|q{area_id, config_entry_id, device_id, domain, entity_id, platform, unique_id}|}]
-      else out <- match registered with none -> {error: some(if taken then 'Entity with this ID is already registered' else 'Can't link entity to unknown config entry'), id: none, ids: ∅, row: none} | some _id -> {error: none, id: some(_id), ids: ∅, row: none}
+      else out <- match registered with none -> {error: some(if taken then 'Entity with this ID is already registered' else if entry_missing then 'Can't link entity to unknown config entry ' ++ (q.config_entry_id ?? '') else 'Device ' ++ (q.device_id ?? '') ++ ' does not exist'), id: none, ids: ∅, row: none} | some _id -> {error: none, id: some(_id), ids: ∅, row: none}
     'update':
       en0, en1, en2, en3, en4 :=
         match en0[q.entity_id] with none -> en0 | some _r -> en0[_r.entity_id := moved(_r)],
@@ -479,11 +446,16 @@ for q in queries:
         fold(on_device, en1, (_acc, _tup) -> _acc[_tup{domain, platform, unique_id} := unplugged(_tup)]),
         fold(on_device, en2, (_acc, _tup) -> _acc[_tup.config_entry_id: {|_tup|} ~> {|unplugged(_tup)|}]),
         fold(on_device, en3, (_acc, _tup) -> _acc[_tup.device_id -= {|_tup|}][none += {|unplugged(_tup)|}]),
-        fold(on_device, en4, (_acc, _tup) -> _acc[_tup.area_id: {|_tup|} ~> {|unplugged(_tup)|}])
+        fold(on_device, en4, (_acc, _tup) -> _acc[_tup.area_id: {|_tup|} ~> {|unplugged(_tup)|}]);
+      if (en3[some(q.device)] ?? {||}) == {||} then
+        dv0, dv1 :=
+          dv0 - q.device,
+          match dv0[q.device] with none -> dv1 | some _tup -> dv1[_tup.area_id -= {|_tup|}]
     'by_entity_id': out <- {error: none, id: none, ids: ∅, row: en0[q.entity_id]}
     'by_triple': out <- {error: none, id: registered, ids: ∅, row: none}
     'by_config_entry': out <- {error: none, id: none, ids: { e.entity_id | e <- set(en2[q.config_entry_id] ?? {||}) }, row: none}
     'by_device': out <- {error: none, id: none, ids: { e.entity_id | e <- set(en3[q.device_id] ?? {||}) }, row: none}
-    'by_area': out <- {error: none, id: none, ids: { e.entity_id | e <- set(en4[q.area_id] ?? {||}) }, row: none}".
+    'by_area': out <- {error: none, id: none, ids: { e.entity_id | e <- set(en4[q.area_id] ?? {||}) }, row: none}
+    'target_area': out <- {error: none, id: none, ids: { e.entity_id | e <- set(en4[q.area_id] ?? {||}) } ∪ { e.entity_id | d <- set(dv1[q.area_id] ?? {||}), e <- set(en3[some(d.id)] ?? {||}), e.area_id == none }, row: none}".
   Proof. vm_compute. reflexivity. Qed.
 End Entity.
