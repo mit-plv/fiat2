@@ -1,20 +1,10 @@
 (* Inspired by: home-assistant/core homeassistant/helpers/entity_registry.py:982 @ e751cd2b
-   Motivation: the registry of the entities in a home keeps them in a dict by entity id, plus an index from
-     each (domain, platform, unique id) to its entity, and indexes from each config entry, device, area and
-     label to its entities, all maintained by hand on every write (:1015, :1035). Writes are create (:1443),
-     which returns the entity already registered under the same triple if there is one, update by entity id
-     (:2045), here of the area, and remove by entity id (:1651). When a config entry is removed, every entity
-     of it is removed (:2449), and when an area is removed, every entity in it has its area cleared (:2507),
-     each a loop of writes by entity id over the entities read by the attribute, written here as the one write
-     by that attribute that the loop computes. When a device is removed, each entity of it is removed if its
-     config entry is the device's, and otherwise left without a device (:1709-1726), written here as the
-     delete by device and config entry, then the clearing of the device in the entities of it left. Reads are
-     by entity id, by triple (:1264), by config entry (:1108), by device (:1074) and by area (:1121). Here the
-     entity id and the triple are declared keys, and the config entries are a table of their own, keyed by id,
-     to which an entity's config entry, if set, is declared a foreign key; removing an entry removes its
-     entities first, so that the foreign key holds after each write. Labels, which put an entity under each of
-     its labels as the trigram index puts an entry under each of its trigrams, are left out, as is the config
-     subentry that the removal of a device also compares.
+   Motivation: Home Assistant's entity registry records every entity of a home (a light, a sensor, ...) with
+     the config entry (the integration instance), device and area it belongs to, for lookup by entity id, by
+     (domain, platform, unique id) and by each of the three; removing a config entry removes its entities, and
+     removing a device or an area removes or detaches its entities. The original enforces all three constraints:
+     entity ids are generated free and renames are checked, create returns the entity already registered under
+     the same triple, and an entity may only link to an existing config entry.
    Patterns: unique-key check on insert; foreign-key check on insert; key on several attributes; point
      lookup by a unique attribute; group lookup by an attribute; update by a unique attribute; update by an
      attribute; delete by a unique attribute; delete by an attribute; delete by an attribute and a further
