@@ -2,16 +2,18 @@
    Motivation: Home Assistant's entity registry records every entity of a home (a light, a sensor, ...) with
      the config entry (the integration instance), device and area it belongs to, for lookup by entity id, by
      (domain, platform, unique id) and by each of the three; removing a config entry removes its entities, and
-     removing a device or an area removes or detaches its entities. The original enforces all three constraints:
-     entity ids are generated free and renames are checked, create returns the entity already registered under
-     the same triple, and an entity may only link to an existing config entry.
-   Patterns: unique-key check on insert; foreign-key check on insert; key on several attributes; point
-     lookup by a unique attribute; group lookup by an attribute; update by a unique attribute; update by an
-     attribute; delete by a unique attribute; delete by an attribute; delete by an attribute and a further
-     condition; delete with cascade; several indexes on one table; table replaced by its indexes.
-   Expected: every key check, foreign-key check and lookup is an index probe, the delete by device and
-     config entry filters the device's bucket, every write maintains all six indexes incrementally, and both
-     lists are erased. *)
+     removing a device or an area removes or detaches its entities. The search behind the UI's list of related
+     items collects the ids of the entities of a config entry, device or area into a set. The original enforces
+     all three constraints: entity ids are generated free and renames are checked, create returns the entity
+     already registered under the same triple, and an entity may only link to an existing config entry; here a
+     create breaking one answers that entity, or the original's error.
+   Patterns: unique-key check on insert; foreign-key check on insert; rejection with a reason; key on several
+     attributes; point lookup by a unique attribute; group lookup by an attribute; update by a unique attribute;
+     update by an attribute; delete by a unique attribute; delete by an attribute; delete by an attribute and a
+     further condition; delete with cascade; several indexes on one table; table replaced by its indexes.
+   Expected: every key check, foreign-key check and lookup is an index probe, those giving the reason for a
+     rejection too, the delete by device and config entry filters the device's bucket, every write maintains
+     all six indexes incrementally, and both lists are erased. *)
 
 Require Import fiat2.Language fiat2.Value fiat2.Interpret fiat2.TypeSystem fiat2.TypeSound fiat2.Utils fiat2.Invariant fiat2.constraint.Surface fiat2.constraint.KeyCheck
   fiat2.index.UniqueIndex fiat2.index.DictIndex fiat2.index.Cleanup fiat2.FlatmapForms fiat2.KeyForms fiat2.pipeline.Pipeline fiat2.eval.Run.
@@ -35,10 +37,12 @@ Definition query_ty :=
            ("domain", TString); ("entity_id", TString); ("entry_domain", TString); ("entry_id", TString);
            ("op", TString); ("platform", TString); ("unique_id", TString)].
 
-Definition answer_ty := TRecord [("id", TOption TString); ("listed", TBag row_ty); ("row", TOption row_ty)].
+Definition answer_ty :=
+  TRecord [("error", TOption TString); ("id", TOption TString); ("ids", TSet TString); ("row", TOption row_ty)].
 
 Definition answer_fields :=
-  [("id", EAtom (ANone (Some TString))); ("listed", EAtom (AEmptyBag (Some row_ty))); ("row", EAtom (ANone (Some row_ty)))].
+  [("error", EAtom (ANone (Some TString))); ("id", EAtom (ANone (Some TString))); ("ids", EAtom (AEmptySet (Some TString)));
+   ("row", EAtom (ANone (Some row_ty)))].
 
 Definition Gstore : tenv := map.put map.empty "out" (TList answer_ty).
 
@@ -58,6 +62,8 @@ Definition attr_is (attr : string) (k : expr) := EBinop OEq (EAccess (EVar "e") 
 Definition by_attr (attr : string) (k : expr) := flatmap_filter_list (ELoc "entities") "e" (attr_is attr k) "e" None None.
 
 Definition the (l : expr) (r : expr) := EFold l (EAtom (ANone None)) "e" "found" (EUnop OSome r).
+
+Definition the_of (t : type) (l : expr) (r : expr) := EFold l (EAtom (ANone (Some t))) "e" "found" (EUnop OSome r).
 
 Definition remove_where (attr : string) (k : expr) :=
   flatmap_filter_list (ELoc "entities") "e" (EUnop ONot (attr_is attr k)) "e" None None.
@@ -79,6 +85,9 @@ Definition remove_of_device :=
 
 Definition emit (f : string) (e : expr) := SAssign "out" (EBinop OCons (answer answer_fields f e) (ELoc "out")) SSkip.
 
+Definition ids_by (attr : string) :=
+  EUnop OSetOfList (EFlatmap LikeList (by_attr attr (field attr)) "e" (EBinop OCons (EAccess (EVar "e") "entity_id") (EAtom (ANil None)))).
+
 Definition entry_of_query := ERecord [("domain", field "entry_domain"); ("id", field "entry_id")].
 
 Definition triple := ["domain"; "platform"; "unique_id"].
@@ -88,6 +97,22 @@ Definition by_triple :=
     (EBinop OAnd (attr_is "domain" (field "domain"))
        (EBinop OAnd (attr_is "platform" (field "platform")) (attr_is "unique_id" (field "unique_id"))))
     "e" None None.
+
+Definition is_some (e : expr) := EOptMatch e (EAtom (ABool false)) "_" (EAtom (ABool true)).
+
+Definition rejection (registered taken : expr) :=
+  EOptMatch registered
+    (answer answer_fields "error"
+       (EUnop OSome
+          (EIf taken (EAtom (AString "Entity with this ID is already registered"))
+             (EAtom (AString "Can't link entity to unknown config entry")))))
+    "_id" (answer answer_fields "id" (EUnop OSome (EVar "_id"))).
+
+Definition registered := the_of TString by_triple (EAccess (EVar "e") "entity_id").
+
+Definition taken := is_some (the_of row_ty (by_attr "entity_id" (field "entity_id")) (EVar "e")).
+
+Definition rejected := rejection registered taken.
 
 Definition remove_entry :=
   flatmap_filter_list (ELoc "config_entries") "c" (EUnop ONot (EBinop OEq (EAccess (EVar "c") "id") (field "entry_id")))
@@ -103,7 +128,12 @@ Definition remove_entry :=
        'remove_config_entry':
          entities := [e | e <- entities, e.config_entry_id != some(q.entry_id)];
          config_entries := [c | c <- config_entries, c.id != q.entry_id]
-       'create':          entities := q{area_id, config_entry_id, device_id, domain, entity_id, platform, unique_id} :: entities
+       'create':
+         entities := q{area_id, config_entry_id, device_id, domain, entity_id, platform, unique_id} :: entities
+         otherwise out <- match registered with
+                          | none -> {error: some(if taken then 'Entity with this ID is already registered'
+                                                 else 'Can't link entity to unknown config entry')}
+                          | some i -> {id: some(i)}
        'update':          entities := [if e.entity_id == q.entity_id then {e with area_id: q.area_id} else e | e <- entities]
        'remove':          entities := [e | e <- entities, e.entity_id != q.entity_id]
        'area_removed':    entities := [if e.area_id == q.area_id then {e with area_id: none} else e | e <- entities]
@@ -114,9 +144,13 @@ Definition remove_entry :=
        'by_triple':
          out <- {id: fold([e | e <- entities, e.domain == q.domain && e.platform == q.platform && e.unique_id == q.unique_id],
                           none, (found, e) -> some(e.entity_id))}
-       'by_config_entry': out <- {listed: bag([e | e <- entities, e.config_entry_id == q.config_entry_id])}
-       'by_device':       out <- {listed: bag([e | e <- entities, e.device_id == q.device_id])}
-       'by_area':         out <- {listed: bag([e | e <- entities, e.area_id == q.area_id])} *)
+       'by_config_entry': out <- {ids: set([e.entity_id | e <- [e | e <- entities, e.config_entry_id == q.config_entry_id]])}
+       'by_device':       out <- {ids: set([e.entity_id | e <- [e | e <- entities, e.device_id == q.device_id]])}
+       'by_area':         out <- {ids: set([e.entity_id | e <- [e | e <- entities, e.area_id == q.area_id]])}
+   where registered = fold([e | e <- entities, e.domain == q.domain && e.platform == q.platform && e.unique_id == q.unique_id],
+                           none, (found, e) -> some(e.entity_id)),
+         taken = match fold([e | e <- entities, e.entity_id == q.entity_id], none, (found, e) -> some(e)) with
+                 none -> false | some _ -> true *)
 Definition source : scommand :=
   SLetConstrained "config_entries" entry_ty [("_r", unique_cond "config_entries" ["id"] entry_ty)]
   (SLetConstrained "entities" row_ty
@@ -129,7 +163,9 @@ Definition source : scommand :=
        (SIf (op_is "remove_config_entry")
           (SSeq (SAssign "entities" (remove_where "config_entry_id" (EUnop OSome (field "entry_id"))) SSkip)
              (SAssign "config_entries" remove_entry SSkip))
-       (SIf (op_is "create") (SAssign "entities" (EBinop OCons row_of_query (ELoc "entities")) SSkip)
+       (SIf (op_is "create")
+          (SAssign "entities" (EBinop OCons row_of_query (ELoc "entities"))
+             (SAssign "out" (EBinop OCons rejected (ELoc "out")) SSkip))
        (SIf (op_is "update")
           (SAssign "entities" (update_where "entity_id" (field "entity_id") (with_area (field "area_id"))) SSkip)
        (SIf (op_is "remove") (SAssign "entities" (remove_where "entity_id" (field "entity_id")) SSkip)
@@ -140,9 +176,9 @@ Definition source : scommand :=
              (SAssign "entities" (update_where "device_id" (field "device_id") (with_device (EAtom (ANone None)))) SSkip))
        (SIf (op_is "by_entity_id") (emit "row" (the (by_attr "entity_id" (field "entity_id")) (EVar "e")))
        (SIf (op_is "by_triple") (emit "id" (the by_triple (EAccess (EVar "e") "entity_id")))
-       (SIf (op_is "by_config_entry") (emit "listed" (EUnop OBagOfList (by_attr "config_entry_id" (field "config_entry_id"))))
-       (SIf (op_is "by_device") (emit "listed" (EUnop OBagOfList (by_attr "device_id" (field "device_id"))))
-       (SIf (op_is "by_area") (emit "listed" (EUnop OBagOfList (by_attr "area_id" (field "area_id"))))
+       (SIf (op_is "by_config_entry") (emit "ids" (ids_by "config_entry_id"))
+       (SIf (op_is "by_device") (emit "ids" (ids_by "device_id"))
+       (SIf (op_is "by_area") (emit "ids" (ids_by "area_id"))
           SSkip)))))))))))))).
 
 Definition rules : list rule :=
@@ -150,7 +186,7 @@ Definition rules : list rule :=
     CreateIdxs "entities"
       [UniqIdx ["entity_id"]; UniqIdx triple; DictIdx "config_entry_id"; DictIdx "device_id"; DictIdx "area_id"];
     UniqUpdate; UniqUpdateWhere; FoldCons; UniqDelete; UniqCrossDelete; UniqDeleteWhere; DictDelete; DictRemove;
-    DictUpdate; AnnotateCollection; PushDownCollection; SplitAnd; UniqLookup; DictLookup; UniqRead; DictRead ].
+    DictUpdate; AnnotateCollection; PushDownCollection; SetFilterBag; SplitAnd; UniqLookup; DictLookup; UniqRead; DictRead ].
 
 Definition annotated := {| program := source; passes := rules; erasures := [("config_entries", "tbl"); ("entities", "tbl")] |}.
 
@@ -229,6 +265,17 @@ Definition dispatch (op : string) (c1 c2 : command) := CIf (op_is op) c1 c2.
 
 Definition emitted (f : string) (e : expr) := CAssign "out" (EBinop OCons (answer answer_fields f e) (ELoc "out")).
 
+Definition registered_t :=
+  EOptMatch (EBinop OLookup (idx_at "idx1") (key_at triple (EVar "q"))) (EAtom (ANone (Some TString))) "e"
+    (EUnop OSome (EAccess (EVar "e") "entity_id")).
+
+Definition taken_t := is_some (EBinop OLookup (idx_at "idx0") (field "entity_id")).
+
+Definition rejected_t := rejection registered_t taken_t.
+
+Definition ids_in (tag attr : string) :=
+  flatmap_proj_set (EUnop OSetOfBag (bucket tag (field attr))) "e" (EAccess (EVar "e") "entity_id") (Some TString).
+
 Definition write (i0 i1 i2 i3 i4 : expr) :=
   CAssign "entities" (ERecord [("idx", ERecord [("idx0", i0); ("idx1", i1); ("idx2", i2); ("idx3", i3); ("idx4", i4)])]).
 
@@ -254,6 +301,10 @@ Definition write (i0 i1 i2 i3 i4 : expr) :=
            en0, en1, en2, en3, en4 :=
              en0[r.entity_id := r], en1[key(r) := r], en2[r.config_entry_id += {|r|}], en3[r.device_id += {|r|}],
              en4[r.area_id += {|r|}]
+         else out <- match registered with
+                     | none -> {error: some(if taken then 'Entity with this ID is already registered'
+                                            else 'Can't link entity to unknown config entry')}
+                     | some i -> {id: some(i)}
        'update':
          en0, en1, en2, en3, en4 :=
            match en0[q.entity_id] with none -> en0 | some e -> en0[e.entity_id := moved(e)],
@@ -290,14 +341,16 @@ Definition write (i0 i1 i2 i3 i4 : expr) :=
            fold(on_device, en4, (d, e) -> d[e.area_id: {|e|} ~> {|unplugged(e)|}])
        'by_entity_id':    out <- {row: en0[q.entity_id]}
        'by_triple':       out <- {id: match en1[key(q)] with none -> none | some e -> some(e.entity_id)}
-       'by_config_entry': out <- {listed: en2[q.config_entry_id] ?? {||}}
-       'by_device':       out <- {listed: en3[q.device_id] ?? {||}}
-       'by_area':         out <- {listed: en4[q.area_id] ?? {||}}
+       'by_config_entry': out <- {ids: { e.entity_id | e <- set(en2[q.config_entry_id] ?? {||}) }}
+       'by_device':       out <- {ids: { e.entity_id | e <- set(en3[q.device_id] ?? {||}) }}
+       'by_area':         out <- {ids: { e.entity_id | e <- set(en4[q.area_id] ?? {||}) }}
    where cf0 = config_entries.idx0, eni = entities.idxi, key(e) = {domain: e.domain, platform: e.platform, unique_id: e.unique_id},
          moved(e) = {e with area_id: q.area_id}, cleared(e) = {e with area_id: none},
          unplugged(e) = {e with device_id: none}, of_entry = list(en2[some(q.entry_id)] ?? {||}),
          in_area = list(en4[q.area_id] ?? {||}), on_device = list(en3[q.device_id] ?? {||}),
-         of_device_entry = list({| e | e <- en3[q.device_id] ?? {||}, e.config_entry_id == q.config_entry_id |}) *)
+         of_device_entry = list({| e | e <- en3[q.device_id] ?? {||}, e.config_entry_id == q.config_entry_id |}),
+         registered = match en1[key(q)] with none -> none | some e -> some(e.entity_id),
+         taken = match en0[q.entity_id] with none -> false | some _ -> true *)
 Definition target : command :=
   CLetMut (ERecord [("idx", ERecord [("idx0", uniq_fold ["id"] (EAtom (ANil (Some entry_ty))))])]) "config_entries"
     (Some (TRecord [("idx", TRecord [("idx0", uniq_ty TString [("domain", TString); ("id", TString)])])])) nil
@@ -332,7 +385,7 @@ Definition target : command :=
                 (insert_into "idx2" (dict_body "config_entry_id" "_tup" "_acc" "_b" None))
                 (insert_into "idx3" (dict_body "device_id" "_tup" "_acc" "_b" None))
                 (insert_into "idx4" (dict_body "area_id" "_tup" "_acc" "_b" None)))
-             CSkip)
+             (CAssign "out" (EBinop OCons rejected_t (ELoc "out"))))
        (dispatch "update"
           (write (update_into "idx0" ["entity_id"]) (update_into "idx1" triple)
              (by_id_row "idx2" (same_bucket_body "config_entry_id" "e" moved))
@@ -362,9 +415,9 @@ Definition target : command :=
           (emitted "id"
              (EOptMatch (EBinop OLookup (idx_at "idx1") (key_at triple (EVar "q"))) (EAtom (ANone (Some TString))) "e"
                 (EUnop OSome (EAccess (EVar "e") "entity_id"))))
-       (dispatch "by_config_entry" (emitted "listed" (bucket "idx2" (field "config_entry_id")))
-       (dispatch "by_device" (emitted "listed" (bucket "idx3" (field "device_id")))
-       (dispatch "by_area" (emitted "listed" (bucket "idx4" (field "area_id")))
+       (dispatch "by_config_entry" (emitted "ids" (ids_in "idx2" "config_entry_id"))
+       (dispatch "by_device" (emitted "ids" (ids_in "idx3" "device_id"))
+       (dispatch "by_area" (emitted "ids" (ids_in "idx4" "area_id"))
           CSkip)))))))))))))).
 
 Example compiled : compile_anno Gstore Genv annotated = Success target.
@@ -385,9 +438,9 @@ Proof.
     repeat apply tenv_wf_step; try apply tenv_wf_empty; apply type_wf_comp_sound; reflexivity.
 Qed.
 
-(* A run: a duplicate triple or entity id is rejected, as is an entity of a missing config entry; clearing an
-   area moves its entities to no area; removing a config entry removes its entities, after which an entity
-   of that entry is rejected; removing a device removes its entity of the device's config entry and leaves
+(* A run: a create of a registered triple answers the entity registered under it, and one of a taken entity
+   id or a missing config entry an error; clearing an area moves its entities to no area; removing a config
+   entry removes its entities, after which an entity of that entry is rejected; removing a device removes its entity of the device's config entry and leaves
    its entity of no config entry without a device *)
 Definition no_query :=
   [("area_id", vnone); ("config_entry_id", vnone); ("device_id", vnone); ("domain", vstr ""); ("entity_id", vstr "");
@@ -435,26 +488,32 @@ Definition run_queries :=
     q "by_entity_id" [("entity_id", vstr "switch.p")];
     q "by_config_entry" [("config_entry_id", vsome "e2")] ].
 
-Definition ans := vanswer [("id", vnone); ("listed", vbag []); ("row", vnone)].
+Definition ans := vanswer [("error", vnone); ("id", vnone); ("ids", vset []); ("row", vnone)].
+
+Definition ids (l : list string) := ans "ids" (vset (List.map vstr l)).
+
+Definition id_taken := ans "error" (vsome "Entity with this ID is already registered").
+
+Definition unknown_entry := ans "error" (vsome "Can't link entity to unknown config entry").
 
 Definition expected :=
   [ ans "id" (vsome "light.a");
-    ans "listed" (vbag [ent "light.a" "light" "hue" "u1" (vsome "e1") (vsome "d1") (vsome "kitchen");
-                        ent "light.b" "light" "hue" "u2" (vsome "e1") (vsome "d1") (vsome "kitchen");
-                        ent "sensor.y" "sensor" "zha" "z1" vnone vnone (vsome "kitchen")]);
-    ans "listed" (vbag [ent "light.a" "light" "hue" "u1" (vsome "e1") (vsome "d1") vnone;
-                        ent "sensor.y" "sensor" "zha" "z1" vnone vnone vnone]);
-    ans "listed" (vbag [ent "light.b" "light" "hue" "u2" (vsome "e1") (vsome "d1") (vsome "bedroom")]);
-    ans "listed" (vbag []);
+    unknown_entry;
+    id_taken;
+    ans "id" (vsome "light.a");
+    ids ["light.a"; "light.b"; "sensor.y"];
+    ids ["light.a"; "sensor.y"];
+    ids ["light.b"];
+    ids [];
     ans "row" (VOption (Some (ent "sensor.y" "sensor" "zha" "z1" vnone vnone vnone)));
     ans "row" vnone;
     ans "id" vnone;
-    ans "listed" (vbag []);
-    ans "listed" (vbag []);
-    ans "listed" (vbag [ent "sensor.y" "sensor" "zha" "z1" vnone vnone vnone;
-                        ent "switch.q" "switch" "zwave" "q1" vnone vnone (vsome "hall")]);
+    unknown_entry;
+    ids [];
+    ids [];
+    ids ["sensor.y"; "switch.q"];
     ans "row" vnone;
-    ans "listed" (vbag [ent "switch.r" "switch" "zwave" "r1" (vsome "e2") (vsome "d3") vnone]) ].
+    ids ["switch.r"] ].
 
 Example source_run : outputs (elab nil source) run_queries = expected.
 Proof. vm_compute. reflexivity. Qed.

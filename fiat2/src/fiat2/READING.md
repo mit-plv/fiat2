@@ -205,7 +205,7 @@ All examples use CreateIdxs, FoldCons, AnnotateCollection and PushDownCollection
 | ProviderRegistry | Uniq id, Uniq alias | UniqUpdate, UniqDelete, UniqCrossDelete, UniqLookup, UniqRead |
 | AreaRegistry | Uniq id, Uniq name, Dict floor | + UniqUpdateWhere, DictDelete, DictRemove, DictUpdate, SetFilterBag, DictLookup, DictRead |
 | InformerCache | Uniq key, Dict namespace, Count namespace | UniqDelete, UniqCrossDelete, DictDelete, DictRemove, CountKeyDelete, lookups, reads |
-| EntityRegistry | 1 + 5 indexes, a foreign key | KeyRecord, UniqUpdate(Where), UniqDelete(Where), UniqCrossDelete, Dict*, SplitAnd, lookups, reads |
+| EntityRegistry | 1 + 5 indexes, a foreign key | KeyRecord, UniqUpdate(Where), UniqDelete(Where), UniqCrossDelete, Dict*, SetFilterBag, SplitAnd, lookups, reads |
 | WindowStore | Range start | RangeWrite, RangeLookup, DictRead |
 | FuzzySearch | Uniq id, Tri title | UniqDelete, TriDelete, TriLookup, UniqLookup, UniqRead, TriRead |
 | TargetResolution | 2 + 3 indexes, a foreign key | UniqUpdate, UniqDelete, DictRemove, DictUpdate, SetFilterBag, lookups, reads |

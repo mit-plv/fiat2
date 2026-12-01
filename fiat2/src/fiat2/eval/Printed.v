@@ -397,7 +397,8 @@ Module Entity.
                      [("moved", Some "e", moved); ("cleared", Some "e", cleared); ("cleared", Some "e", with_area (EAtom (ANone None))); ("of_entry", None, of_entry);
                       ("in_area", None, in_area); ("unplugged", Some "e", unplugged);
                       ("unplugged", Some "e", with_device (EAtom (ANone None))); ("on_device", None, on_device);
-                      ("of_device_entry", None, of_device_entry)])%list.
+                      ("of_device_entry", None, of_device_entry); ("registered", None, registered);
+                      ("registered", None, registered_t); ("taken", None, taken); ("taken", None, taken_t)])%list.
   Example printed_source : print_scommand ab source =
 "table config_entries : list {domain: string, id: string} where unique(id) in
 table entities : list {area_id: option string, config_entry_id: option string, device_id: option string, domain: string, entity_id: string, platform: string, unique_id: string} where unique(entity_id), unique(domain, platform, unique_id), config_entry_id -> config_entries.id in
@@ -407,18 +408,20 @@ for q in queries:
     'remove_config_entry':
       entities := [e | e <- entities, e.config_entry_id != some(q.entry_id)];
       config_entries := [c | c <- config_entries, c.id != q.entry_id]
-    'create': entities := q{area_id, config_entry_id, device_id, domain, entity_id, platform, unique_id} :: entities
+    'create':
+      entities := q{area_id, config_entry_id, device_id, domain, entity_id, platform, unique_id} :: entities
+      otherwise out <- match registered with none -> {error: some(if taken then 'Entity with this ID is already registered' else 'Can't link entity to unknown config entry'), id: none, ids: ∅, row: none} | some _id -> {error: none, id: some(_id), ids: ∅, row: none}
     'update': entities := [if e.entity_id == q.entity_id then moved(e) else e | e <- entities]
     'remove': entities := [e | e <- entities, e.entity_id != q.entity_id]
     'area_removed': entities := [if e.area_id == q.area_id then cleared(e) else e | e <- entities]
     'device_removed':
       entities := [e | e <- entities, !(e.device_id == q.device_id && e.config_entry_id == q.config_entry_id)];
       entities := [if e.device_id == q.device_id then unplugged(e) else e | e <- entities]
-    'by_entity_id': out <- {id: none, listed: {||}, row: fold([e | e <- entities, e.entity_id == q.entity_id], none, (found, e) -> some(e))}
-    'by_triple': out <- {id: fold([e | e <- entities, e.domain == q.domain && e.platform == q.platform && e.unique_id == q.unique_id], none, (found, e) -> some(e.entity_id)), listed: {||}, row: none}
-    'by_config_entry': out <- {id: none, listed: bag([e | e <- entities, e.config_entry_id == q.config_entry_id]), row: none}
-    'by_device': out <- {id: none, listed: bag([e | e <- entities, e.device_id == q.device_id]), row: none}
-    'by_area': out <- {id: none, listed: bag([e | e <- entities, e.area_id == q.area_id]), row: none}".
+    'by_entity_id': out <- {error: none, id: none, ids: ∅, row: fold([e | e <- entities, e.entity_id == q.entity_id], none, (found, e) -> some(e))}
+    'by_triple': out <- {error: none, id: fold([e | e <- entities, e.domain == q.domain && e.platform == q.platform && e.unique_id == q.unique_id], none, (found, e) -> some(e.entity_id)), ids: ∅, row: none}
+    'by_config_entry': out <- {error: none, id: none, ids: set([e.entity_id | e <- [e | e <- entities, e.config_entry_id == q.config_entry_id]]), row: none}
+    'by_device': out <- {error: none, id: none, ids: set([e.entity_id | e <- [e | e <- entities, e.device_id == q.device_id]]), row: none}
+    'by_area': out <- {error: none, id: none, ids: set([e.entity_id | e <- [e | e <- entities, e.area_id == q.area_id]]), row: none}".
   Proof. vm_compute. reflexivity. Qed.
   Example printed_target : print_command ab target =
 "let mut config_entries = {idx0 = unique_index(id)} in
@@ -442,6 +445,7 @@ for q in queries:
           en2[q.config_entry_id += {|q{area_id, config_entry_id, device_id, domain, entity_id, platform, unique_id}|}],
           en3[q.device_id += {|q{area_id, config_entry_id, device_id, domain, entity_id, platform, unique_id}|}],
           en4[q.area_id += {|q{area_id, config_entry_id, device_id, domain, entity_id, platform, unique_id}|}]
+      else out <- match registered with none -> {error: some(if taken then 'Entity with this ID is already registered' else 'Can't link entity to unknown config entry'), id: none, ids: ∅, row: none} | some _id -> {error: none, id: some(_id), ids: ∅, row: none}
     'update':
       en0, en1, en2, en3, en4 :=
         match en0[q.entity_id] with none -> en0 | some _r -> en0[_r.entity_id := moved(_r)],
@@ -476,10 +480,10 @@ for q in queries:
         fold(on_device, en2, (_acc, _tup) -> _acc[_tup.config_entry_id: {|_tup|} ~> {|unplugged(_tup)|}]),
         fold(on_device, en3, (_acc, _tup) -> _acc[_tup.device_id -= {|_tup|}][none += {|unplugged(_tup)|}]),
         fold(on_device, en4, (_acc, _tup) -> _acc[_tup.area_id: {|_tup|} ~> {|unplugged(_tup)|}])
-    'by_entity_id': out <- {id: none, listed: {||}, row: en0[q.entity_id]}
-    'by_triple': out <- {id: match en1[q{domain, platform, unique_id}] with none -> none | some e -> some(e.entity_id), listed: {||}, row: none}
-    'by_config_entry': out <- {id: none, listed: en2[q.config_entry_id] ?? {||}, row: none}
-    'by_device': out <- {id: none, listed: en3[q.device_id] ?? {||}, row: none}
-    'by_area': out <- {id: none, listed: en4[q.area_id] ?? {||}, row: none}".
+    'by_entity_id': out <- {error: none, id: none, ids: ∅, row: en0[q.entity_id]}
+    'by_triple': out <- {error: none, id: registered, ids: ∅, row: none}
+    'by_config_entry': out <- {error: none, id: none, ids: { e.entity_id | e <- set(en2[q.config_entry_id] ?? {||}) }, row: none}
+    'by_device': out <- {error: none, id: none, ids: { e.entity_id | e <- set(en3[q.device_id] ?? {||}) }, row: none}
+    'by_area': out <- {error: none, id: none, ids: { e.entity_id | e <- set(en4[q.area_id] ?? {||}) }, row: none}".
   Proof. vm_compute. reflexivity. Qed.
 End Entity.

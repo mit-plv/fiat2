@@ -49,7 +49,8 @@ Programs:
   no two rows agree on the attributes; `a -> U.b` says a row's attribute `a`, if `some k`, is `b` of a row of `U`
 - `let mut T = {idx0 = I0, ...} in c`: a table replaced by its indexes, `T.idxi` written `idxi` when there
   is one table; `idx0, idx1 := e0, e1` sets them at once, each `ei` reading the old values
-- `for q in queries: c`, `c1; c2`, `if e then c`, `let x = e in c`, `x := e`, and `out <- e` for
+- `for q in queries: c`, `c1; c2`, `if e then c1 else c2`, `let x = e in c`, `x := e`, `x := e otherwise c`
+  for a write to a table that runs `c` instead when the write would break a constraint, and `out <- e` for
   `out := e :: out`; in the comments of an example with several kinds of result, `out <- {f: e}` emits the
   record whose field `f` is `e` and whose other fields are empty (`none`, an empty collection, `0` or `false`)
 - `switch q.op: 'a': c ...` for `if q.op == 'a' then c else ...`, with no command when none matches
@@ -102,6 +103,7 @@ with `n` the number of those buckets holding `k`.
 | unique-key check on update | an update is guarded by a uniqueness constraint on some attributes |
 | key on several attributes | a uniqueness constraint covers a combination of attributes, which a lookup gives all of |
 | foreign-key check on insert | an insert is guarded by a constraint that an attribute, if set, is the key of a row of another table |
+| rejection with a reason | a write that would break a constraint is replaced by an answer saying why, read from the tables |
 | point lookup by a unique attribute | a read gives the row, if any, whose unique attribute equals a given value |
 | group lookup by an attribute | a read selects the rows whose attribute, not unique, equals a given value |
 | range lookup by an attribute | a read selects the rows whose attribute lies between given bounds |
@@ -132,7 +134,7 @@ with `n` the number of those buckets holding `k`.
 | `ProviderRegistry.v` | Keycloak `CachedRealm.java` | unique-key check on insert; unique-key check on update; point lookup by a unique attribute; update by a unique attribute; delete by a unique attribute; several indexes on one table; table replaced by its indexes |
 | `AreaRegistry.v` | Home Assistant `area_registry.py` | unique-key check on insert; unique-key check on update; point lookup by a unique attribute; group lookup by an attribute; update by a unique attribute; update by an attribute; delete by a unique attribute; several indexes on one table; table replaced by its indexes |
 | `InformerCache.v` | Kubernetes client-go `thread_safe_store.go` | upsert by a unique attribute; point lookup by a unique attribute; group lookup by an attribute; count by an attribute; delete by a unique attribute; several indexes on one table; table replaced by its indexes |
-| `EntityRegistry.v` | Home Assistant `entity_registry.py` | unique-key check on insert; foreign-key check on insert; key on several attributes; point lookup by a unique attribute; group lookup by an attribute; update by a unique attribute; update by an attribute; delete by a unique attribute; delete by an attribute; delete by an attribute and a further condition; delete with cascade; several indexes on one table; table replaced by its indexes |
+| `EntityRegistry.v` | Home Assistant `entity_registry.py` | unique-key check on insert; foreign-key check on insert; rejection with a reason; key on several attributes; point lookup by a unique attribute; group lookup by an attribute; update by a unique attribute; update by an attribute; delete by a unique attribute; delete by an attribute; delete by an attribute and a further condition; delete with cascade; several indexes on one table; table replaced by its indexes |
 | `WindowStore.v` | Kafka Streams `InMemoryWindowStore.java` | range lookup by an attribute; delete by a range of an attribute; table replaced by its indexes |
 | `FuzzySearch.v` | Wagtail modelsearch `postgres.py` | unique-key check on insert; delete by a unique attribute; fuzzy lookup by a text attribute; table replaced by its indexes |
 | `TargetResolution.v` | Home Assistant `target.py` | unique-key check on insert; foreign-key check on insert; group lookup by an attribute; join through a foreign key; update by a unique attribute; update of referenced rows; delete by a unique attribute; several indexes on one table; table replaced by its indexes |
