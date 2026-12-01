@@ -1,14 +1,11 @@
 (* Inspired by: home-assistant/core homeassistant/helpers/target.py:289 @ e751cd2b; the indexes at
      helpers/device_registry.py:1529 and helpers/entity_registry.py:1074, :1121
-   Motivation: a service call that targets an area acts on the entities in it: those whose own area is it,
-     and, through each device in the area (device_registry.py:4736), that device's entities with no area of
-     their own (target.py:289-315). The device registry keeps an index from each area to its devices, and
-     the entity registry indexes from each device and each area to their entities, all maintained by hand
-     on every write. Writes are the creation of a device (device_registry.py:2287) and its move to another
-     area (:3713), and the creation of an entity (entity_registry.py:1443), whose device must exist (:1189),
-     its move to another area (:2045) and its removal (:1651). Here devices are keyed by id, entities by
-     entity id, and an entity's device, if set, is declared a foreign key. Child devices, floors, labels,
-     hidden entities and entity categories are left out.
+   Motivation: a service call that targets an area of a home, such as turning off the kitchen's lights, acts on
+     the entities in it: those placed in the area themselves, and those with no area of their own whose device
+     is in the area, collected into a set of entity ids. Devices are added and moved between areas, and
+     entities added, moved and removed. The original keeps device and entity ids unique, as the keys of its
+     registries' dicts, and rejects an entity whose device does not exist; here both ids are declared keys and
+     an entity's device a foreign key.
    Patterns: unique-key check on insert; foreign-key check on insert; group lookup by an attribute; join
      through a foreign key; update by a unique attribute; update of referenced rows; delete by a unique
      attribute; several indexes on one table; table replaced by its indexes.
