@@ -15,17 +15,21 @@ Example split :
       "x" None None.
 Proof. reflexivity. Qed.
 
-(* A range filter, whose left conjunct is not an equality, and an equality whose key reads x: left as they are *)
+(* A range and a further condition: the range is split off *)
 Example range :
   split_and_head
-    (flatmap_filter_bag rows "x" (EBinop OAnd (EUnop ONot (EBinop OLess (attr "x" "a") seven)) (EBinop OLess (attr "x" "a") seven))
+    (flatmap_filter_bag rows "x"
+       (EBinop OAnd (EBinop OAnd (EUnop ONot (EBinop OLess (attr "x" "a") seven)) (EBinop OLess (attr "x" "a") seven))
+          (attr "x" "b"))
        "x" None None) =
-    flatmap_filter_bag rows "x" (EBinop OAnd (EUnop ONot (EBinop OLess (attr "x" "a") seven)) (EBinop OLess (attr "x" "a") seven))
-      "x" None None.
+    flatmap_filter_bag
+      (flatmap_filter_bag rows "x" (EBinop OAnd (EUnop ONot (EBinop OLess (attr "x" "a") seven)) (EBinop OLess (attr "x" "a") seven))
+         "x" None None)
+      "x" (attr "x" "b") "x" None None.
 Proof. reflexivity. Qed.
 
-Example key_reads_x :
-  split_and_head
-    (flatmap_filter_bag rows "x" (EBinop OAnd (EBinop OEq (attr "x" "a") (attr "x" "b")) (attr "x" "c")) "x" None None) =
-    flatmap_filter_bag rows "x" (EBinop OAnd (EBinop OEq (attr "x" "a") (attr "x" "b")) (attr "x" "c")) "x" None None.
+(* A filter on no conjunction: left as it is *)
+Example single :
+  split_and_head (flatmap_filter_bag rows "x" (attr "x" "b") "x" None None) =
+    flatmap_filter_bag rows "x" (attr "x" "b") "x" None None.
 Proof. reflexivity. Qed.

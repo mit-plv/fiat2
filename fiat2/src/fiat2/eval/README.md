@@ -107,6 +107,7 @@ with `n` the number of those buckets holding `k`.
 | point lookup by a unique attribute | a read gives the row, if any, whose unique attribute equals a given value |
 | group lookup by an attribute | a read selects the rows whose attribute, not unique, equals a given value |
 | range lookup by an attribute | a read selects the rows whose attribute lies between given bounds |
+| range lookup with a further condition | a read selects the rows whose attribute lies between given bounds and that satisfy a further condition |
 | min lookup by an attribute | a read gives the least value of an attribute over the rows |
 | first and last lookup by an attribute | a read gives the first or the last, in the table's order, of the rows whose attribute equals a given value |
 | count by an attribute | a read gives the number of rows whose attribute equals a given value |
@@ -135,7 +136,7 @@ with `n` the number of those buckets holding `k`.
 | `AreaRegistry.v` | Home Assistant `area_registry.py` | unique-key check on insert; unique-key check on update; rejection with a reason; point lookup by a unique attribute; group lookup by an attribute; update by a unique attribute; update by an attribute; delete by a unique attribute; several indexes on one table; table replaced by its indexes |
 | `InformerCache.v` | Kubernetes client-go `thread_safe_store.go` | upsert by a unique attribute; point lookup by a unique attribute; group lookup by an attribute; count by an attribute; delete by a unique attribute; several indexes on one table; table replaced by its indexes |
 | `EntityRegistry.v` | Home Assistant `entity_registry.py`, `target.py` | unique-key check on insert; foreign-key check on insert; rejection with a reason; key on several attributes; point lookup by a unique attribute; group lookup by an attribute; join through a foreign key; update by a unique attribute; update by an attribute; update of referenced rows; delete by a unique attribute; delete by an attribute; delete by an attribute and a further condition; delete with cascade; several indexes on one table; table replaced by its indexes |
-| `WindowStore.v` | Kafka Streams `InMemoryWindowStore.java` | range lookup by an attribute; delete by a range of an attribute; table replaced by its indexes |
+| `WindowStore.v` | Kafka Streams `InMemoryWindowStore.java` | range lookup by an attribute; range lookup with a further condition; delete by a range of an attribute; table replaced by its indexes |
 | `FuzzySearch.v` | Wagtail modelsearch `postgres.py` | unique-key check on insert; delete by a unique attribute; fuzzy lookup by a text attribute; table replaced by its indexes |
 | `UserSearch.v` | Jenkins `CollectionSearchIndex.java` | unique-key check on insert; delete by a unique attribute; point lookup by a unique attribute; substring lookup by a text attribute; several indexes on one table; table replaced by its indexes |
 | `DelayingQueue.v` | Kubernetes client-go `delaying_queue.go` | unique-key check on insert; update by a unique attribute; range lookup by an attribute; delete by a range of an attribute; min lookup by an attribute; several indexes on one table; table replaced by its indexes |

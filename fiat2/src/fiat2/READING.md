@@ -128,13 +128,13 @@ The dictionary and grid indexes share their insert, remove and update steps (`ke
 
 **Shared and normalizing**
 
-Guard (`guard_rule`, above) is not chosen: `guard_pass` (`pipeline/Pipeline.v:243`) runs it first on every program, and it is the identity on a table without constraints.
+Guard (`guard_rule`, above) is not chosen: `guard_pass` (`pipeline/Pipeline.v:259`) runs it first on every program, and it is the identity on a table without constraints.
 
 | rule | function | rewrites | gate |
 |---|---|---|---|
 | KeyRecord | `key_record_head` (`rules/KeyRecord.v:38`) | `x.a1 = k1 && … ` → `{a1: x.a1, …} = {a1: k1, …}` | — |
 | OrientEq | `orient_eq_head` (`rules/OrientEq.v:22`) | `k = x.a` → `x.a = k` in a flatmap condition | — |
-| SplitAnd | `split_and_head` (`rules/SplitAnd.v:30`) | bag filter on `x.a = k && q` → filter on `q` of the filter on `x.a = k` | — |
+| SplitAnd | `split_and_head` (`rules/SplitAnd.v:29`) | bag filter on `p && q` → filter on `q` of the filter on `p` | `split_served`: an index serves `p` but not `p && q` |
 | AnnotateCollection | `annotate_collection` (`rules/CollectionTransf.v:6`) | order-insensitive list reads (sort, sum, length, min, `= []`) → bag or set form | — |
 | PushDownCollection | `push_down_collection` (`:51`) | pushes `OBagOfList`/`OSetOfList` into flatmaps, cons and `if` | — |
 | SetFilterBag | `set_filter_bag_head` (`:65`) | set filter of `OSetOfList l` → `OSetOfBag` of the bag filter | — |
@@ -194,7 +194,7 @@ Guard (`guard_rule`, above) is not chosen: `guard_pass` (`pipeline/Pipeline.v:24
 3. the cleanups;
 4. the erasures.
 
-`compile_anno_sound` (`:349`) is the top theorem. `rows_served` is the one place that combines index kinds: it lets the write rules use the bag form of rows only when a stored index serves them, or serves the equality of an `x.a = k && q` that SplitAnd then splits.
+`compile_anno_sound` (`:364`) is the top theorem. `rows_served` and `split_served` are the places that combine index kinds: the first lets the write rules use the bag form of rows only when a stored index serves them, or serves the first conjunct of a `p && q` that SplitAnd then splits; the second lets SplitAnd split only there.
 
 ## Examples × rules
 
@@ -206,7 +206,7 @@ All examples use CreateIdxs, FoldCons, AnnotateCollection and PushDownCollection
 | AreaRegistry | Uniq id, Uniq name, Dict floor | + UniqUpdateWhere, DictDelete, DictRemove, DictUpdate, SetFilterBag, DictLookup, DictRead |
 | InformerCache | Uniq key, Dict namespace, Count namespace | UniqDelete, UniqCrossDelete, DictDelete, DictRemove, CountKeyDelete, lookups, reads |
 | EntityRegistry | 1 + 2 + 5 indexes, two foreign keys | KeyRecord, UniqUpdate(Where), UniqDelete(Where), UniqCrossDelete, Dict*, SetFilterBag, SplitAnd, lookups, reads |
-| WindowStore | Range start | RangeWrite, RangeLookup, DictRead |
+| WindowStore | Range start | RangeWrite, SplitAnd, RangeLookup, DictRead |
 | FuzzySearch | Uniq id, Tri title | UniqDelete, TriDelete, TriLookup, UniqLookup, UniqRead, TriRead |
 | UserSearch | Uniq id, Tri name | UniqDelete, TriDelete, TriContains, SetFilterBag, UniqLookup, UniqScan, reads |
 | DelayingQueue | Uniq data, Range ready_at | UniqUpdate, UniqCrossDelete, DictUpdate, RangeWrite, UniqDeleteWhere, MinKey, RangeLookup, UniqLookup, reads |

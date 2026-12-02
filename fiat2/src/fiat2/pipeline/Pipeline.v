@@ -179,10 +179,26 @@ Section WithMap.
     dict_serves ictx l x p || range_serves ictx l x p || uniq_serves ictx l x p.
 
   (* Whether a stored index serves the rows of l satisfying p, which the write rules then read as a bag;
-     for an equality and a further condition, whether one serves the equality, whose rows SplitAnd filters *)
+     for a conjunction, whether one serves its first conjunct, whose rows SplitAnd filters *)
   Definition rows_served (ictx : list invariant) (l : expr) (x : string) (p : expr) : bool :=
     served_by_one ictx l x p
-    || match eq_conj_of x p with Some (p1, _) => served_by_one ictx l x p1 | None => false end.
+    || match conj_of p with Some (p1, _) => served_by_one ictx l x p1 | None => false end.
+
+  (* SplitAnd splits a filter of a table's rows when an index serves the first conjunct but not the whole *)
+  Definition split_served (ictx : list invariant) (e : expr) : bool :=
+    match split_and_of e with
+    | Some (EUnop OBagOfList l, x, p1, q, _, _) =>
+        served_by_one ictx l x p1 && negb (served_by_one ictx l x (EBinop OAnd p1 q))
+    | _ => false
+    end.
+
+  Definition split_and_rule (ictx : list invariant) (_ : tenv) (e : expr) : expr :=
+    if split_served ictx e then split_and_head e else e.
+
+  Lemma split_and_rule_sound : expr_rule_ictx_sound (locals := locals) split_and_rule.
+  Proof.
+    apply (gated_expr_rule_ictx_sound (fun ictx _ e => split_served ictx e)). exact split_and_head_sound.
+  Qed.
 
   Definition expr_rule_of (r : rule) : list invariant -> tenv -> expr -> expr :=
     match r with
@@ -191,7 +207,7 @@ Section WithMap.
     | SetFilterBag => fun _ _ => set_filter_bag_head
     | KeyRecord => fun _ _ => key_record_head
     | OrientEq => fun _ _ => orient_eq_head
-    | SplitAnd => fun _ _ => split_and_head
+    | SplitAnd => split_and_rule
     | DictSnoc => fun _ _ => dict_snoc_head
     | FoldCons => fun _ _ => fold_cons_head
     | DictDelete => fun _ _ => dict_delete_head
@@ -290,7 +306,7 @@ Section WithMap.
       try apply dict_read_rule_sound; try apply list_lookup_rule_sound; try apply list_read_rule_sound; try apply range_lookup_rule_sound; try apply min_key_rule_sound; try apply uniq_cross_delete_rule_sound; try apply uniq_delete_where_rule_sound;
       try (apply dep_expr_rule_ictx_sound; intros;
            first [ apply dict_remove_head_sound | apply dict_update_head_sound | apply list_remove_head_sound | apply grid_remove_head_sound | apply grid_update_head_sound ]);
-      try apply uniq_lookup_rule_sound;
+      try apply uniq_lookup_rule_sound; try apply split_and_rule_sound;
       try apply uniq_read_rule_sound; try apply tri_lookup_rule_sound; try apply tri_contains_rule_sound; try apply uniq_scan_rule_sound; try apply count_lookup_rule_sound; try apply count_read_rule_sound;
       try apply count_key_delete_rule_sound; try apply grid_near_rule_sound; try apply grid_read_rule_sound; try apply tri_delete_rule_sound;
       try apply tri_read_rule_sound; apply expr_rule_sound__expr_rule_ictx_sound.
@@ -299,7 +315,6 @@ Section WithMap.
     1: apply set_filter_bag_head_sound.
     1: apply key_record_head_sound.
     1: apply orient_eq_head_sound.
-    1: apply split_and_head_sound.
     1: apply dict_snoc_head_sound.
     1: apply fold_cons_head_sound.
     1: apply dict_delete_head_sound.

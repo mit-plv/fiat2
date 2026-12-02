@@ -4,14 +4,13 @@ Require Import coqutil.Map.Interface.
 From Stdlib Require Import String List.
 Local Open Scope bool_scope.
 
-(* The rows of a bag equal to a key on an attribute and satisfying a further condition are the rows equal
-   to the key, filtered by the condition, so that a lookup may serve the first filter:
-   {| x | x <- b, x.a == k && q |}  ~>  {| x | x <- {| x | x <- b, x.a == k |}, q |} *)
+(* The rows of a bag satisfying a conjunction are the rows satisfying its first conjunct, filtered by the
+   rest, so that an index serving the first conjunct may serve the inner filter:
+   {| x | x <- b, p && q |}  ~>  {| x | x <- {| x | x <- b, p |}, q |} *)
 
-Definition eq_conj_of (x : string) (p : expr) : option (expr * expr) :=
+Definition conj_of (p : expr) : option (expr * expr) :=
   match p with
-  | EBinop OAnd (EBinop OEq (EAccess (EVar y) a) k) q =>
-      if String.eqb x y && negb (free_immut_in x k) then Some (EBinop OEq (EAccess (EVar y) a) k, q) else None
+  | EBinop OAnd p1 q => Some (p1, q)
   | _ => None
   end.
 
@@ -19,7 +18,7 @@ Definition split_and_of (e : expr) : option (expr * string * expr * expr * optio
   match e with
   | flatmap_filter_bag b x p x' t1 t2 =>
       if String.eqb x x' then
-        match eq_conj_of x p with
+        match conj_of p with
         | Some (p1, q) => Some (b, x, p1, q, t1, t2)
         | None => None
         end
@@ -33,10 +32,10 @@ Definition split_and_head (e : expr) : expr :=
   | None => e
   end.
 
-Lemma eq_conj_of_spec : forall x p p1 q, eq_conj_of x p = Some (p1, q) -> p = EBinop OAnd p1 q.
+Lemma conj_of_spec : forall p p1 q, conj_of p = Some (p1, q) -> p = EBinop OAnd p1 q.
 Proof.
-  unfold eq_conj_of; intros * H.
-  repeat (destruct_match_hyp; try discriminate). injection H as <- <-. reflexivity.
+  unfold conj_of; intros * H. destruct_match_hyp; try discriminate. destruct o; try discriminate.
+  injection H as <- <-. reflexivity.
 Qed.
 
 Lemma split_and_of_spec : forall e b x p1 q t1 t2,
@@ -44,7 +43,7 @@ Lemma split_and_of_spec : forall e b x p1 q t1 t2,
 Proof.
   unfold split_and_of; intros * H.
   repeat (destruct_match_hyp; try discriminate).
-  lazymatch goal with E : eq_conj_of _ _ = Some _ |- _ => apply eq_conj_of_spec in E; subst end.
+  lazymatch goal with E : conj_of _ = Some _ |- _ => apply conj_of_spec in E; subst end.
   lazymatch goal with E : String.eqb _ _ = true |- _ => apply String.eqb_eq in E; subst end.
   injection H as <- <- <- <- <- <-. reflexivity.
 Qed.
