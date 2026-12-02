@@ -3,16 +3,17 @@
    Motivation: Home Assistant's entity registry records every entity of a home (a light, a sensor, ...) with
      the config entry (the configured connection to a device brand or service, such as Hue), device and area
      it belongs to, for lookup by entity id, by (domain, platform, unique id) and by each of the three; the
-     device registry records each device with its area. Removing a config entry removes its entities, removing
-     a device removes or detaches its entities, and removing an area detaches its devices and entities. A
-     service call that targets an area, such as turning off the kitchen's lights, acts on the entities placed in
-     the area and on those with no area of their own whose device is in it, collected into a set of entity ids;
-     the search behind the UI's list of related items likewise collects the entities of a config entry, device
-     or area into a set. The original keeps entity and device ids unique, as the keys of its registries' dicts, and its
-     create returns the entity already registered under the same triple and rejects an entity whose config
-     entry or device does not exist. Here all of these are declared constraints, checked on every write; a
-     create of a registered triple answers the entity registered under it, as the original's does, and one
-     breaking another constraint answers the original's error message for it.
+     device registry records each device with its area, as devices are added and moved between areas. Removing
+     a config entry removes its entities, removing a device removes or detaches its entities, and removing an
+     area detaches its devices and entities. A service call that targets an area, such as turning off the
+     kitchen's lights, acts on the entities placed in the area and on those with no area of their own whose
+     device is in it, collected into a set of entity ids; the search behind the UI's list of related items
+     likewise collects the entities of a config entry, device or area into a set. The original keeps entity
+     and device ids unique, as the keys of its registries' dicts, and its create returns the entity already
+     registered under the same triple and rejects an entity whose config entry or device does not exist. Here
+     all of these are declared constraints, checked on every write; a create of a registered triple answers
+     the entity registered under it, as the original's does, and one breaking another constraint answers the
+     original's error message for it.
    Patterns: unique-key check on insert; foreign-key check on insert; rejection with a reason; key on several
      attributes; point lookup by a unique attribute; group lookup by an attribute; join through a foreign key;
      update by a unique attribute; update by an attribute; update of referenced rows; delete by a unique
