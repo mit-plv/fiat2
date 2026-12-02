@@ -6,11 +6,12 @@
      it has, and deleting it removes the entry. The original keeps one entry per object by a unique
      constraint, which the save's upsert relies on; here the object id is a declared key, kept by every save.
    Patterns: upsert by a unique attribute; delete by a unique attribute; fuzzy lookup by a text attribute;
-     table replaced by its indexes.
-   Expected: the fuzzy lookup counts, for each key in the trigram index's buckets of the query's trigrams,
-     the buckets it is in, and rechecks only the entries of the keys in enough of them, read through the
-     index on id; a save needs no key check, and moves the id from its old title's trigram buckets to its new
-     title's; every write maintains both indexes incrementally, and the list is erased. *)
+     several indexes on one table; table replaced by its indexes.
+   Expected: the trigram index is an inverted index, its buckets holding ids rather than entries; the fuzzy
+     lookup counts, for each id in the buckets of the query's trigrams, the buckets it is in, and rechecks
+     only the entries of the ids in enough of them, read through the index on id; a save needs no key
+     check, and moves the id from its old title's trigram buckets to its new title's; every write maintains
+     both indexes incrementally, and the list is erased. *)
 
 Require Import fiat2.Language fiat2.Value fiat2.Interpret fiat2.TypeSystem fiat2.TypeSound fiat2.Utils fiat2.Invariant
   fiat2.constraint.Surface fiat2.constraint.KeyCheck fiat2.index.UniqueIndex fiat2.index.TrigramIndex fiat2.FlatmapForms
