@@ -128,7 +128,9 @@ Definition scan :=
          out <- {suggested: if 0 < size(set(trigrams(q.token))) && words('', q.token) == [q.token]
                    then let qs = set(trigrams(q.token)) in
                         { u | c <- set(values(shared(qs, idx1))), !(c.n * 1 < 1 * size(qs)), u <- idx0[c.k], contains(u.name, q.token) }
-                   else set({| u | u <- values(idx0), contains(u.name, q.token) |})} *)
+                   else set({| u | u <- values(idx0), contains(u.name, q.token) |})}
+   where shared(qs, idx1) maps each id k in the buckets of idx1 at the trigrams qs to {k: k, n: n}, with n the
+           number of those buckets holding k *)
 Definition target : command :=
   CLetMut
     (ERecord [("idx", ERecord [("idx0", uniq_fold ["id"] (EAtom (ANil row_t)));

@@ -94,6 +94,8 @@ Definition untitled :=
    where untitled = match idx0[q.id] with
                     | none -> idx1
                     | some r -> fold(words(' ', r.title), idx1, (d, w) -> fold(trigrams(pad(w)), d, (d, g) -> d[g -= {r.id}])),
+         shared(qs, idx1) maps each id k in the buckets of idx1 at the trigrams qs to {k: k, n: n}, with n the
+           number of those buckets holding k,
          similar is as in the source *)
 Definition target : command :=
   CLetMut
