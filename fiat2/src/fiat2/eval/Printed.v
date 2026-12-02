@@ -298,13 +298,13 @@ End Marker.
 
 Module Fuzzy.
   Import FuzzySearch.
-  Definition ab : list abbrev := (idxs "entries" "idx" 2 ++ [("similar(e.title, q.qtext)", None, similar);
+  Definition ab : list abbrev := (idxs "entries" "idx" 2 ++ [("similar(e.title, q.qtext)", None, similar); ("untitled", None, untitled);
                                                ("shared(_qs, idx1)", None, fiat2.index.TrigramIndex.counts (EVar "_qs") (idx_at "idx1"))])%list.
   Example printed_source : print_scommand ab source =
 "table entries : list {id: string, title: string} where unique(id) in
 for q in queries:
   switch q.op:
-    'add': entries := q{id, title} :: entries
+    'save': entries := q{id, title} :: [e | e <- entries, e.id != q.id]
     'remove': entries := [e | e <- entries, e.id != q.id]
     'search': out <- set([e | e <- entries, similar(e.title, q.qtext)])".
   Proof. vm_compute. reflexivity. Qed.
@@ -312,15 +312,14 @@ for q in queries:
 "let mut entries = {idx0 = unique_index(id), idx1 = tri_index(title, id, ' ')} in
 for q in queries:
   switch q.op:
-    'add':
-      if bag(idx0[q.id]) == {||} then
-        idx0, idx1 :=
-          idx0[q.id := q{id, title}],
-          fold(words(' ', q.title), idx1, (_wacc, _w) -> fold(trigrams(pad(_w)), _wacc, (_gacc, _g) -> _gacc[_g += {q.id}]))
+    'save':
+      idx0, idx1 :=
+        idx0[q.id := q{id, title}],
+        fold(words(' ', q.title), untitled, (_wacc, _w) -> fold(trigrams(pad(_w)), _wacc, (_gacc, _g) -> _gacc[_g += {q.id}]))
     'remove':
       idx0, idx1 :=
         idx0 - q.id,
-        match idx0[q.id] with none -> idx1 | some _r -> fold(words(' ', _r.title), idx1, (_wacc, _w) -> fold(trigrams(pad(_w)), _wacc, (_gacc, _g) -> _gacc[_g -= {_r.id}]))
+        untitled
     'search': out <- let _qs = set(trigrams(pad(q.qtext))) in { e | _e <- set(values(shared(_qs, idx1))), !(_e.n * 10 < 3 * size(_qs)), e <- idx0[_e.k], similar(e.title, q.qtext) }".
   Proof. vm_compute. reflexivity. Qed.
 End Fuzzy.

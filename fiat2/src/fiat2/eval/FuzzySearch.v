@@ -1,19 +1,16 @@
-(* Inspired by: wagtail/modelsearch modelsearch/backends/database/postgres/postgres.py:744 @ 1.3.2
+(* Inspired by: wagtail/modelsearch modelsearch/backends/database/postgres/postgres.py:744 @ 1.3.2; the upsert
+     of index entries at :434 and their key at models/abstract_models.py:63
    Motivation: Wagtail's search on PostgreSQL finds, for a fuzzy query, the index entries whose title has a
-     word similar to it: pg_trgm's word similarity, the share of trigrams the query and a word have in
-     common, at least 0.3 (:63, :744, :775), each word padded with two blanks in front and one behind
-     before its trigrams are taken. Entries are added and removed as objects are saved and deleted, keyed
-     by object id. The project builds a GIN trigram index on the title (enable_trigram.py), the kind of
-     index pg_trgm answers such a filter from: an entry is a candidate when it has enough of the query's
-     trigrams for the threshold to be reachable (gin_trgm_consistent), and each candidate is rechecked.
-     Here the whole words are compared, where pg_trgm's word similarity may also match the inside of a
-     word, words are separated by blanks only, the threshold is the exact 3/10, and the ranking of the
-     results is left out.
-   Patterns: unique-key check on insert; delete by a unique attribute; fuzzy lookup by a text attribute;
+     word similar to it by pg_trgm's word similarity (the share of trigrams the two have in common, at least
+     0.3), answered from a GIN trigram index on the title. Saving an object adds its entry or replaces the one
+     it has, and deleting it removes the entry. The original keeps one entry per object by a unique
+     constraint, which the save's upsert relies on; here the object id is a declared key, kept by every save.
+   Patterns: upsert by a unique attribute; delete by a unique attribute; fuzzy lookup by a text attribute;
      table replaced by its indexes.
    Expected: the fuzzy lookup counts, for each key in the trigram index's buckets of the query's trigrams,
      the buckets it is in, and rechecks only the entries of the keys in enough of them, read through the
-     index on id; every write maintains both indexes incrementally, and the list is erased. *)
+     index on id; a save needs no key check, and moves the id from its old title's trigram buckets to its new
+     title's; every write maintains both indexes incrementally, and the list is erased. *)
 
 Require Import fiat2.Language fiat2.Value fiat2.Interpret fiat2.TypeSystem fiat2.TypeSound fiat2.Utils fiat2.Invariant
   fiat2.constraint.Surface fiat2.constraint.KeyCheck fiat2.index.UniqueIndex fiat2.index.TrigramIndex fiat2.FlatmapForms
@@ -46,7 +43,7 @@ Definition remove := flatmap_filter_list (ELoc "entries") "e" (EUnop ONot (EBino
 (* table entries : list {id: string, title: string} where unique(id) in
    for q in queries:
      switch q.op:
-       'add':    entries := q{id, title} :: entries
+       'save':   entries := q{id, title} :: [e | e <- entries, e.id != q.id]
        'remove': entries := [e | e <- entries, e.id != q.id]
        'search': out <- set([e | e <- entries, similar(e.title, q.qtext)])
    where similar(t, s) =
@@ -56,7 +53,7 @@ Definition remove := flatmap_filter_list (ELoc "entries") "e" (EUnop ONot (EBino
 Definition source : scommand :=
   SLetConstrained "entries" row_ty [("_r", unique_cond "entries" ["id"] row_ty)]
     (SForeach (EVar "queries") "q"
-       (SIf (op_is "add") (SAssign "entries" (EBinop OCons row_of_query (ELoc "entries")) SSkip)
+       (SIf (op_is "save") (SAssign "entries" (EBinop OCons row_of_query remove) SSkip)
        (SIf (op_is "remove") (SAssign "entries" remove SSkip)
        (SIf (op_is "search")
           (SAssign "out"
@@ -78,32 +75,25 @@ Definition dispatch (op : string) (c1 c2 : command) := CIf (op_is op) c1 c2.
 
 Definition write (i0 i1 : expr) := CAssign "entries" (ERecord [("idx", ERecord [("idx0", i0); ("idx1", i1)])]).
 
-Definition key_guard :=
-  ELet row_of_query "_pk_row"
-    (EBinop OEq
-       (EOptMatch (EBinop OLookup (idx_at "idx0") (EAccess (EVar "_pk_row") "id")) (EAtom (AEmptyBag None)) "_r"
-          (EBinop OBagInsert (EAtom (AEmptyBag None)) (EVar "_r")))
-       (EAtom (AEmptyBag None))).
-
 Definition insert_into (tag : string) (body : expr) := ELet (idx_at tag) "_acc" (ELet row_of_query "_tup" body).
+
+Definition untitled :=
+  EOptMatch (EBinop OLookup (idx_at "idx0") (field "id")) (idx_at "idx1") "_r" (tri_remove "title" "id" " " (idx_at "idx1")).
 
 (* let mut entries = {idx0 = unique_index(id), idx1 = tri_index(title, id, ' ')} in
    for q in queries:
      switch q.op:
-       'add':
-         if bag(idx0[q.id]) == {||} then
-           let r = q{id, title} in
-           idx0, idx1 := idx0[r.id := r], fold(words(' ', r.title), idx1, (d, w) -> fold(trigrams(pad(w)), d, (d, g) -> d[g += {r.id}]))
-       'remove':
-         idx0, idx1 :=
-           idx0 - q.id,
-           match idx0[q.id] with
-           | none -> idx1
-           | some r -> fold(words(' ', r.title), idx1, (d, w) -> fold(trigrams(pad(w)), d, (d, g) -> d[g -= {r.id}]))
+       'save':
+         let r = q{id, title} in
+         idx0, idx1 := idx0[r.id := r], fold(words(' ', r.title), untitled, (d, w) -> fold(trigrams(pad(w)), d, (d, g) -> d[g += {r.id}]))
+       'remove': idx0, idx1 := idx0 - q.id, untitled
        'search':
          out <- let qs = set(trigrams(pad(q.qtext))) in
                 { e | c <- set(values(shared(qs, idx1))), !(c.n * 10 < 3 * size(qs)), e <- idx0[c.k], similar(e.title, q.qtext) }
-   where similar is as in the source *)
+   where untitled = match idx0[q.id] with
+                    | none -> idx1
+                    | some r -> fold(words(' ', r.title), idx1, (d, w) -> fold(trigrams(pad(w)), d, (d, g) -> d[g -= {r.id}])),
+         similar is as in the source *)
 Definition target : command :=
   CLetMut
     (ERecord [("idx", ERecord [("idx0", uniq_fold ["id"] (EAtom (ANil row_t)));
@@ -113,13 +103,9 @@ Definition target : command :=
                                      ("idx1", tri_ty TString)])]))
     nil
     (CForeach (EVar "queries") "q"
-       (dispatch "add"
-          (CIf key_guard (write (insert_into "idx0" (uniq_body ["id"] "_tup" "_acc")) (insert_into "idx1" (tri_body "title" "id" " ")))
-             CSkip)
-       (dispatch "remove"
-          (write (EBinop ODelete (idx_at "idx0") (field "id"))
-             (EOptMatch (EBinop OLookup (idx_at "idx0") (field "id")) (idx_at "idx1") "_r"
-                (tri_remove "title" "id" " " (idx_at "idx1"))))
+       (dispatch "save"
+          (write (insert_into "idx0" (uniq_body ["id"] "_tup" "_acc")) (ELet untitled "_acc" (ELet row_of_query "_tup" (tri_body "title" "id" " "))))
+       (dispatch "remove" (write (EBinop ODelete (idx_at "idx0") (field "id")) untitled)
        (dispatch "search"
           (CAssign "out"
              (EBinop OCons
@@ -154,21 +140,24 @@ Qed.
 (* A run, with the similarity of the query and a word as shared / (query + word - shared) trigrams:
    "postgress" (10 trigrams) matches "postgres" (9, 8 shared: 8/11) but not "postman" (8, 4 shared: 4/14,
    just under 3/10, though in enough buckets to be rechecked); "postmen" (8) matches "postman" (5/11) and
-   "postgres" (4/13, just over); a duplicate id is rejected, and a removed entry is no longer found *)
+   "postgres" (4/13, just over); saving an entry again replaces its title, so the old one is no longer found
+   and the new one is, and a removed entry is no longer found *)
 Definition q (op id title qtext : string) := vrec [("id", vstr id); ("op", vstr op); ("qtext", vstr qtext); ("title", vstr title)].
 
 Definition entry (id title : string) := vrec [("id", vstr id); ("title", vstr title)].
 
 Definition run_queries :=
-  [ q "add" "1" "postgres tuning" ""; q "add" "2" "postman guide" ""; q "add" "3" "pizza recipes" "";
-    q "add" "1" "other" ""; q "search" "" "" "postgress"; q "search" "" "" "postmen"; q "search" "" "" "xyz";
-    q "remove" "1" "" ""; q "search" "" "" "postmen"; q "search" "" "" "other" ].
+  [ q "save" "1" "postgres tuning" ""; q "save" "2" "postman guide" ""; q "save" "3" "pizza recipes" "";
+    q "search" "" "" "postgress"; q "search" "" "" "postmen"; q "search" "" "" "xyz";
+    q "save" "1" "other notes" ""; q "search" "" "" "postgress"; q "search" "" "" "other";
+    q "remove" "2" "" ""; q "search" "" "" "postmen" ].
 
 Definition expected :=
   [ vset [entry "1" "postgres tuning"];
     vset [entry "1" "postgres tuning"; entry "2" "postman guide"];
     vset [];
-    vset [entry "2" "postman guide"];
+    vset [];
+    vset [entry "1" "other notes"];
     vset [] ].
 
 Example source_run : outputs (elab nil source) run_queries = expected.
