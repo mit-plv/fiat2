@@ -1,19 +1,17 @@
 (* Inspired by: jenkinsci/jenkins core/src/main/java/hudson/search/CollectionSearchIndex.java:64
      @ 81dc9a3e13a3ec4c4f74bedb772e3382b8de0760; the users at core/src/main/java/jenkins/model/Jenkins.java:2438
-     and core/src/main/java/hudson/model/User.java:1106
-   Motivation: Jenkins' search box suggests the users whose display name contains the typed token, by a scan of
-     all users (CollectionSearchIndex.java:64-76, for users at Jenkins.java:2438; the display name is the full
-     name, User.java:757), and finds a user by id through the map the user registry keeps by id (:1106), which
-     a user is put into if absent (:1197) and removed from (:1189). Here the substring read is answered from a
-     trigram index on the whole name, as pg_trgm answers a LIKE '%token%' from one: the users having all of
-     the token's trigrams are candidates, each rechecked, and a token shorter than three characters, which has
-     no trigram, is answered by a scan. The case folding of the token and the names (:65-71) and the id order
-     of the results (User.java:694) are left out.
+     and their registry at core/src/main/java/hudson/model/User.java:1106
+   Motivation: Jenkins' search box suggests the users whose display name, their full name, contains the typed
+     token, by a scan of all users, and finds a user by id through the map by id that the user registry keeps.
+     A user is put into the map only if no user has its id, and removed from it when deleted. The registry
+     keeps one user per id by that check; here the id is a declared key.
    Patterns: unique-key check on insert; delete by a unique attribute; point lookup by a unique attribute;
      substring lookup by a text attribute; several indexes on one table; table replaced by its indexes.
-   Expected: a token with a trigram is looked up in the buckets of its trigrams, and the users of the keys in
-     all of them are read through the index on id and rechecked; a shorter token scans the index on id; the
-     find is a probe; every write maintains both indexes incrementally, and the list is erased. *)
+   Expected: the trigram index on the whole name is an inverted index, its buckets holding ids rather than
+     users, and answers the substring read as pg_trgm answers a LIKE '%token%': a token with a trigram is
+     looked up in the buckets of its trigrams, and the users of the ids in all of them are read through the
+     index on id and rechecked; a token shorter than three characters, which has no trigram, scans the index
+     on id; the find is a probe; every write maintains both indexes incrementally, and the list is erased. *)
 
 Require Import fiat2.Language fiat2.Value fiat2.Interpret fiat2.TypeSystem fiat2.TypeSound fiat2.Utils fiat2.Invariant
   fiat2.constraint.Surface fiat2.constraint.KeyCheck fiat2.index.UniqueIndex fiat2.index.TrigramIndex fiat2.FlatmapForms
