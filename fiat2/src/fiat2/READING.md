@@ -71,7 +71,7 @@ You can skim `Utils.v`, `TypeSound.v`, `StringFacts.v` and `Substitute.v`. They 
 
   `compile_anno` (`:273`) is `compile` with the passes of an annotated program: Guard, the chosen rules, the
   cleanups (`pass_of_sound`, `guard_pass_sound`, `cleanup_pass_sound`) and the erasures
-  (`erase_dead_field_at_sound`). `compile_anno_sound` (`:349`) is what each example's `target_sound` applies.
+  (`erase_dead_field_at_sound`). `compile_anno_sound` (`:364`) is what each example's `target_sound` applies.
 
 ## Constraints (`constraint/`)
 
@@ -220,19 +220,6 @@ Every example lists its rules in the same shape:
 4. read rewrites (SetFilterBag, SplitAnd, TriContains, MinKey);
 5. lookups;
 6. reads.
-
-**Simplifications the headers admit to**
-
-| example | simplification |
-|---|---|
-| AreaRegistry | the name stands for HA's normalized name |
-| EntityRegistry | labels and config subentries left out |
-| FuzzySearch | whole-word similarity only, blanks as the only separator, exact threshold 3/10, no ranking |
-| UserSearch | no case folding, no id order |
-| WindowStore | exclusive upper bound; records with the same start and key in order of value, not of put |
-| DelayingQueue | an already-due item waits for the next tick; ties in ready time in order of item; no heartbeat or shutdown |
-| InFlightRequests | a completion at a node with no request does nothing instead of throwing; completeLastSent and canSendMore's last-send check left out |
-| MarkerGrid | integer coordinates at one zoom level; all markers at the least distance are emitted, not the first scanned; clustering itself left out |
 
 ## Open questions to settle while reading
 
