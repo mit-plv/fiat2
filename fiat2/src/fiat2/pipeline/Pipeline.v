@@ -31,7 +31,7 @@ Fixpoint idxs_from (n : nat) (ics : list index_choice) : list (string * IndexInt
   | ic :: ics => (tag_of n, index_of ic) :: idxs_from (S n) ics
   end.
 
-(* The rules a selector chooses among *)
+(* The rules of the pipeline *)
 Variant rule :=
   | AnnotateCollection | PushDownCollection | SetFilterBag | KeyRecord | OrientEq | SwapFlatmapIf | IfIntoFlatmap | SplitAnd
   | DictSnoc | FoldCons | DictDelete | DictRemove | DictUpdate | DictLookup | DictRead
@@ -51,7 +51,21 @@ Definition cleanups : list cleanup :=
   ReuseLookup :: KeepProbedKey :: KeepKey :: KeepKeyRows :: SameBucket :: SingleRow :: SingleListRow :: UnusedLet :: SomeId
     :: AndTrue :: IfConst :: nil.
 
-Record anno_program := { program : scommand; passes : list rule; erasures : list (string * string) }.
+(* Each rule comes after the rules that produce its input, and before the more general rules matching the same term *)
+Definition rule_order : list rule :=
+  UniqUpdate :: UniqUpdateWhere :: DictSnoc :: FoldCons
+    :: RangeWrite :: UniqDelete :: UniqCrossDelete :: UniqDeleteWhere :: DictDelete :: DictRemove :: DictUpdate
+    :: ListDelete :: ListRemove :: TriDelete :: CountDelete :: CountKeyDelete :: CountSub :: GridRemove :: GridUpdate
+    :: SwapFlatmapIf :: IfIntoFlatmap :: AnnotateCollection :: PushDownCollection :: TriLookup :: TriContains
+    :: SetFilterBag :: SplitAnd
+    :: CountLookup :: MinKey :: UniqLookup :: DictLookup :: ListLookup :: RangeLookup :: GridNear :: UniqScan
+    :: UniqRead :: DictRead :: ListRead :: CountRead :: TriRead :: GridRead :: nil.
+
+(* A program and the indexes chosen for each of its tables *)
+Record anno_program := { program : scommand; indexes : list (string * list index_choice) }.
+
+Definition passes_of (ap : anno_program) : list rule :=
+  KeyRecord :: OrientEq :: List.map (fun ti => CreateIdxs (fst ti) (snd ti)) (indexes ap) ++ rule_order.
 
 Lemma tag_of_inj : Injective tag_of.
 Proof.
@@ -289,8 +303,8 @@ Section WithMap.
     fun Gstore _ c => at_letmut (fst tf) (fun Gstore c => erase_dead_field (snd tf) Gstore Gstore c) Gstore c.
 
   Definition compile_anno (Gstore Genv : tenv) (ap : anno_program) : result command :=
-    compile Gstore Genv (guard_pass :: List.map pass_of (passes ap) ++ List.map cleanup_pass cleanups)
-      (List.map erase_pass (erasures ap)) (program ap).
+    compile Gstore Genv (guard_pass :: List.map pass_of (passes_of ap) ++ List.map cleanup_pass cleanups)
+      (List.map (fun ti => erase_pass (fst ti, "tbl")) (indexes ap)) (program ap).
 
   Lemma create_at_sound : forall tbl ics, pass_ictx_sound (locals := locals) (fun _ _ => create_at tbl ics).
   Proof.

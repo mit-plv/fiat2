@@ -57,21 +57,23 @@ You can skim `Utils.v`, `TypeSound.v`, `StringFacts.v` and `Substitute.v`. They 
   - lifting, named after the function: `fold_command_with_ictx_sound` (`:1199`) turns an `expr_rule_ictx_sound`
     and a `cmd_rule_ictx_sound` rule into a `pass_ictx_sound` pass; `at_letmut_sound` (`:1317`) restricts a
     `pass_sound` pass to one table's binder.
-- **Top level** (`pipeline/Pipeline.v`). `compile` (`:81`) typechecks the elaborated source program, then runs
-  the invariant passes and then the erasure passes. `compile_sound` (`:126`) is compiler correctness: the target
+- **Top level** (`pipeline/Pipeline.v`). `compile` (`:95`) typechecks the elaborated source program, then runs
+  the invariant passes and then the erasure passes. `compile_sound` (`:140`) is compiler correctness: the target
   is well-typed and means the same as `elab nil sc` in every well-formed store and environment, with no
   invariants in the statement. It is not `pass_sound` of the passes, which would be false, as they trust the
   invariants on each `CLetMut`. It chains:
   1. `elab_prog_maintains_invs` (`constraint/Surface.v:215`): the elaborated source maintains its invariants in the
      empty context, as writes are guarded and tables start empty;
-  2. `run_inv_passes` (`:92`): the `pass_ictx_sound` passes at the empty context, which always holds;
-  3. `run_wt_passes` (`:109`): the `pass_sound` erasure passes;
+  2. `run_inv_passes` (`:106`): the `pass_ictx_sound` passes at the empty context, which always holds;
+  3. `run_wt_passes` (`:123`): the `pass_sound` erasure passes;
   4. `command_typechecker_preserve_sem` (`TypeSound.v:2098`): the typechecked program means the same as the
      elaborated one.
 
-  `compile_anno` (`:273`) is `compile` with the passes of an annotated program: Guard, the chosen rules, the
-  cleanups (`pass_of_sound`, `guard_pass_sound`, `cleanup_pass_sound`) and the erasures
-  (`erase_dead_field_at_sound`). `compile_anno_sound` (`:364`) is what each example's `target_sound` applies.
+  An annotated program (`anno_program`, `:65`) is a program and the indexes chosen for each table.
+  `compile_anno` (`:305`) is `compile` with Guard, KeyRecord and OrientEq, each table's CreateIdxs, the rules in
+  `rule_order` (`:55`) and the cleanups (`pass_of_sound`, `guard_pass_sound`, `cleanup_pass_sound`), then an
+  erasure of each indexed table's list, which leaves a list some read still needs (`erase_dead_field_at_sound`).
+  `compile_anno_sound` (`:382`) is what each example's `target_sound` applies.
 
 ## Constraints (`constraint/`)
 
@@ -128,7 +130,7 @@ The dictionary and grid indexes share their insert, remove and update steps (`ke
 
 **Shared and normalizing**
 
-Guard (`guard_rule`, above) is not chosen: `guard_pass` (`pipeline/Pipeline.v:259`) runs it first on every program, and it is the identity on a table without constraints.
+Guard (`guard_rule`, above) is not chosen: `guard_pass` (`pipeline/Pipeline.v:275`) runs it first on every program, and it is the identity on a table without constraints.
 
 | rule | function | rewrites | gate |
 |---|---|---|---|
@@ -192,43 +194,47 @@ Guard (`guard_rule`, above) is not chosen: `guard_pass` (`pipeline/Pipeline.v:25
 
 **Pipeline** (`pipeline/Pipeline.v`). `compile_anno` runs:
 1. Guard;
-2. the chosen rules, each as a pass over the whole program;
+2. KeyRecord, OrientEq, each table's CreateIdxs, then `rule_order`, each as a pass over the whole program;
 3. the cleanups;
 4. the erasures.
 
-`compile_anno_sound` (`:364`) is the top theorem. `rows_served` and `split_served` are the places that combine index kinds: the first lets the write rules use the bag form of rows only when a stored index serves them, or serves the first conjunct of a `p && q` that SplitAnd then splits; the second lets SplitAnd split only there.
+`compile_anno_sound` (`:382`) is the top theorem. `rows_served` and `split_served` are the places that combine index kinds: the first lets the write rules use the bag form of rows only when a stored index serves them, or serves the first conjunct of a `p && q` that SplitAnd then splits; the second lets SplitAnd split only there.
 
 ## Examples × rules
 
-All examples use CreateIdxs, FoldCons and PushDownCollection; the table lists the rest.
+Every example runs every rule, in `rule_order`. FoldCons and PushDownCollection fire in all ten; the table lists the
+other rules that fire, those whose removal changes the compiled program.
 
-| example | indexes | rules beyond the common ones |
+| example | indexes | rules that fire |
 |---|---|---|
-| ProviderRegistry | Uniq id, Uniq alias | UniqUpdate, UniqDelete, UniqCrossDelete, UniqLookup, UniqRead, AnnotateCollection |
-| AreaRegistry | Uniq id, Uniq name, Dict floor | + UniqUpdateWhere, DictDelete, DictRemove, DictUpdate, SetFilterBag, DictLookup, DictRead, IfIntoFlatmap, AnnotateCollection |
-| InformerCache | Uniq key, Dict namespace, Count namespace | UniqDelete, UniqCrossDelete, DictDelete, DictRemove, CountKeyDelete, lookups, reads, AnnotateCollection |
-| EntityRegistry | 1 + 2 + 5 indexes, two foreign keys | KeyRecord, UniqUpdate(Where), UniqDelete(Where), UniqCrossDelete, Dict*, SwapFlatmapIf, IfIntoFlatmap, SetFilterBag, SplitAnd, lookups, reads |
-| WindowStore | Range start | RangeWrite, SplitAnd, RangeLookup, DictRead, IfIntoFlatmap, AnnotateCollection |
-| FuzzySearch | Uniq id, Tri title | UniqDelete, TriDelete, TriLookup, UniqLookup, UniqRead, TriRead |
-| UserSearch | Uniq id, Tri name, Dict name | UniqDelete, UniqCrossDelete, TriDelete, DictDelete, DictRemove, TriContains, SetFilterBag, UniqLookup, DictLookup, UniqScan, reads, IfIntoFlatmap, AnnotateCollection |
-| DelayingQueue | Uniq data, Range ready_at | UniqUpdate, UniqCrossDelete, DictUpdate, RangeWrite, UniqDeleteWhere, MinKey, RangeLookup, UniqLookup, reads, IfIntoFlatmap, AnnotateCollection |
-| InFlightRequests | Uniq id, List node, Count node, Count total, Range deadline | UniqDelete, UniqDeleteWhere, UniqCrossDelete, ListDelete, ListRemove, DictDelete, DictRemove, CountDelete, CountKeyDelete, CountSub, SetFilterBag, CountLookup, UniqLookup, ListLookup, RangeLookup, reads, IfIntoFlatmap, AnnotateCollection |
-| MarkerGrid | Uniq id, Grid (x, y) with cells 160 wide | UniqUpdate, UniqDelete, GridRemove, GridUpdate, GridNear, UniqLookup, reads |
+| ProviderRegistry | Uniq id, Uniq alias | UniqUpdate, UniqDelete, UniqCrossDelete, AnnotateCollection, UniqLookup, UniqRead |
+| AreaRegistry | Uniq id, Uniq name, Dict floor | UniqUpdate, UniqUpdateWhere, UniqDelete, UniqCrossDelete, DictRemove, DictUpdate, IfIntoFlatmap, AnnotateCollection, SetFilterBag, UniqLookup, DictLookup, UniqRead, DictRead |
+| InformerCache | Uniq key, Dict namespace, Count namespace | UniqDelete, DictRemove, CountKeyDelete, AnnotateCollection, CountLookup, UniqLookup, DictLookup, UniqRead, DictRead, CountRead |
+| EntityRegistry | 1 + 2 + 5 indexes, two foreign keys | KeyRecord, UniqUpdate, UniqUpdateWhere, UniqDelete, UniqCrossDelete, UniqDeleteWhere, DictDelete, DictRemove, DictUpdate, SwapFlatmapIf, IfIntoFlatmap, SetFilterBag, SplitAnd, UniqLookup, DictLookup, UniqRead, DictRead |
+| WindowStore | Range start | RangeWrite, IfIntoFlatmap, AnnotateCollection, SplitAnd, RangeLookup, DictRead |
+| FuzzySearch | Uniq id, Tri title | UniqDelete, TriDelete, TriLookup, UniqRead, TriRead |
+| UserSearch | Uniq id, Tri name, Dict name | UniqDelete, DictRemove, TriDelete, IfIntoFlatmap, AnnotateCollection, TriContains, SetFilterBag, UniqLookup, DictLookup, UniqScan, UniqRead, DictRead, TriRead |
+| DelayingQueue | Uniq data, Range ready_at | UniqUpdate, RangeWrite, UniqDeleteWhere, DictUpdate, IfIntoFlatmap, AnnotateCollection, MinKey, UniqLookup, RangeLookup, UniqRead, DictRead |
+| InFlightRequests | Uniq id, List node, Count node, Count total, Range deadline | UniqDelete, UniqDeleteWhere, DictRemove, ListDelete, ListRemove, CountDelete, CountKeyDelete, CountSub, IfIntoFlatmap, AnnotateCollection, SetFilterBag, CountLookup, UniqLookup, ListLookup, RangeLookup, UniqRead, DictRead, ListRead, CountRead |
+| MarkerGrid | Uniq id, Grid (x, y) with cells 160 wide | UniqUpdate, UniqDelete, GridRemove, GridUpdate, UniqLookup, GridNear, UniqRead, GridRead |
 
-Every example lists its rules in the same shape:
-1. KeyRecord, then CreateIdxs;
-2. write rules;
-3. AnnotateCollection and PushDownCollection;
-4. read rewrites (SetFilterBag, SplitAnd, TriContains, MinKey);
-5. lookups;
-6. reads.
+`rule_order` puts each rule after the rules that produce its input, and before the more general rules matching
+the same term, in five groups:
+1. updates and inserts (UniqUpdate, UniqUpdateWhere, DictSnoc, FoldCons);
+2. deletes, the specific before the general (RangeWrite before DictRemove, UniqDelete before UniqCrossDelete before
+   UniqDeleteWhere, DictDelete before DictRemove, ListDelete before ListRemove);
+3. normalizing reads (SwapFlatmapIf, IfIntoFlatmap, AnnotateCollection, PushDownCollection, then TriLookup and
+   TriContains, which match the set form SetFilterBag replaces, then SetFilterBag and SplitAnd);
+4. lookups, CountLookup before ListLookup and UniqScan last;
+5. reads.
 
 ## Open questions to settle while reading
 
 These bear on the selector and the OCaml backend.
 
 - **Rules no example uses:** DictSnoc and OrientEq, which appear only in tests.
-- **Rule order:** the order above is followed by every example but is not enforced. A selector either fixes it as phases and searches only within them, or searches over orders.
+- **Rule order:** fixed by `rule_order`; each constraint in it is one rule producing another's input, or a specific rule
+  preceding a more general one matching the same term.
 - **Silent rules:** a rule that does not match leaves the program unchanged. A selector can measure whether a rule fired only by comparing outputs.
-- **Selector search space:** the index choices for each table (`index_choice` lists in `CreateIdxs`), the rule set, and possibly erasures.
+- **Selector search space:** the index choices for each table; the rules and the erasures are fixed.
 - **Backend:** the target language is `command` with dictionaries of two kinds (`Unranged`, `Ranged`: hash map and ordered map) plus bags and sets. `ODictRange`, `ODictRangeDelete` and `ODictMinKey` need an ordered map.

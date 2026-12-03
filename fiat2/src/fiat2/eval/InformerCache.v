@@ -69,12 +69,9 @@ Definition source : scommand :=
        (SIf (op_is "count") (emit "count" (EUnop OLength (by_attr "namespace" (field "namespace"))))
           SSkip)))))).
 
-Definition rules : list rule :=
-  [ CreateIdxs "items" [UniqIdx ["key"]; DictIdx "namespace"; CountIdx ["namespace"]];
-    FoldCons; UniqDelete; UniqCrossDelete; DictDelete; DictRemove; CountKeyDelete; AnnotateCollection; PushDownCollection;
-    CountLookup; UniqLookup; DictLookup; UniqRead; DictRead; CountRead ].
-
-Definition annotated := {| program := source; passes := rules; erasures := [("items", "tbl")] |}.
+Definition annotated :=
+  {| program := source;
+     indexes := [("items", [UniqIdx ["key"]; DictIdx "namespace"; CountIdx ["namespace"]])] |}.
 
 Definition idx_at (tag : string) := EAccess (EAccess (ELoc "items") "idx") tag.
 

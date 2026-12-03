@@ -262,14 +262,12 @@ Definition source : scommand :=
        (SIf (op_is "target_area") (emit "ids" targets)
           SSkip)))))))))))))))))).
 
-Definition rules : list rule :=
-  [ KeyRecord; CreateIdxs "config_entries" [UniqIdx ["id"]]; CreateIdxs "devices" [UniqIdx ["id"]; DictIdx "area_id"];
-    CreateIdxs "entities"
-      [UniqIdx ["entity_id"]; UniqIdx triple; DictIdx "config_entry_id"; DictIdx "device_id"; DictIdx "area_id"];
-    UniqUpdate; UniqUpdateWhere; FoldCons; UniqDelete; UniqCrossDelete; UniqDeleteWhere; DictDelete; DictRemove;
-    DictUpdate; SwapFlatmapIf; IfIntoFlatmap; AnnotateCollection; PushDownCollection; SetFilterBag; SplitAnd; UniqLookup; DictLookup; UniqRead; DictRead ].
-
-Definition annotated := {| program := source; passes := rules; erasures := [("config_entries", "tbl"); ("devices", "tbl"); ("entities", "tbl")] |}.
+Definition annotated :=
+  {| program := source;
+     indexes := [("config_entries", [UniqIdx ["id"]]);
+                 ("devices", [UniqIdx ["id"]; DictIdx "area_id"]);
+                 ("entities", [UniqIdx ["entity_id"]; UniqIdx triple; DictIdx "config_entry_id";
+                               DictIdx "device_id"; DictIdx "area_id"])] |}.
 
 Definition idx_at (tag : string) := EAccess (EAccess (ELoc "entities") "idx") tag.
 

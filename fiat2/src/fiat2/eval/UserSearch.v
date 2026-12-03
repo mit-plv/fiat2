@@ -90,12 +90,9 @@ Definition source : scommand :=
        (SIf (op_is "suggest") (emit "suggested" (EUnop OSetOfList (users_where contains_token)))
           SSkip))))).
 
-Definition rules : list rule :=
-  [ CreateIdxs "users" [UniqIdx ["id"]; TriIdx "name" "id" ""; DictIdx "name"];
-    FoldCons; UniqDelete; UniqCrossDelete; TriDelete; DictDelete; DictRemove; IfIntoFlatmap; AnnotateCollection; PushDownCollection;
-    TriContains; SetFilterBag; UniqLookup; DictLookup; UniqScan; UniqRead; TriRead; DictRead ].
-
-Definition annotated := {| program := source; passes := rules; erasures := [("users", "tbl")] |}.
+Definition annotated :=
+  {| program := source;
+     indexes := [("users", [UniqIdx ["id"]; TriIdx "name" "id" ""; DictIdx "name"])] |}.
 
 Definition idx_at (tag : string) := EAccess (EAccess (ELoc "users") "idx") tag.
 

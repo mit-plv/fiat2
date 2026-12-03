@@ -72,11 +72,9 @@ Definition source : scommand :=
        (SIf (op_is "expire") (SAssign "windows" live SSkip)
           SSkip))))).
 
-Definition rules : list rule :=
-  [ CreateIdxs "windows" [RangeIdx "start"]; FoldCons; RangeWrite; IfIntoFlatmap; AnnotateCollection; PushDownCollection;
-    SplitAnd; RangeLookup; DictRead ].
-
-Definition annotated := {| program := source; passes := rules; erasures := [("windows", "tbl")] |}.
+Definition annotated :=
+  {| program := source;
+     indexes := [("windows", [RangeIdx "start"])] |}.
 
 Definition idx := EAccess (EAccess (ELoc "windows") "idx") "idx0".
 

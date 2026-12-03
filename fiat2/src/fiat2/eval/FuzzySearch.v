@@ -62,11 +62,9 @@ Definition source : scommand :=
              SSkip)
           SSkip)))).
 
-Definition rules : list rule :=
-  [ CreateIdxs "entries" [UniqIdx ["id"]; TriIdx "title" "id" " "];
-    FoldCons; UniqDelete; TriDelete; AnnotateCollection; PushDownCollection; TriLookup; UniqLookup; UniqRead; TriRead ].
-
-Definition annotated := {| program := source; passes := rules; erasures := [("entries", "tbl")] |}.
+Definition annotated :=
+  {| program := source;
+     indexes := [("entries", [UniqIdx ["id"]; TriIdx "title" "id" " "])] |}.
 
 Definition idx_at (tag : string) := EAccess (EAccess (ELoc "entries") "idx") tag.
 

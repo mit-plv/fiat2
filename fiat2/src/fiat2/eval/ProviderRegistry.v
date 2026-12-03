@@ -92,11 +92,9 @@ Definition source : scommand :=
        (SIf (op_is "by_alias") (emit "row" (the (by_attr "alias" (field "alias"))))
           SSkip)))))).
 
-Definition rules : list rule :=
-  [ CreateIdxs "providers" [UniqIdx ["id"]; UniqIdx ["alias"]];
-    UniqUpdate; FoldCons; UniqDelete; UniqCrossDelete; AnnotateCollection; PushDownCollection; UniqLookup; UniqRead ].
-
-Definition annotated := {| program := source; passes := rules; erasures := [("providers", "tbl")] |}.
+Definition annotated :=
+  {| program := source;
+     indexes := [("providers", [UniqIdx ["id"]; UniqIdx ["alias"]])] |}.
 
 Definition idx_at (tag : string) := EAccess (EAccess (ELoc "providers") "idx") tag.
 

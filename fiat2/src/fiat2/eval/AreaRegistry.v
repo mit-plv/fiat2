@@ -111,12 +111,9 @@ Definition source : scommand :=
        (SIf (op_is "by_floor") (emit "ids" (ids_where (attr_is "floor" (field "floor"))))
           SSkip)))))))).
 
-Definition rules : list rule :=
-  [ CreateIdxs "areas" [UniqIdx ["id"]; UniqIdx ["name"]; DictIdx "floor"];
-    UniqUpdate; UniqUpdateWhere; FoldCons; UniqDelete; UniqCrossDelete; DictDelete; DictRemove; DictUpdate; IfIntoFlatmap; AnnotateCollection;
-    PushDownCollection; SetFilterBag; UniqLookup; DictLookup; UniqRead; DictRead ].
-
-Definition annotated := {| program := source; passes := rules; erasures := [("areas", "tbl")] |}.
+Definition annotated :=
+  {| program := source;
+     indexes := [("areas", [UniqIdx ["id"]; UniqIdx ["name"]; DictIdx "floor"])] |}.
 
 Definition idx_at (tag : string) := EAccess (EAccess (ELoc "areas") "idx") tag.
 

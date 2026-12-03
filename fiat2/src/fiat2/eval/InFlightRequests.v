@@ -134,13 +134,10 @@ Definition source : scommand :=
        (SIf (op_is "timed_out") (emit "nodes" timed_out)
           SSkip)))))))))).
 
-Definition rules : list rule :=
-  [ CreateIdxs "requests" [UniqIdx ["id"]; ListIdx "node"; CountIdx ["node"]; CountIdx nil; RangeIdx "deadline"];
-    FoldCons; UniqDelete; UniqDeleteWhere; ListDelete; ListRemove; CountDelete; CountKeyDelete; CountSub; UniqCrossDelete; DictDelete; DictRemove;
-    IfIntoFlatmap; AnnotateCollection; PushDownCollection; SetFilterBag; CountLookup; UniqLookup; ListLookup; RangeLookup; UniqRead; ListRead;
-    CountRead; DictRead ].
-
-Definition annotated := {| program := source; passes := rules; erasures := [("requests", "tbl")] |}.
+Definition annotated :=
+  {| program := source;
+     indexes := [("requests", [UniqIdx ["id"]; ListIdx "node"; CountIdx ["node"];
+                               CountIdx nil; RangeIdx "deadline"])] |}.
 
 Definition idx_at (tag : string) := EAccess (EAccess (ELoc "requests") "idx") tag.
 

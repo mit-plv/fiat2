@@ -8,10 +8,6 @@ Open Scope Z_scope.
 
 Definition tenv := SortedListString.map type.
 
-Definition rules (ics : list index_choice) : list rule :=
-  [ CreateIdxs "users" ics;
-    DictSnoc; FoldCons; DictDelete; AnnotateCollection; PushDownCollection; DictLookup; DictRead ].
-
 Definition row_ty := TRecord [("age", TInt); ("id", TInt)].
 
 Definition age_pos := EBinop OLess (EAtom (AInt 0)) (EAccess (EVar "u") "age").
@@ -42,7 +38,7 @@ Definition key_guard :=
        (EAtom (AEmptyBag None))).
 
 Example compiled :
-  compile_anno (map.empty : tenv) map.empty {| program := prog; passes := rules [DictIdx "id"]; erasures := [("users", "tbl")] |} =
+  compile_anno (map.empty : tenv) map.empty {| program := prog; indexes := [("users", [DictIdx "id"])] |} =
     Success (CLetMut (ERecord [("idx", ERecord [("idx0", dict_fold Unranged "id" (EAtom (ANil (Some row_ty))))])]) "users"
                (Some (TRecord [("idx", TRecord [("idx0", dict_ty Unranged TInt [("age", TInt); ("id", TInt)])])])) nil
                (CSeq
@@ -77,7 +73,7 @@ Definition lookup (tag : string) (k : Z) :=
 
 Example compiled2 :
   compile_anno (map.empty : tenv) map.empty
-    {| program := prog2; passes := rules [DictIdx "age"; DictIdx "id"]; erasures := [("users", "tbl")] |} =
+    {| program := prog2; indexes := [("users", [DictIdx "age"; DictIdx "id"])] |} =
     Success (CLetMut
                (ERecord [("idx", ERecord [("idx0", dict_fold Unranged "age" (EAtom (ANil (Some row_ty))));
                                           ("idx1", dict_fold Unranged "id" (EAtom (ANil (Some row_ty))))])])

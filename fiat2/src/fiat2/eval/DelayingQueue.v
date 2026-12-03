@@ -104,12 +104,9 @@ Definition source : scommand :=
                 (SAssign "out" (EBinop OCons (ERecord [("next", next); ("ready", EVar "ready")]) (ELoc "out")) SSkip)))
           SSkip))).
 
-Definition rules : list rule :=
-  [ CreateIdxs "waiting" [UniqIdx ["data"]; RangeIdx "ready_at"]; UniqUpdate; FoldCons; UniqCrossDelete;
-    DictUpdate; RangeWrite; UniqDeleteWhere; IfIntoFlatmap; AnnotateCollection; PushDownCollection; MinKey; RangeLookup; UniqLookup;
-    UniqRead; DictRead ].
-
-Definition annotated := {| program := source; passes := rules; erasures := [("waiting", "tbl")] |}.
+Definition annotated :=
+  {| program := source;
+     indexes := [("waiting", [UniqIdx ["data"]; RangeIdx "ready_at"])] |}.
 
 Definition idx_at (tag : string) := EAccess (EAccess (ELoc "waiting") "idx") tag.
 
