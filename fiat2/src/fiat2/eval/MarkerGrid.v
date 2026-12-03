@@ -1,14 +1,11 @@
 (* Inspired by: Leaflet/Leaflet.markercluster src/DistanceGrid.js:8 @ 541ecadab78288a35f4cecdb5e22ea0277af1391; its use at
-     src/MarkerClusterGroup.js:1328, :1359-1398, :943
+     src/MarkerClusterGroup.js:1359-1398, the move at :943 and the default radius at :1928
    Motivation: a map clusters its markers by finding, for each marker added, the closest marker within a radius
-     at each zoom level (MarkerClusterGroup.js:1359-1398). The grid it asks buckets the markers by their projected
-     points into square cells twice the radius wide (DistanceGrid.js:4-5, :14, :108-111), maintained by hand when
-     a marker is added (:23-38) or removed (:45-69), and finds the closest marker within the radius of a point by
-     scanning the 2x2 cells the radius around the point overlaps (:76-105). A marker that moves is removed and
-     added again (MarkerClusterGroup.js:943-955). Here the markers are rows keyed by id with integer projected
-     coordinates at one zoom level, the radius is the plugin's default of 80 pixels (:1928), a move is an update
-     by id, and a lookup emits the markers at the least distance within the radius, where DistanceGrid returns
-     the first of them it scans. The clustering itself and the grids of the other zoom levels are left out.
+     at each zoom level. The grid it asks buckets the markers by their projected points into square cells twice
+     the radius wide, maintained by hand as markers are added and removed, and finds the closest marker within
+     the radius of a point by scanning the 2x2 cells the radius around the point overlaps. A marker that moves
+     is removed and added again. The group adds a marker only if it does not have it already; here the marker
+     id is a declared key.
    Patterns: unique-key check on insert; delete by a unique attribute; update by a unique attribute; nearest
      lookup by a point; several indexes on one table; table replaced by its indexes.
    Expected: the lookup reads the four cells of a grid index around the point and rechecks their markers; every
