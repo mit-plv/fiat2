@@ -45,7 +45,8 @@ Definition by_attr (attr : string) (k : expr) := flatmap_filter_list (ELoc "area
 
 Definition the (l : expr) := EFold l (EAtom (ANone None)) "a" "found" (EUnop OSome (EVar "a")).
 
-Definition ids_of (l : expr) := EUnop OSetOfList (EFlatmap LikeList l "a" (EBinop OCons (EAccess (EVar "a") "id") (EAtom (ANil None)))).
+Definition ids_where (p : expr) :=
+  EUnop OSetOfList (EFlatmap LikeList (ELoc "areas") "a" (EIf p (EBinop OCons (EAccess (EVar "a") "id") (EAtom (ANil None))) (EAtom (ANil None)))).
 
 Definition remove (l : expr) (t : option type) (id : expr) :=
   flatmap_filter_list l "a" (EUnop ONot (attr_is "id" id)) "a" t t.
@@ -85,7 +86,7 @@ Definition name_taken (holder : expr) := EOptMatch holder (EAtom (ABool false)) 
        'floor_removed': areas := [if a.floor == q.floor then {floor: none, id: a.id, name: a.name} else a | a <- areas]
        'by_id':         out <- {row: fold([a | a <- areas, a.id == q.id], none, (found, a) -> some(a))}
        'by_name':       out <- {row: fold([a | a <- areas, a.name == q.name], none, (found, a) -> some(a))}
-       'by_floor':      out <- {ids: set([a.id | a <- [a | a <- areas, a.floor == q.floor]])}
+       'by_floor':      out <- {ids: set([a.id | a <- areas, a.floor == q.floor])}
    where holder = fold([a | a <- areas, a.name == q.name], none, (found, a) -> some(a)),
          name_taken = match holder with none -> false | some _ -> true,
          name_in_use = 'The name ' ++ q.name ++ ' (' ++ (match holder with none -> '' | some a -> a.name) ++ ') is already in use' *)
@@ -107,12 +108,12 @@ Definition source : scommand :=
                 (EAccess (EVar "a") "name")) SSkip)
        (SIf (op_is "by_id") (emit "row" (the (by_attr "id" (field "id"))))
        (SIf (op_is "by_name") (emit "row" (the (by_attr "name" (field "name"))))
-       (SIf (op_is "by_floor") (emit "ids" (ids_of (by_attr "floor" (field "floor"))))
+       (SIf (op_is "by_floor") (emit "ids" (ids_where (attr_is "floor" (field "floor"))))
           SSkip)))))))).
 
 Definition rules : list rule :=
   [ CreateIdxs "areas" [UniqIdx ["id"]; UniqIdx ["name"]; DictIdx "floor"];
-    UniqUpdate; UniqUpdateWhere; FoldCons; UniqDelete; UniqCrossDelete; DictDelete; DictRemove; DictUpdate; AnnotateCollection;
+    UniqUpdate; UniqUpdateWhere; FoldCons; UniqDelete; UniqCrossDelete; DictDelete; DictRemove; DictUpdate; IfIntoFlatmap; AnnotateCollection;
     PushDownCollection; SetFilterBag; UniqLookup; DictLookup; UniqRead; DictRead ].
 
 Definition annotated := {| program := source; passes := rules; erasures := [("areas", "tbl")] |}.

@@ -115,10 +115,11 @@ Definition remove_device :=
 
 Definition emit (f : string) (e : expr) := SAssign "out" (EBinop OCons (answer answer_fields f e) (ELoc "out")) SSkip.
 
-Definition ids_by (attr : string) :=
-  EUnop OSetOfList (EFlatmap LikeList (by_attr attr (field attr)) "e" (EBinop OCons (EAccess (EVar "e") "entity_id") (EAtom (ANil None)))).
-
 Definition guard (p e : expr) := EIf p e (EAtom (ANil None)).
+
+Definition ids_by (attr : string) :=
+  EUnop OSetOfList
+    (EFlatmap LikeList (ELoc "entities") "e" (guard (attr_is attr (field attr)) (EBinop OCons (EAccess (EVar "e") "entity_id") (EAtom (ANil None))))).
 
 Definition through_devices :=
   EFlatmap LikeList (ELoc "devices") "d"
@@ -206,11 +207,11 @@ Definition remove_entry :=
        'by_triple':
          out <- {id: fold([e | e <- entities, e.domain == q.domain && e.platform == q.platform && e.unique_id == q.unique_id],
                           none, (found, e) -> some(e.entity_id))}
-       'by_config_entry': out <- {ids: set([e.entity_id | e <- [e | e <- entities, e.config_entry_id == q.config_entry_id]])}
-       'by_device':       out <- {ids: set([e.entity_id | e <- [e | e <- entities, e.device_id == q.device_id]])}
-       'by_area':         out <- {ids: set([e.entity_id | e <- [e | e <- entities, e.area_id == q.area_id]])}
+       'by_config_entry': out <- {ids: set([e.entity_id | e <- entities, e.config_entry_id == q.config_entry_id])}
+       'by_device':       out <- {ids: set([e.entity_id | e <- entities, e.device_id == q.device_id])}
+       'by_area':         out <- {ids: set([e.entity_id | e <- entities, e.area_id == q.area_id])}
        'target_area':
-         out <- {ids: set([e.entity_id | e <- [e | e <- entities, e.area_id == q.area_id]])
+         out <- {ids: set([e.entity_id | e <- entities, e.area_id == q.area_id])
                       ∪ set([e.entity_id | d <- devices, e <- entities, d.area_id == q.area_id, e.device_id == some(d.id),
                                            e.area_id == none])}
    where registered = fold([e | e <- entities, e.domain == q.domain && e.platform == q.platform && e.unique_id == q.unique_id],

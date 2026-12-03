@@ -45,9 +45,11 @@ Definition of_key := EBinop OAnd in_window (EBinop OEq (EAccess (EVar "w") "key"
 
 Definition live := flatmap_filter_list (ELoc "windows") "w" (EUnop ONot (start_before (field "min_live"))) "w" None None.
 
-Definition sorted_by (k : string) (l : expr) :=
+Definition sorted_where (k tbl : string) (p : expr) :=
   EFlatmap LikeList
-    (ESort LikeList (EFlatmap LikeList l "w" (EBinop OCons (ERecord [("k", EAccess (EVar "w") k); ("v", EVar "w")]) (EAtom (ANil None)))))
+    (ESort LikeList
+       (EFlatmap LikeList (ELoc tbl) "w"
+          (EIf p (EBinop OCons (ERecord [("k", EAccess (EVar "w") k); ("v", EVar "w")]) (EAtom (ANil None))) (EAtom (ANil None)))))
     "p" (EBinop OCons (EAccess (EVar "p") "v") (EAtom (ANil None))).
 
 Definition emit (e : expr) := SAssign "out" (EBinop OCons e (ELoc "out")) SSkip.
@@ -56,22 +58,22 @@ Definition emit (e : expr) := SAssign "out" (EBinop OCons e (ELoc "out")) SSkip.
    for q in queries:
      switch q.op:
        'put':       windows := q{key, start, value} :: windows
-       'fetch_all': out <- [p.v | p <- sort([{k: w.start, v: w} | w <- [w | w <- windows, !(w.start < q.from) && w.start < q.until]])]
+       'fetch_all': out <- [p.v | p <- sort([{k: w.start, v: w} | w <- windows, !(w.start < q.from) && w.start < q.until])]
        'fetch':
-         out <- [p.v | p <- sort([{k: w.start, v: w} | w <- [w | w <- windows, (!(w.start < q.from) && w.start < q.until) && w.key == q.key]])]
+         out <- [p.v | p <- sort([{k: w.start, v: w} | w <- windows, (!(w.start < q.from) && w.start < q.until) && w.key == q.key])]
        'expire':    windows := [w | w <- windows, !(w.start < q.min_live)] *)
 Definition source : scommand :=
   SLetConstrained "windows" row_ty nil
     (SForeach (EVar "queries") "q"
        (SIf (op_is "put") (SAssign "windows" (EBinop OCons row_of_query (ELoc "windows")) SSkip)
        (SIf (op_is "fetch_all")
-          (emit (sorted_by "start" (flatmap_filter_list (ELoc "windows") "w" in_window "w" None None)))
-       (SIf (op_is "fetch") (emit (sorted_by "start" (flatmap_filter_list (ELoc "windows") "w" of_key "w" None None)))
+          (emit (sorted_where "start" "windows" in_window))
+       (SIf (op_is "fetch") (emit (sorted_where "start" "windows" of_key))
        (SIf (op_is "expire") (SAssign "windows" live SSkip)
           SSkip))))).
 
 Definition rules : list rule :=
-  [ CreateIdxs "windows" [RangeIdx "start"]; FoldCons; RangeWrite; AnnotateCollection; PushDownCollection;
+  [ CreateIdxs "windows" [RangeIdx "start"]; FoldCons; RangeWrite; IfIntoFlatmap; AnnotateCollection; PushDownCollection;
     SplitAnd; RangeLookup; DictRead ].
 
 Definition annotated := {| program := source; passes := rules; erasures := [("windows", "tbl")] |}.
@@ -109,7 +111,7 @@ Definition target : command :=
        (dispatch "fetch_all" (CAssign "out" (EBinop OCons (sorted_t in_range) (ELoc "out")))
        (dispatch "fetch"
           (CAssign "out"
-             (EBinop OCons (sorted_t (flatmap_filter_bag in_range "w" (EBinop OEq (EAccess (EVar "w") "key") (field "key")) "w" row_t row_t))
+             (EBinop OCons (sorted_t (flatmap_filter_bag in_range "w" (EBinop OEq (EAccess (EVar "w") "key") (field "key")) "w" None None))
                 (ELoc "out")))
        (dispatch "expire" (write (ETernop ODictRange idx (EUnop OSome (field "min_live")) (EAtom (ANone (Some TInt)))))
           CSkip))))).

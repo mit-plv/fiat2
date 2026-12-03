@@ -44,7 +44,7 @@ for q in queries:
     'count_node': out <- {cleared: [], completed: none, count: len(of_node), error: none, last: none, nodes: ∅, sendable: false}
     'count': out <- {cleared: [], completed: none, count: len(requests), error: none, last: none, nodes: ∅, sendable: false}
     'can_send_more': out <- {cleared: [], completed: none, count: 0, error: none, last: none, nodes: ∅, sendable: len(of_node) < 5}
-    'timed_out': out <- {cleared: [], completed: none, count: 0, error: none, last: none, nodes: set([r.node | r <- [r | r <- requests, r.deadline < q.now]]), sendable: false}".
+    'timed_out': out <- {cleared: [], completed: none, count: 0, error: none, last: none, nodes: set([r.node | r <- requests, r.deadline < q.now]), sendable: false}".
   Proof. vm_compute. reflexivity. Qed.
   Example printed_target : print_command ab target =
 "let mut requests = {idx0 = unique_index(id), idx1 = list_index(node), idx2 = count_index(node), idx3 = count_index(), idx4 = range_index(deadline)} in
@@ -106,8 +106,8 @@ Module Window.
 for q in queries:
   switch q.op:
     'put': windows := q{key, start, value} :: windows
-    'fetch_all': out <- [p.v | p <- sort([{k: w.start, v: w} | w <- [w | w <- windows, !(w.start < q.from) && w.start < q.until]])]
-    'fetch': out <- [p.v | p <- sort([{k: w.start, v: w} | w <- [w | w <- windows, (!(w.start < q.from) && w.start < q.until) && w.key == q.key]])]
+    'fetch_all': out <- [p.v | p <- sort([{k: w.start, v: w} | w <- windows, !(w.start < q.from) && w.start < q.until])]
+    'fetch': out <- [p.v | p <- sort([{k: w.start, v: w} | w <- windows, (!(w.start < q.from) && w.start < q.until) && w.key == q.key])]
     'expire': windows := [w | w <- windows, !(w.start < q.min_live)]".
   Proof. vm_compute. reflexivity. Qed.
   Example printed_target : print_command ab target =
@@ -216,7 +216,7 @@ for q in queries:
     'floor_removed': areas := [if a.floor == q.floor then {floor: none, id: a.id, name: a.name} else a | a <- areas]
     'by_id': out <- {error: none, ids: ∅, row: fold([a | a <- areas, a.id == q.id], none, (found, a) -> some(a))}
     'by_name': out <- {error: none, ids: ∅, row: fold([a | a <- areas, a.name == q.name], none, (found, a) -> some(a))}
-    'by_floor': out <- {error: none, ids: set([a.id | a <- [a | a <- areas, a.floor == q.floor]]), row: none}".
+    'by_floor': out <- {error: none, ids: set([a.id | a <- areas, a.floor == q.floor]), row: none}".
   Proof. vm_compute. reflexivity. Qed.
   Example printed_target : print_command ab target =
 "let mut areas = {idx0 = unique_index(id), idx1 = unique_index(name), idx2 = bag_index(floor)} in
@@ -265,7 +265,7 @@ for q in queries:
         waiting := [if w.data == q.data then sooner(w) else w | w <- waiting];
         waiting := r :: waiting
     'tick':
-      let ready = [p.v | p <- sort([{k: w.ready_at, v: w} | w <- [w | w <- waiting, w.ready_at < q.now + 1]])] in
+      let ready = [p.v | p <- sort([{k: w.ready_at, v: w} | w <- waiting, w.ready_at < q.now + 1])] in
       waiting := [w | w <- waiting, !(w.ready_at < q.now + 1)];
       out <- {next: least([w.ready_at | w <- waiting]), ready: ready}".
   Proof. vm_compute. reflexivity. Qed.
@@ -364,7 +364,7 @@ Module User.
   Import UserSearch.
   Definition ab : list abbrev :=
     (idxs "users" "idx" 3 ++ [("shared(_qs, idx1)", None, fiat2.index.TrigramIndex.counts (EVar "_qs") (idx_at "idx1"));
-                              ("first_named", None, the (by_id_order (users_where (EBinop OEq (EAccess (EVar "u") "name") (field "token")))));
+                              ("first_named", None, the (by_id_order_where (EBinop OEq (EAccess (EVar "u") "name") (field "token"))));
                               ("first_named", None, the (by_id_order_t named))])%list.
   Example printed_source : print_scommand ab source =
 "table users : list {id: string, name: string} where unique(id) in
@@ -430,10 +430,10 @@ for q in queries:
       devices := [d | d <- devices, d.id != q.device]
     'by_entity_id': out <- {error: none, id: none, ids: ∅, row: fold([e | e <- entities, e.entity_id == q.entity_id], none, (found, e) -> some(e))}
     'by_triple': out <- {error: none, id: fold([e | e <- entities, e.domain == q.domain && e.platform == q.platform && e.unique_id == q.unique_id], none, (found, e) -> some(e.entity_id)), ids: ∅, row: none}
-    'by_config_entry': out <- {error: none, id: none, ids: set([e.entity_id | e <- [e | e <- entities, e.config_entry_id == q.config_entry_id]]), row: none}
-    'by_device': out <- {error: none, id: none, ids: set([e.entity_id | e <- [e | e <- entities, e.device_id == q.device_id]]), row: none}
-    'by_area': out <- {error: none, id: none, ids: set([e.entity_id | e <- [e | e <- entities, e.area_id == q.area_id]]), row: none}
-    'target_area': out <- {error: none, id: none, ids: set([e.entity_id | e <- [e | e <- entities, e.area_id == q.area_id]]) ∪ set([e.entity_id | d <- devices, e <- entities, d.area_id == q.area_id, e.device_id == some(d.id), e.area_id == none]), row: none}".
+    'by_config_entry': out <- {error: none, id: none, ids: set([e.entity_id | e <- entities, e.config_entry_id == q.config_entry_id]), row: none}
+    'by_device': out <- {error: none, id: none, ids: set([e.entity_id | e <- entities, e.device_id == q.device_id]), row: none}
+    'by_area': out <- {error: none, id: none, ids: set([e.entity_id | e <- entities, e.area_id == q.area_id]), row: none}
+    'target_area': out <- {error: none, id: none, ids: set([e.entity_id | e <- entities, e.area_id == q.area_id]) ∪ set([e.entity_id | d <- devices, e <- entities, d.area_id == q.area_id, e.device_id == some(d.id), e.area_id == none]), row: none}".
   Proof. vm_compute. reflexivity. Qed.
   Example printed_target : print_command ab target =
 "let mut config_entries = {idx0 = unique_index(id)} in

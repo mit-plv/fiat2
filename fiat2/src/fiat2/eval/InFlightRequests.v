@@ -60,8 +60,8 @@ Definition row_of_query :=
 
 Definition timed_out :=
   EUnop OSetOfList
-    (EFlatmap LikeList (flatmap_filter_list (ELoc "requests") "r" (EBinop OLess (attr "r" "deadline") (field "now")) "r" None None)
-       "r" (EBinop OCons (attr "r" "node") (EAtom (ANil None)))).
+    (EFlatmap LikeList (ELoc "requests") "r"
+       (EIf (EBinop OLess (attr "r" "deadline") (field "now")) (EBinop OCons (attr "r" "node") (EAtom (ANil None))) (EAtom (ANil None)))).
 
 Definition node_rows := flatmap_filter_list (ELoc "requests") "r" (EBinop OEq (attr "r" "node") (field "node")) "r" None None.
 
@@ -96,7 +96,7 @@ Definition complete (o : expr) :=
     (SForeach (list_of_opt o (Some row_ty)) "o"
        (SSeq (emit "completed" (EUnop OSome (EVar "o"))) (SAssign "requests" (except "id" (attr "o" "id")) SSkip))).
 
-(* table requests : list {id: int, node: string} where unique(id) in
+(* table requests : list {deadline: int, id: int, node: string} where unique(id) in
    for q in queries:
      switch q.op:
        'add':                requests := sent :: requests
@@ -137,7 +137,7 @@ Definition source : scommand :=
 Definition rules : list rule :=
   [ CreateIdxs "requests" [UniqIdx ["id"]; ListIdx "node"; CountIdx ["node"]; CountIdx nil; RangeIdx "deadline"];
     FoldCons; UniqDelete; UniqDeleteWhere; ListDelete; ListRemove; CountDelete; CountKeyDelete; CountSub; UniqCrossDelete; DictDelete; DictRemove;
-    AnnotateCollection; PushDownCollection; SetFilterBag; CountLookup; UniqLookup; ListLookup; RangeLookup; UniqRead; ListRead;
+    IfIntoFlatmap; AnnotateCollection; PushDownCollection; SetFilterBag; CountLookup; UniqLookup; ListLookup; RangeLookup; UniqRead; ListRead;
     CountRead; DictRead ].
 
 Definition annotated := {| program := source; passes := rules; erasures := [("requests", "tbl")] |}.

@@ -60,11 +60,11 @@ Definition until_now := EBinop OPlus (field "now") (EAtom (AInt 1)).
 
 Definition is_ready := EBinop OLess (attr "w" "ready_at") until_now.
 
-Definition ready := flatmap_filter_list (ELoc "waiting") "w" is_ready "w" None None.
-
-Definition sorted_by (k : string) (l : expr) :=
+Definition sorted_where (k tbl : string) (p : expr) :=
   EFlatmap LikeList
-    (ESort LikeList (EFlatmap LikeList l "w" (EBinop OCons (ERecord [("k", EAccess (EVar "w") k); ("v", EVar "w")]) (EAtom (ANil None)))))
+    (ESort LikeList
+       (EFlatmap LikeList (ELoc tbl) "w"
+          (EIf p (EBinop OCons (ERecord [("k", EAccess (EVar "w") k); ("v", EVar "w")]) (EAtom (ANil None))) (EAtom (ANil None)))))
     "p" (EBinop OCons (EAccess (EVar "p") "v") (EAtom (ANil None))).
 
 Definition still_waiting := flatmap_filter_list (ELoc "waiting") "w" (EUnop ONot is_ready) "w" None None.
@@ -86,7 +86,7 @@ Definition now_ready := EBinop OCons row_of_query (EAtom (ANil (Some row_ty))).
            waiting := [if w.data == q.data then sooner(w) else w | w <- waiting];
            waiting := r :: waiting
        'tick':
-         let ready = [p.v | p <- sort([{k: w.ready_at, v: w} | w <- [w | w <- waiting, w.ready_at < q.now + 1]])] in
+         let ready = [p.v | p <- sort([{k: w.ready_at, v: w} | w <- waiting, w.ready_at < q.now + 1])] in
          waiting := [w | w <- waiting, !(w.ready_at < q.now + 1)];
          out <- {next: least([w.ready_at | w <- waiting]), ready: ready}
    where r = {data: q.data, ready_at: q.now + q.delay},
@@ -99,14 +99,14 @@ Definition source : scommand :=
           (SIf is_due (SAssign "out" (EBinop OCons (ERecord [("next", next); ("ready", now_ready)]) (ELoc "out")) SSkip)
              (SSeq (SAssign "waiting" sooner SSkip) (SAssign "waiting" (EBinop OCons row_of_query (ELoc "waiting")) SSkip)))
        (SIf (op_is "tick")
-          (SLet (sorted_by "ready_at" ready) "ready"
+          (SLet (sorted_where "ready_at" "waiting" is_ready) "ready"
              (SSeq (SAssign "waiting" still_waiting SSkip)
                 (SAssign "out" (EBinop OCons (ERecord [("next", next); ("ready", EVar "ready")]) (ELoc "out")) SSkip)))
           SSkip))).
 
 Definition rules : list rule :=
   [ CreateIdxs "waiting" [UniqIdx ["data"]; RangeIdx "ready_at"]; UniqUpdate; FoldCons; UniqCrossDelete;
-    DictUpdate; RangeWrite; UniqDeleteWhere; AnnotateCollection; PushDownCollection; MinKey; RangeLookup; UniqLookup;
+    DictUpdate; RangeWrite; UniqDeleteWhere; IfIntoFlatmap; AnnotateCollection; PushDownCollection; MinKey; RangeLookup; UniqLookup;
     UniqRead; DictRead ].
 
 Definition annotated := {| program := source; passes := rules; erasures := [("waiting", "tbl")] |}.
