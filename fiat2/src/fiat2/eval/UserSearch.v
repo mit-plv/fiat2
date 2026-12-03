@@ -1,20 +1,23 @@
 (* Inspired by: jenkinsci/jenkins core/src/main/java/hudson/search/CollectionSearchIndex.java:64
      @ 81dc9a3e13a3ec4c4f74bedb772e3382b8de0760; the users at core/src/main/java/jenkins/model/Jenkins.java:2438
-     and their registry at core/src/main/java/hudson/model/User.java:1106
+     and their registry at core/src/main/java/hudson/model/User.java:1106, with the find by full name at :1294
    Motivation: Jenkins' search box suggests the users whose display name, their full name, contains the typed
-     token, by a scan of all users, and finds a user by id through the map by id that the user registry keeps.
-     A user is put into the map only if no user has its id, and removed from it when deleted. The registry
-     keeps one user per id by that check; here the id is a declared key.
+     token, by a scan of all users, and finds a user by id through the map by id that the user registry keeps,
+     or, when no user has the token as id, the first user in id order whose full name it is, by a scan. A user
+     is put into the map only if no user has its id, and removed from it when deleted. The registry keeps one
+     user per id by that check; here the id is a declared key.
    Patterns: unique-key check on insert; delete by a unique attribute; point lookup by a unique attribute;
-     substring lookup by a text attribute; several indexes on one table; table replaced by its indexes.
+     group lookup by an attribute; substring lookup by a text attribute; several indexes on one table; table
+     replaced by its indexes.
    Expected: the trigram index on the whole name is an inverted index, its buckets holding ids rather than
      users, and answers the substring read as pg_trgm answers a LIKE '%token%': a token with a trigram is
      looked up in the buckets of its trigrams, and the users of the ids in all of them are read through the
      index on id and rechecked; a token shorter than three characters, which has no trigram, scans the index
-     on id; the find is a probe; every write maintains both indexes incrementally, and the list is erased. *)
+     on id; the find probes the index on id and, failing that, the index on name, sorting only the users of
+     that name; every write maintains the three indexes incrementally, and the list is erased. *)
 
 Require Import fiat2.Language fiat2.Value fiat2.Interpret fiat2.TypeSystem fiat2.TypeSound fiat2.Utils fiat2.Invariant
-  fiat2.constraint.Surface fiat2.constraint.KeyCheck fiat2.index.UniqueIndex fiat2.index.TrigramIndex fiat2.FlatmapForms
+  fiat2.constraint.Surface fiat2.constraint.KeyCheck fiat2.index.UniqueIndex fiat2.index.DictIndex fiat2.index.TrigramIndex fiat2.FlatmapForms
   fiat2.pipeline.Pipeline fiat2.eval.Run.
 Require Import coqutil.Map.Interface coqutil.Map.SortedListString coqutil.Datatypes.Result.
 From Stdlib Require Import String List ZArith.
@@ -45,7 +48,17 @@ Definition row_of_query := ERecord [("id", field "id"); ("name", field "name")].
 
 Definition users_where (p : expr) := flatmap_filter_list (ELoc "users") "u" p "u" None None.
 
-Definition the (l : expr) := EFold l (EAtom (ANone None)) "u" "found" (EUnop OSome (EVar "u")).
+Definition the (l : expr) := EFold l (EAtom (ANone (Some row_ty))) "u" "found" (EUnop OSome (EVar "u")).
+
+Definition by_id_order (b : expr) :=
+  EFlatmap LikeList
+    (ESort LikeBag
+       (EFlatmap LikeBag b "u"
+          (EBinop OBagInsert (EAtom (AEmptyBag (Some (TRecord [("k", TString); ("v", row_ty)]))))
+             (ERecord [("k", EAccess (EVar "u") "id"); ("v", EVar "u")]))))
+    "p" (EBinop OCons (EAccess (EVar "p") "v") (EAtom (ANil (Some row_ty)))).
+
+Definition found_by (by_id by_name : expr) := EOptMatch by_id by_name "u" (EUnop OSome (EVar "u")).
 
 Definition contains_token := EBinop OStrContains (EAccess (EVar "u") "name") (field "token").
 
@@ -56,8 +69,12 @@ Definition emit (f : string) (e : expr) := SAssign "out" (EBinop OCons (answer a
      switch q.op:
        'add':     users := q{id, name} :: users
        'remove':  users := [u | u <- users, u.id != q.id]
-       'find':    out <- {row: fold([u | u <- users, u.id == q.token], none, (found, u) -> some(u))}
-       'suggest': out <- {suggested: set([u | u <- users, contains(u.name, q.token)])} *)
+       'find':
+         out <- {row: match the([u | u <- users, u.id == q.token]) with
+                      | none -> the([p.v | p <- list({| {k: u.id, v: u} | u <- bag([u | u <- users, u.name == q.token]) |})])
+                      | some u -> some(u)}
+       'suggest': out <- {suggested: set([u | u <- users, contains(u.name, q.token)])}
+   where the(l) = fold(l, none, (found, u) -> some(u)), the first of l *)
 Definition source : scommand :=
   SLetConstrained "users" row_ty [("_r", unique_cond "users" ["id"] row_ty)]
     (SForeach (EVar "queries") "q"
@@ -66,14 +83,17 @@ Definition source : scommand :=
           (SAssign "users"
              (flatmap_filter_list (ELoc "users") "u" (EUnop ONot (EBinop OEq (EAccess (EVar "u") "id") (field "id"))) "u"
                 None None) SSkip)
-       (SIf (op_is "find") (emit "row" (the (users_where (EBinop OEq (EAccess (EVar "u") "id") (field "token")))))
+       (SIf (op_is "find")
+          (emit "row"
+             (found_by (the (users_where (EBinop OEq (EAccess (EVar "u") "id") (field "token"))))
+                (the (by_id_order (EUnop OBagOfList (users_where (EBinop OEq (EAccess (EVar "u") "name") (field "token"))))))))
        (SIf (op_is "suggest") (emit "suggested" (EUnop OSetOfList (users_where contains_token)))
           SSkip))))).
 
 Definition rules : list rule :=
-  [ CreateIdxs "users" [UniqIdx ["id"]; TriIdx "name" "id" ""];
-    FoldCons; UniqDelete; TriDelete; AnnotateCollection; PushDownCollection; TriContains; SetFilterBag; UniqLookup;
-    UniqScan; UniqRead; TriRead ].
+  [ CreateIdxs "users" [UniqIdx ["id"]; TriIdx "name" "id" ""; DictIdx "name"];
+    FoldCons; UniqDelete; UniqCrossDelete; TriDelete; DictDelete; DictRemove; AnnotateCollection; PushDownCollection;
+    TriContains; SetFilterBag; UniqLookup; DictLookup; UniqScan; UniqRead; TriRead; DictRead ].
 
 Definition annotated := {| program := source; passes := rules; erasures := [("users", "tbl")] |}.
 
@@ -83,7 +103,7 @@ Definition row_t := Some row_ty.
 
 Definition dispatch (op : string) (c1 c2 : command) := CIf (op_is op) c1 c2.
 
-Definition write (i0 i1 : expr) := CAssign "users" (ERecord [("idx", ERecord [("idx0", i0); ("idx1", i1)])]).
+Definition write (i0 i1 i2 : expr) := CAssign "users" (ERecord [("idx", ERecord [("idx0", i0); ("idx1", i1); ("idx2", i2)])]).
 
 Definition emitted (f : string) (e : expr) := CAssign "out" (EBinop OCons (answer answer_fields f e) (ELoc "out")).
 
@@ -105,23 +125,37 @@ Definition probe :=
              (EIf contains_token (EBinop OSetInsert (EAtom (AEmptySet None)) (EVar "u")) (EAtom (AEmptySet None))))
           (EAtom (AEmptySet None)))).
 
+Definition by_id_order_t (b : expr) :=
+  EFlatmap LikeList
+    (ESort LikeBag (flatmap_proj_bag b "u" (ERecord [("k", EAccess (EVar "u") "id"); ("v", EVar "u")]) (Some (TRecord [("k", TString); ("v", row_ty)]))))
+    "p" (EBinop OCons (EAccess (EVar "p") "v") (EAtom (ANil row_t))).
+
+Definition named := EOptMatch (EBinop OLookup (idx_at "idx2") (field "token")) (EAtom (AEmptyBag None)) "_b" (EVar "_b").
+
 Definition scan :=
   EUnop OSetOfBag (flatmap_filter_bag (EUnop ODictValues (idx_at "idx0")) "u" contains_token "u" row_t row_t).
 
-(* let mut users = {idx0 = unique_index(id), idx1 = tri_index(name, id, '')} in
+(* let mut users = {idx0 = unique_index(id), idx1 = tri_index(name, id, ''), idx2 = bag_index(name)} in
    for q in queries:
      switch q.op:
        'add':
          if bag(idx0[q.id]) == {||} then
            let r = q{id, name} in
-           idx0, idx1 := idx0[r.id := r], fold(words('', r.name), idx1, (d, w) -> fold(trigrams(pad(w)), d, (d, g) -> d[g += {r.id}]))
+           idx0, idx1, idx2 :=
+             idx0[r.id := r],
+             fold(words('', r.name), idx1, (d, w) -> fold(trigrams(pad(w)), d, (d, g) -> d[g += {r.id}])),
+             idx2[r.name += {|r|}]
        'remove':
-         idx0, idx1 :=
+         idx0, idx1, idx2 :=
            idx0 - q.id,
            match idx0[q.id] with
            | none -> idx1
-           | some r -> fold(words('', r.name), idx1, (d, w) -> fold(trigrams(pad(w)), d, (d, g) -> d[g -= {r.id}]))
-       'find': out <- {row: idx0[q.token]}
+           | some r -> fold(words('', r.name), idx1, (d, w) -> fold(trigrams(pad(w)), d, (d, g) -> d[g -= {r.id}])),
+           match idx0[q.id] with none -> idx2 | some r -> idx2[r.name -= {|r|}]
+       'find':
+         out <- {row: match idx0[q.token] with
+                      | none -> the([p.v | p <- list({| {k: u.id, v: u} | u <- idx2[q.token] ?? {||} |})])
+                      | some u -> some(u)}
        'suggest':
          out <- {suggested: if 0 < size(set(trigrams(q.token))) && words('', q.token) == [q.token]
                    then let qs = set(trigrams(q.token)) in
@@ -132,19 +166,25 @@ Definition scan :=
 Definition target : command :=
   CLetMut
     (ERecord [("idx", ERecord [("idx0", uniq_fold ["id"] (EAtom (ANil row_t)));
-                               ("idx1", tri_fold "name" "id" "" (EAtom (ANil row_t)))])])
+                               ("idx1", tri_fold "name" "id" "" (EAtom (ANil row_t)));
+                               ("idx2", dict_fold Unranged "name" (EAtom (ANil row_t)))])])
     "users"
-    (Some (TRecord [("idx", TRecord [("idx0", uniq_ty TString row_tl); ("idx1", tri_ty TString)])]))
+    (Some (TRecord [("idx", TRecord [("idx0", uniq_ty TString row_tl); ("idx1", tri_ty TString);
+                                     ("idx2", dict_ty Unranged TString row_tl)])]))
     nil
     (CForeach (EVar "queries") "q"
        (dispatch "add"
-          (CIf key_guard (write (insert_into "idx0" (uniq_body ["id"] "_tup" "_acc")) (insert_into "idx1" (tri_body "name" "id" "")))
+          (CIf key_guard
+             (write (insert_into "idx0" (uniq_body ["id"] "_tup" "_acc")) (insert_into "idx1" (tri_body "name" "id" ""))
+                (insert_into "idx2" (dict_body "name" "_tup" "_acc" "_b" None)))
              CSkip)
        (dispatch "remove"
           (write (EBinop ODelete (idx_at "idx0") (field "id"))
              (EOptMatch (EBinop OLookup (idx_at "idx0") (field "id")) (idx_at "idx1") "_r"
-                (tri_remove "name" "id" "" (idx_at "idx1"))))
-       (dispatch "find" (emitted "row" (EBinop OLookup (idx_at "idx0") (field "token")))
+                (tri_remove "name" "id" "" (idx_at "idx1")))
+             (EOptMatch (EBinop OLookup (idx_at "idx0") (field "id")) (idx_at "idx2") "_tup"
+                (ELet (idx_at "idx2") "_acc" (dict_remove_body "name" "_tup" "_acc" "_b"))))
+       (dispatch "find" (emitted "row" (found_by (EBinop OLookup (idx_at "idx0") (field "token")) (the (by_id_order_t named))))
        (dispatch "suggest" (emitted "suggested" (EIf (substr_guard "" (field "token")) probe scan))
           CSkip))))).
 
@@ -168,7 +208,8 @@ Qed.
 
 (* A run: a token is found inside a name and across its blank; a duplicate id is rejected; a two-letter
    token, which has no trigram, and the empty token are answered by the scan; a removed user is no longer
-   suggested or found *)
+   suggested or found; a find by a full name gives the first user in id order having it, and a user whose id
+   is the token comes first *)
 Definition q (op id name token : string) := vrec [("id", vstr id); ("name", vstr name); ("op", vstr op); ("token", vstr token)].
 
 Definition user (id name : string) := vrec [("id", vstr id); ("name", vstr name)].
@@ -178,7 +219,9 @@ Definition suggest (token : string) := q "suggest" "" "" token.
 Definition run_queries :=
   [ q "add" "alice" "Alice Smith" ""; q "add" "bob" "Bob Smithers" ""; q "add" "carol" "Carol Jones" "";
     q "add" "bob" "Robert" ""; suggest "Smith"; suggest "mith"; suggest "e S"; suggest "Jo"; suggest "";
-    suggest "xyz"; q "find" "" "" "carol"; q "remove" "alice" "" ""; suggest "Smith"; q "find" "" "" "alice" ].
+    suggest "xyz"; q "find" "" "" "carol"; q "remove" "alice" "" ""; suggest "Smith"; q "find" "" "" "alice";
+    q "add" "zoe" "Carol Jones" ""; q "find" "" "" "Carol Jones"; q "remove" "carol" "" ""; q "find" "" "" "Carol Jones";
+    q "add" "Carol Jones" "C. Jones" ""; q "find" "" "" "Carol Jones" ].
 
 Definition ans := vanswer [("row", vnone); ("suggested", vset [])].
 
@@ -191,7 +234,10 @@ Definition expected :=
     ans "suggested" (vset []);
     ans "row" (VOption (Some (user "carol" "Carol Jones")));
     ans "suggested" (vset [user "bob" "Bob Smithers"]);
-    ans "row" vnone ].
+    ans "row" vnone;
+    ans "row" (VOption (Some (user "carol" "Carol Jones")));
+    ans "row" (VOption (Some (user "zoe" "Carol Jones")));
+    ans "row" (VOption (Some (user "Carol Jones" "C. Jones"))) ].
 
 Example source_run : outputs (elab nil source) run_queries = expected.
 Proof. vm_compute. reflexivity. Qed.

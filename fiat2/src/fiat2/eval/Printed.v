@@ -327,30 +327,34 @@ End Fuzzy.
 Module User.
   Import UserSearch.
   Definition ab : list abbrev :=
-    (idxs "users" "idx" 2 ++ [("shared(_qs, idx1)", None, fiat2.index.TrigramIndex.counts (EVar "_qs") (idx_at "idx1"))])%list.
+    (idxs "users" "idx" 3 ++ [("shared(_qs, idx1)", None, fiat2.index.TrigramIndex.counts (EVar "_qs") (idx_at "idx1"));
+                              ("first_named", None, the (by_id_order (EUnop OBagOfList (users_where (EBinop OEq (EAccess (EVar "u") "name") (field "token"))))));
+                              ("first_named", None, the (by_id_order_t named))])%list.
   Example printed_source : print_scommand ab source =
 "table users : list {id: string, name: string} where unique(id) in
 for q in queries:
   switch q.op:
     'add': users := q{id, name} :: users
     'remove': users := [u | u <- users, u.id != q.id]
-    'find': out <- {row: fold([u | u <- users, u.id == q.token], none, (found, u) -> some(u)), suggested: ∅}
+    'find': out <- {row: match fold([u | u <- users, u.id == q.token], none, (found, u) -> some(u)) with none -> first_named | some u -> some(u), suggested: ∅}
     'suggest': out <- {row: none, suggested: set([u | u <- users, contains(u.name, q.token)])}".
   Proof. vm_compute. reflexivity. Qed.
   Example printed_target : print_command ab target =
-"let mut users = {idx0 = unique_index(id), idx1 = tri_index(name, id, '')} in
+"let mut users = {idx0 = unique_index(id), idx1 = tri_index(name, id, ''), idx2 = bag_index(name)} in
 for q in queries:
   switch q.op:
     'add':
       if bag(idx0[q.id]) == {||} then
-        idx0, idx1 :=
+        idx0, idx1, idx2 :=
           idx0[q.id := q{id, name}],
-          fold(words('', q.name), idx1, (_wacc, _w) -> fold(trigrams(pad(_w)), _wacc, (_gacc, _g) -> _gacc[_g += {q.id}]))
+          fold(words('', q.name), idx1, (_wacc, _w) -> fold(trigrams(pad(_w)), _wacc, (_gacc, _g) -> _gacc[_g += {q.id}])),
+          idx2[q.name += {|q{id, name}|}]
     'remove':
-      idx0, idx1 :=
+      idx0, idx1, idx2 :=
         idx0 - q.id,
-        match idx0[q.id] with none -> idx1 | some _r -> fold(words('', _r.name), idx1, (_wacc, _w) -> fold(trigrams(pad(_w)), _wacc, (_gacc, _g) -> _gacc[_g -= {_r.id}]))
-    'find': out <- {row: idx0[q.token], suggested: ∅}
+        match idx0[q.id] with none -> idx1 | some _r -> fold(words('', _r.name), idx1, (_wacc, _w) -> fold(trigrams(pad(_w)), _wacc, (_gacc, _g) -> _gacc[_g -= {_r.id}])),
+        match idx0[q.id] with none -> idx2 | some _tup -> idx2[_tup.name -= {|_tup|}]
+    'find': out <- {row: match idx0[q.token] with none -> first_named | some u -> some(u), suggested: ∅}
     'suggest': out <- {row: none, suggested: if 0 < size(set(trigrams(q.token))) && words('', q.token) == [q.token] then (let _qs = set(trigrams(q.token)) in { u | _e <- set(values(shared(_qs, idx1))), !(_e.n * 1 < 1 * size(_qs)), u <- idx0[_e.k], contains(u.name, q.token) }) else set({| u | u <- values(idx0), contains(u.name, q.token) |})}".
   Proof. vm_compute. reflexivity. Qed.
 End User.

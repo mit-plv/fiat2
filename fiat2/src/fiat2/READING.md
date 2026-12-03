@@ -208,7 +208,7 @@ All examples use CreateIdxs, FoldCons, AnnotateCollection and PushDownCollection
 | EntityRegistry | 1 + 2 + 5 indexes, two foreign keys | KeyRecord, UniqUpdate(Where), UniqDelete(Where), UniqCrossDelete, Dict*, SetFilterBag, SplitAnd, lookups, reads |
 | WindowStore | Range start | RangeWrite, SplitAnd, RangeLookup, DictRead |
 | FuzzySearch | Uniq id, Tri title | UniqDelete, TriDelete, TriLookup, UniqLookup, UniqRead, TriRead |
-| UserSearch | Uniq id, Tri name | UniqDelete, TriDelete, TriContains, SetFilterBag, UniqLookup, UniqScan, reads |
+| UserSearch | Uniq id, Tri name, Dict name | UniqDelete, UniqCrossDelete, TriDelete, DictDelete, DictRemove, TriContains, SetFilterBag, UniqLookup, DictLookup, UniqScan, reads |
 | DelayingQueue | Uniq data, Range ready_at | UniqUpdate, UniqCrossDelete, DictUpdate, RangeWrite, UniqDeleteWhere, MinKey, RangeLookup, UniqLookup, reads |
 | InFlightRequests | Uniq id, List node, Count node, Count total | UniqDelete, UniqDeleteWhere, ListDelete, ListRemove, CountDelete, CountKeyDelete, CountSub, CountLookup, UniqLookup, ListLookup, reads |
 | MarkerGrid | Uniq id, Grid (x, y) with cells 160 wide | UniqUpdate, UniqDelete, GridRemove, GridUpdate, GridNear, UniqLookup, reads |
