@@ -1,14 +1,9 @@
-(* Inspired by: kubernetes/client-go util/workqueue/delaying_queue.go:307 @ 96596e7a
-   Motivation: a delaying work queue holds each item until its ready time, in a heap ordered by ready time
-     (:207-252) plus a map from each item to its entry (:319), both maintained by hand. An item added while
-     waiting keeps the earlier of its two ready times (insert :386-399). Each turn of the waiting loop takes
-     out every entry whose ready time has come, which the heap gives as a prefix, adding each to the queue in
-     order of ready time (:328-338), and sets its timer to the least ready time left, the heap's top
-     (:340-348). Here the items are a table keyed by item, the ready entries are those with a ready time up
-     to the current time, and a tick is one turn of the loop, emitting the entries it takes out in order of
-     ready time, then of item, where the heap leaves ties unordered, and the least ready time left. An item
-     whose delay has already passed when it is added (:288-291, :362-366) waits for the next tick here, and
-     the loop's heartbeat and shutdown are left out.
+(* Inspired by: kubernetes/client-go util/workqueue/delaying_queue.go:307 @ 96596e7a; the insert at :386
+   Motivation: client-go's delaying work queue holds each item until its ready time, in a heap ordered by
+     ready time plus a map from each item to its entry, both maintained by hand. An item added again while it
+     waits keeps the earlier of its two ready times. Each turn of the waiting loop moves the items whose ready
+     time has come to the work queue, in order of ready time, and sets a timer for the least ready time left.
+     The map keeps one entry per item; here the item is a declared key.
    Patterns: unique-key check on insert; update by a unique attribute; range lookup by an attribute; delete by
      a range of an attribute; min lookup by an attribute; several indexes on one table; table replaced by its
      indexes.
