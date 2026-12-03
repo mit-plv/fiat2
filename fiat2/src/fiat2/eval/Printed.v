@@ -106,8 +106,8 @@ Module Window.
 for q in queries:
   switch q.op:
     'put': windows := q{key, start, value} :: windows
-    'fetch_all': out <- [p.v | p <- list({| {k: w.start, v: w} | w <- bag([w | w <- windows, !(w.start < q.from) && w.start < q.until]) |})]
-    'fetch': out <- [p.v | p <- list({| {k: w.start, v: w} | w <- bag([w | w <- windows, (!(w.start < q.from) && w.start < q.until) && w.key == q.key]) |})]
+    'fetch_all': out <- [p.v | p <- sort([{k: w.start, v: w} | w <- [w | w <- windows, !(w.start < q.from) && w.start < q.until]])]
+    'fetch': out <- [p.v | p <- sort([{k: w.start, v: w} | w <- [w | w <- windows, (!(w.start < q.from) && w.start < q.until) && w.key == q.key]])]
     'expire': windows := [w | w <- windows, !(w.start < q.min_live)]".
   Proof. vm_compute. reflexivity. Qed.
   Example printed_target : print_command ab target =
@@ -254,20 +254,20 @@ End Area.
 
 Module Delaying.
   Import DelayingQueue.
-  Definition ab : list abbrev := (idxs "waiting" "idx" 2 ++ [("r", None, row_of_query); ("sooner", Some "w", sooner_row); ("ready_rows", None, ready_rows)])%list.
+  Definition ab : list abbrev := (idxs "waiting" "idx" 2 ++ [("r", None, row_of_query); ("least([w.ready_at | w <- waiting])", None, next); ("sooner", Some "w", sooner_row); ("ready_rows", None, ready_rows)])%list.
   Example printed_source : print_scommand ab source =
 "table waiting : list {data: string, ready_at: int} where unique(data) in
 for q in queries:
   switch q.op:
     'add_after':
-      if q.delay < 1 then out <- {next: min(set([w.ready_at | w <- waiting])), ready: [r]}
+      if q.delay < 1 then out <- {next: least([w.ready_at | w <- waiting]), ready: [r]}
       else
         waiting := [if w.data == q.data then sooner(w) else w | w <- waiting];
         waiting := r :: waiting
     'tick':
-      let ready = [p.v | p <- list({| {k: w.ready_at, v: w} | w <- bag([w | w <- waiting, w.ready_at < q.now + 1]) |})] in
+      let ready = [p.v | p <- sort([{k: w.ready_at, v: w} | w <- [w | w <- waiting, w.ready_at < q.now + 1]])] in
       waiting := [w | w <- waiting, !(w.ready_at < q.now + 1)];
-      out <- {next: min(set([w.ready_at | w <- waiting])), ready: ready}".
+      out <- {next: least([w.ready_at | w <- waiting]), ready: ready}".
   Proof. vm_compute. reflexivity. Qed.
   Example printed_target : print_command ab target =
 "let mut waiting = {idx0 = unique_index(data), idx1 = range_index(ready_at)} in
@@ -364,7 +364,7 @@ Module User.
   Import UserSearch.
   Definition ab : list abbrev :=
     (idxs "users" "idx" 3 ++ [("shared(_qs, idx1)", None, fiat2.index.TrigramIndex.counts (EVar "_qs") (idx_at "idx1"));
-                              ("first_named", None, the (by_id_order (EUnop OBagOfList (users_where (EBinop OEq (EAccess (EVar "u") "name") (field "token"))))));
+                              ("first_named", None, the (by_id_order (users_where (EBinop OEq (EAccess (EVar "u") "name") (field "token")))));
                               ("first_named", None, the (by_id_order_t named))])%list.
   Example printed_source : print_scommand ab source =
 "table users : list {id: string, name: string} where unique(id) in
@@ -433,7 +433,7 @@ for q in queries:
     'by_config_entry': out <- {error: none, id: none, ids: set([e.entity_id | e <- [e | e <- entities, e.config_entry_id == q.config_entry_id]]), row: none}
     'by_device': out <- {error: none, id: none, ids: set([e.entity_id | e <- [e | e <- entities, e.device_id == q.device_id]]), row: none}
     'by_area': out <- {error: none, id: none, ids: set([e.entity_id | e <- [e | e <- entities, e.area_id == q.area_id]]), row: none}
-    'target_area': out <- {error: none, id: none, ids: set([e.entity_id | e <- [e | e <- entities, e.area_id == q.area_id]]) ∪ set([e.entity_id | d <- [d | d <- devices, d.area_id == q.area_id], e <- [e | e <- entities, e.device_id == some(d.id)], e.area_id == none]), row: none}".
+    'target_area': out <- {error: none, id: none, ids: set([e.entity_id | e <- [e | e <- entities, e.area_id == q.area_id]]) ∪ set([e.entity_id | d <- devices, e <- entities, d.area_id == q.area_id, e.device_id == some(d.id), e.area_id == none]), row: none}".
   Proof. vm_compute. reflexivity. Qed.
   Example printed_target : print_command ab target =
 "let mut config_entries = {idx0 = unique_index(id)} in

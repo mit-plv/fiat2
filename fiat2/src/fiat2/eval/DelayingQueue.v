@@ -60,19 +60,20 @@ Definition until_now := EBinop OPlus (field "now") (EAtom (AInt 1)).
 
 Definition is_ready := EBinop OLess (attr "w" "ready_at") until_now.
 
-Definition ready := EUnop OBagOfList (flatmap_filter_list (ELoc "waiting") "w" is_ready "w" None None).
+Definition ready := flatmap_filter_list (ELoc "waiting") "w" is_ready "w" None None.
 
-Definition sorted_by (k : string) (b : expr) :=
+Definition sorted_by (k : string) (l : expr) :=
   EFlatmap LikeList
-    (ESort LikeBag
-       (EFlatmap LikeBag b "w"
-          (EBinop OBagInsert (EAtom (AEmptyBag None)) (ERecord [("k", EAccess (EVar "w") k); ("v", EVar "w")]))))
+    (ESort LikeList (EFlatmap LikeList l "w" (EBinop OCons (ERecord [("k", EAccess (EVar "w") k); ("v", EVar "w")]) (EAtom (ANil None)))))
     "p" (EBinop OCons (EAccess (EVar "p") "v") (EAtom (ANil None))).
 
 Definition still_waiting := flatmap_filter_list (ELoc "waiting") "w" (EUnop ONot is_ready) "w" None None.
 
-Definition next :=
-  EACIFold AGMin (EUnop OSetOfList (EFlatmap LikeList (ELoc "waiting") "w" (EBinop OCons (attr "w" "ready_at") (EAtom (ANil None))))).
+Definition least (l : expr) :=
+  EFold l (EAtom (ANone None)) "v" "acc"
+    (EOptMatch (EVar "acc") (EUnop OSome (EVar "v")) "x" (EIf (EBinop OLess (EVar "v") (EVar "x")) (EUnop OSome (EVar "v")) (EVar "acc"))).
+
+Definition next := least (EFlatmap LikeList (ELoc "waiting") "w" (EBinop OCons (attr "w" "ready_at") (EAtom (ANil None)))).
 
 Definition now_ready := EBinop OCons row_of_query (EAtom (ANil (Some row_ty))).
 
@@ -80,16 +81,17 @@ Definition now_ready := EBinop OCons row_of_query (EAtom (ANil (Some row_ty))).
    for q in queries:
      switch q.op:
        'add_after':
-         if q.delay < 1 then out <- {next: min(set([w.ready_at | w <- waiting])), ready: [r]}
+         if q.delay < 1 then out <- {next: least([w.ready_at | w <- waiting]), ready: [r]}
          else
            waiting := [if w.data == q.data then sooner(w) else w | w <- waiting];
            waiting := r :: waiting
        'tick':
-         let ready = [p.v | p <- list({| {k: w.ready_at, v: w} | w <- bag([w | w <- waiting, w.ready_at < q.now + 1]) |})] in
+         let ready = [p.v | p <- sort([{k: w.ready_at, v: w} | w <- [w | w <- waiting, w.ready_at < q.now + 1]])] in
          waiting := [w | w <- waiting, !(w.ready_at < q.now + 1)];
-         out <- {next: min(set([w.ready_at | w <- waiting])), ready: ready}
+         out <- {next: least([w.ready_at | w <- waiting]), ready: ready}
    where r = {data: q.data, ready_at: q.now + q.delay},
-         sooner(w) = {data: w.data, ready_at: if r.ready_at < w.ready_at then r.ready_at else w.ready_at} *)
+         sooner(w) = {data: w.data, ready_at: if r.ready_at < w.ready_at then r.ready_at else w.ready_at},
+         least(l) = fold(l, none, (acc, v) -> match acc with none -> some(v) | some x -> if v < x then some(v) else acc) *)
 Definition source : scommand :=
   SLetConstrained "waiting" row_ty [("_r", unique_cond "waiting" ["data"] row_ty)]
     (SForeach (EVar "queries") "q"

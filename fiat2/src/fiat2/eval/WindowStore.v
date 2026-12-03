@@ -45,11 +45,9 @@ Definition of_key := EBinop OAnd in_window (EBinop OEq (EAccess (EVar "w") "key"
 
 Definition live := flatmap_filter_list (ELoc "windows") "w" (EUnop ONot (start_before (field "min_live"))) "w" None None.
 
-Definition sorted_by (k : string) (b : expr) :=
+Definition sorted_by (k : string) (l : expr) :=
   EFlatmap LikeList
-    (ESort LikeBag
-       (EFlatmap LikeBag b "w"
-          (EBinop OBagInsert (EAtom (AEmptyBag None)) (ERecord [("k", EAccess (EVar "w") k); ("v", EVar "w")]))))
+    (ESort LikeList (EFlatmap LikeList l "w" (EBinop OCons (ERecord [("k", EAccess (EVar "w") k); ("v", EVar "w")]) (EAtom (ANil None)))))
     "p" (EBinop OCons (EAccess (EVar "p") "v") (EAtom (ANil None))).
 
 Definition emit (e : expr) := SAssign "out" (EBinop OCons e (ELoc "out")) SSkip.
@@ -58,17 +56,17 @@ Definition emit (e : expr) := SAssign "out" (EBinop OCons e (ELoc "out")) SSkip.
    for q in queries:
      switch q.op:
        'put':       windows := q{key, start, value} :: windows
-       'fetch_all': out <- [p.v | p <- list({| {k: w.start, v: w} | w <- bag([w | w <- windows, !(w.start < q.from) && w.start < q.until]) |})]
+       'fetch_all': out <- [p.v | p <- sort([{k: w.start, v: w} | w <- [w | w <- windows, !(w.start < q.from) && w.start < q.until]])]
        'fetch':
-         out <- [p.v | p <- list({| {k: w.start, v: w} | w <- bag([w | w <- windows, (!(w.start < q.from) && w.start < q.until) && w.key == q.key]) |})]
+         out <- [p.v | p <- sort([{k: w.start, v: w} | w <- [w | w <- windows, (!(w.start < q.from) && w.start < q.until) && w.key == q.key]])]
        'expire':    windows := [w | w <- windows, !(w.start < q.min_live)] *)
 Definition source : scommand :=
   SLetConstrained "windows" row_ty nil
     (SForeach (EVar "queries") "q"
        (SIf (op_is "put") (SAssign "windows" (EBinop OCons row_of_query (ELoc "windows")) SSkip)
        (SIf (op_is "fetch_all")
-          (emit (sorted_by "start" (EUnop OBagOfList (flatmap_filter_list (ELoc "windows") "w" in_window "w" None None))))
-       (SIf (op_is "fetch") (emit (sorted_by "start" (EUnop OBagOfList (flatmap_filter_list (ELoc "windows") "w" of_key "w" None None))))
+          (emit (sorted_by "start" (flatmap_filter_list (ELoc "windows") "w" in_window "w" None None)))
+       (SIf (op_is "fetch") (emit (sorted_by "start" (flatmap_filter_list (ELoc "windows") "w" of_key "w" None None)))
        (SIf (op_is "expire") (SAssign "windows" live SSkip)
           SSkip))))).
 

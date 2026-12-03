@@ -13,7 +13,7 @@ Paths are relative to `src/fiat2/`. Line numbers are as of commit a579477; the g
 | 5 | `index/IndexInterface.v`, `IndexTransf.v`, `CompoIndex.v`, `IndexUtils.v` | 1.7k | how an index is created and its invariant installed |
 | 6 | `index/DictIndex.v`, `ListIndex.v`, `RangeIndex.v`, `UniqueIndex.v` | 3.6k | the main index kinds and their rules |
 | 7 | `index/CountIndex.v`, `TrigramIndex.v`, `Cleanup.v` | 3.4k | the remaining kinds; cleanups |
-| 8 | `rules/CollectionTransf.v`, `KeyRecord.v`, `OrientEq.v`, `SplitAnd.v`, `BoolTransf.v`, `EraseField.v` | 2k | the rules that are not about one index kind |
+| 8 | `rules/CollectionTransf.v`, `FlatmapTransf.v`, `KeyRecord.v`, `OrientEq.v`, `SplitAnd.v`, `BoolTransf.v`, `EraseField.v` | 2k | the rules that are not about one index kind |
 | 9 | `pipeline/Pipeline.v` | 0.3k | how the pieces compose, and the top theorem |
 | 10 | `eval/` | 2k | the examples |
 
@@ -134,6 +134,8 @@ Guard (`guard_rule`, above) is not chosen: `guard_pass` (`pipeline/Pipeline.v:25
 |---|---|---|---|
 | KeyRecord | `key_record_head` (`rules/KeyRecord.v:38`) | `x.a1 = k1 && … ` → `{a1: x.a1, …} = {a1: k1, …}` | — |
 | OrientEq | `orient_eq_head` (`rules/OrientEq.v:22`) | `k = x.a` → `x.a = k` in a flatmap condition | — |
+| SwapFlatmapIf | `swap_flatmap_if_head` (`rules/FlatmapTransf.v:7`) | `flatmap(e1, x, if p then e2 else [])`, `x` not free in `p` → `if p then flatmap(e1, x, e2) else []` | — |
+| IfIntoFlatmap | `if_nil_into_flatmap_head` (`:84`) | `flatmap(e1, x, if p then e2 else [])`, `e2` not `[x]` → `flatmap([x \| x <- e1, p], x, e2)` | — |
 | SplitAnd | `split_and_head` (`rules/SplitAnd.v:29`) | bag filter on `p && q` → filter on `q` of the filter on `p` | `split_served`: an index serves `p` but not `p && q` |
 | AnnotateCollection | `annotate_collection` (`rules/CollectionTransf.v:6`) | order-insensitive list reads (sort, sum, length, min, `= []`) → bag or set form | — |
 | PushDownCollection | `push_down_collection` (`:51`) | pushes `OBagOfList`/`OSetOfList` into flatmaps, cons and `if` | — |
@@ -205,7 +207,7 @@ All examples use CreateIdxs, FoldCons, AnnotateCollection and PushDownCollection
 | ProviderRegistry | Uniq id, Uniq alias | UniqUpdate, UniqDelete, UniqCrossDelete, UniqLookup, UniqRead |
 | AreaRegistry | Uniq id, Uniq name, Dict floor | + UniqUpdateWhere, DictDelete, DictRemove, DictUpdate, SetFilterBag, DictLookup, DictRead |
 | InformerCache | Uniq key, Dict namespace, Count namespace | UniqDelete, UniqCrossDelete, DictDelete, DictRemove, CountKeyDelete, lookups, reads |
-| EntityRegistry | 1 + 2 + 5 indexes, two foreign keys | KeyRecord, UniqUpdate(Where), UniqDelete(Where), UniqCrossDelete, Dict*, SetFilterBag, SplitAnd, lookups, reads |
+| EntityRegistry | 1 + 2 + 5 indexes, two foreign keys | KeyRecord, UniqUpdate(Where), UniqDelete(Where), UniqCrossDelete, Dict*, SwapFlatmapIf, IfIntoFlatmap, SetFilterBag, SplitAnd, lookups, reads |
 | WindowStore | Range start | RangeWrite, SplitAnd, RangeLookup, DictRead |
 | FuzzySearch | Uniq id, Tri title | UniqDelete, TriDelete, TriLookup, UniqLookup, UniqRead, TriRead |
 | UserSearch | Uniq id, Tri name, Dict name | UniqDelete, UniqCrossDelete, TriDelete, DictDelete, DictRemove, TriContains, SetFilterBag, UniqLookup, DictLookup, UniqScan, reads |

@@ -20,8 +20,9 @@
      attribute; delete by an attribute; delete by an attribute and a further condition; delete with cascade;
      several indexes on one table; table replaced by its indexes.
    Expected: every key check, foreign-key check and lookup is an index probe, those giving the reason for a
-     rejection too; the area's targets are its bucket in the entity index by area together with, for each
-     device in its bucket in the device index by area, that device's bucket in the entity index by device;
+     rejection too; the join's conditions are moved onto the generators they test, so the area's targets are
+     its bucket in the entity index by area together with, for each device in its bucket in the device index
+     by area, that device's bucket in the entity index by device;
      the delete by device and config entry filters the device's bucket, moving a device needs no foreign-key
      check, every write maintains all eight indexes incrementally, and the three lists are erased. *)
 
@@ -117,13 +118,14 @@ Definition emit (f : string) (e : expr) := SAssign "out" (EBinop OCons (answer a
 Definition ids_by (attr : string) :=
   EUnop OSetOfList (EFlatmap LikeList (by_attr attr (field attr)) "e" (EBinop OCons (EAccess (EVar "e") "entity_id") (EAtom (ANil None)))).
 
+Definition guard (p e : expr) := EIf p e (EAtom (ANil None)).
+
 Definition through_devices :=
-  EFlatmap LikeList
-    (flatmap_filter_list (ELoc "devices") "d" (EBinop OEq (EAccess (EVar "d") "area_id") (field "area_id")) "d" None None) "d"
-    (EFlatmap LikeList
-       (flatmap_filter_list (ELoc "entities") "e" (attr_is "device_id" (EUnop OSome (EAccess (EVar "d") "id"))) "e" None None) "e"
-       (EIf (attr_is "area_id" (EAtom (ANone None))) (EBinop OCons (EAccess (EVar "e") "entity_id") (EAtom (ANil None)))
-          (EAtom (ANil None)))).
+  EFlatmap LikeList (ELoc "devices") "d"
+    (EFlatmap LikeList (ELoc "entities") "e"
+       (guard (EBinop OEq (EAccess (EVar "d") "area_id") (field "area_id"))
+          (guard (attr_is "device_id" (EUnop OSome (EAccess (EVar "d") "id")))
+             (guard (attr_is "area_id" (EAtom (ANone None))) (EBinop OCons (EAccess (EVar "e") "entity_id") (EAtom (ANil None))))))).
 
 Definition targets := EBinop OSetUnion (ids_by "area_id") (EUnop OSetOfList through_devices).
 
@@ -209,8 +211,8 @@ Definition remove_entry :=
        'by_area':         out <- {ids: set([e.entity_id | e <- [e | e <- entities, e.area_id == q.area_id]])}
        'target_area':
          out <- {ids: set([e.entity_id | e <- [e | e <- entities, e.area_id == q.area_id]])
-                      ∪ set([e.entity_id | d <- [d | d <- devices, d.area_id == q.area_id],
-                                           e <- [e | e <- entities, e.device_id == some(d.id)], e.area_id == none])}
+                      ∪ set([e.entity_id | d <- devices, e <- entities, d.area_id == q.area_id, e.device_id == some(d.id),
+                                           e.area_id == none])}
    where registered = fold([e | e <- entities, e.domain == q.domain && e.platform == q.platform && e.unique_id == q.unique_id],
                            none, (found, e) -> some(e.entity_id)),
          rejection = if taken then 'Entity with this ID is already registered'
@@ -264,7 +266,7 @@ Definition rules : list rule :=
     CreateIdxs "entities"
       [UniqIdx ["entity_id"]; UniqIdx triple; DictIdx "config_entry_id"; DictIdx "device_id"; DictIdx "area_id"];
     UniqUpdate; UniqUpdateWhere; FoldCons; UniqDelete; UniqCrossDelete; UniqDeleteWhere; DictDelete; DictRemove;
-    DictUpdate; AnnotateCollection; PushDownCollection; SetFilterBag; SplitAnd; UniqLookup; DictLookup; UniqRead; DictRead ].
+    DictUpdate; SwapFlatmapIf; IfIntoFlatmap; AnnotateCollection; PushDownCollection; SetFilterBag; SplitAnd; UniqLookup; DictLookup; UniqRead; DictRead ].
 
 Definition annotated := {| program := source; passes := rules; erasures := [("config_entries", "tbl"); ("devices", "tbl"); ("entities", "tbl")] |}.
 

@@ -50,12 +50,11 @@ Definition users_where (p : expr) := flatmap_filter_list (ELoc "users") "u" p "u
 
 Definition the (l : expr) := EFold l (EAtom (ANone (Some row_ty))) "u" "found" (EUnop OSome (EVar "u")).
 
-Definition by_id_order (b : expr) :=
+Definition by_id_order (l : expr) :=
   EFlatmap LikeList
-    (ESort LikeBag
-       (EFlatmap LikeBag b "u"
-          (EBinop OBagInsert (EAtom (AEmptyBag (Some (TRecord [("k", TString); ("v", row_ty)]))))
-             (ERecord [("k", EAccess (EVar "u") "id"); ("v", EVar "u")]))))
+    (ESort LikeList
+       (EFlatmap LikeList l "u"
+          (EBinop OCons (ERecord [("k", EAccess (EVar "u") "id"); ("v", EVar "u")]) (EAtom (ANil (Some (TRecord [("k", TString); ("v", row_ty)])))))))
     "p" (EBinop OCons (EAccess (EVar "p") "v") (EAtom (ANil (Some row_ty)))).
 
 Definition found_by (by_id by_name : expr) := EOptMatch by_id by_name "u" (EUnop OSome (EVar "u")).
@@ -71,7 +70,7 @@ Definition emit (f : string) (e : expr) := SAssign "out" (EBinop OCons (answer a
        'remove':  users := [u | u <- users, u.id != q.id]
        'find':
          out <- {row: match the([u | u <- users, u.id == q.token]) with
-                      | none -> the([p.v | p <- list({| {k: u.id, v: u} | u <- bag([u | u <- users, u.name == q.token]) |})])
+                      | none -> the([p.v | p <- sort([{k: u.id, v: u} | u <- [u | u <- users, u.name == q.token]])])
                       | some u -> some(u)}
        'suggest': out <- {suggested: set([u | u <- users, contains(u.name, q.token)])}
    where the(l) = fold(l, none, (found, u) -> some(u)), the first of l *)
@@ -86,7 +85,7 @@ Definition source : scommand :=
        (SIf (op_is "find")
           (emit "row"
              (found_by (the (users_where (EBinop OEq (EAccess (EVar "u") "id") (field "token"))))
-                (the (by_id_order (EUnop OBagOfList (users_where (EBinop OEq (EAccess (EVar "u") "name") (field "token"))))))))
+                (the (by_id_order (users_where (EBinop OEq (EAccess (EVar "u") "name") (field "token")))))))
        (SIf (op_is "suggest") (emit "suggested" (EUnop OSetOfList (users_where contains_token)))
           SSkip))))).
 
