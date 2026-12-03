@@ -1,16 +1,18 @@
-(* Inspired by: kubernetes/client-go util/workqueue/delaying_queue.go:307 @ 96596e7a; the insert at :386
+(* Inspired by: kubernetes/client-go util/workqueue/delaying_queue.go:307 @ 96596e7a; the add at :280 and the
+     insert at :386
    Motivation: client-go's delaying work queue holds each item until its ready time, in a heap ordered by
-     ready time plus a map from each item to its entry, both maintained by hand. An item added again while it
-     waits keeps the earlier of its two ready times. Each turn of the waiting loop moves the items whose ready
-     time has come to the work queue, in order of ready time, and sets a timer for the least ready time left.
-     The map keeps one entry per item; here the item is a declared key.
+     ready time plus a map from each item to its entry, both maintained by hand. An item added with no delay
+     goes to the work queue at once; one added again while it waits keeps the earlier of its two ready times.
+     Each turn of the waiting loop moves the items whose ready time has come to the work queue, in order of
+     ready time, and sets a timer for the least ready time left. The map keeps one entry per item; here the
+     item is a declared key.
    Patterns: unique-key check on insert; update by a unique attribute; range lookup by an attribute; delete by
      a range of an attribute; min lookup by an attribute; several indexes on one table; table replaced by its
      indexes.
    Expected: the ready entries are the buckets of a ranged index on the ready time up to the current time,
      sorted, taking them out restricts that index and deletes their keys from the index on item, the least
-     ready time is the least key of the ranged index, every write maintains both indexes incrementally, and
-     the list is erased. *)
+     ready time is the least key of the ranged index, also on an add with no delay, which writes nothing,
+     every write maintains both indexes incrementally, and the list is erased. *)
 
 Require Import fiat2.Language fiat2.Value fiat2.Interpret fiat2.TypeSystem fiat2.TypeSound fiat2.Utils fiat2.Invariant
   fiat2.constraint.Surface fiat2.constraint.KeyCheck fiat2.index.UniqueIndex fiat2.index.DictIndex fiat2.FlatmapForms
@@ -26,7 +28,7 @@ Definition row_tl := [("data", TString); ("ready_at", TInt)].
 
 Definition row_ty := TRecord row_tl.
 
-Definition query_ty := TRecord [("data", TString); ("now", TInt); ("op", TString); ("ready_at", TInt)].
+Definition query_ty := TRecord [("data", TString); ("delay", TInt); ("now", TInt); ("op", TString)].
 
 Definition out_ty := TRecord [("next", TOption TInt); ("ready", TList row_ty)].
 
@@ -40,11 +42,15 @@ Definition op_is (op : string) := EBinop OEq (field "op") (EAtom (AString op)).
 
 Definition attr (x a : string) := EAccess (EVar x) a.
 
-Definition row_of_query := ERecord [("data", field "data"); ("ready_at", field "ready_at")].
+Definition ready_of_query := EBinop OPlus (field "now") (field "delay").
+
+Definition row_of_query := ERecord [("data", field "data"); ("ready_at", ready_of_query)].
+
+Definition is_due := EBinop OLess (field "delay") (EAtom (AInt 1)).
 
 Definition sooner_row :=
   ERecord [("data", attr "w" "data");
-           ("ready_at", EIf (EBinop OLess (field "ready_at") (attr "w" "ready_at")) (field "ready_at") (attr "w" "ready_at"))].
+           ("ready_at", EIf (EBinop OLess ready_of_query (attr "w" "ready_at")) ready_of_query (attr "w" "ready_at"))].
 
 Definition sooner :=
   EFlatmap LikeList (ELoc "waiting") "w"
@@ -68,22 +74,28 @@ Definition still_waiting := flatmap_filter_list (ELoc "waiting") "w" (EUnop ONot
 Definition next :=
   EACIFold AGMin (EUnop OSetOfList (EFlatmap LikeList (ELoc "waiting") "w" (EBinop OCons (attr "w" "ready_at") (EAtom (ANil None))))).
 
+Definition now_ready := EBinop OCons row_of_query (EAtom (ANil (Some row_ty))).
+
 (* table waiting : list {data: string, ready_at: int} where unique(data) in
    for q in queries:
      switch q.op:
        'add_after':
-         waiting := [if w.data == q.data then sooner(w) else w | w <- waiting];
-         waiting := q{data, ready_at} :: waiting
+         if q.delay < 1 then out <- {next: min(set([w.ready_at | w <- waiting])), ready: [r]}
+         else
+           waiting := [if w.data == q.data then sooner(w) else w | w <- waiting];
+           waiting := r :: waiting
        'tick':
          let ready = [p.v | p <- list({| {k: w.ready_at, v: w} | w <- bag([w | w <- waiting, w.ready_at < q.now + 1]) |})] in
          waiting := [w | w <- waiting, !(w.ready_at < q.now + 1)];
          out <- {next: min(set([w.ready_at | w <- waiting])), ready: ready}
-   where sooner(w) = {data: w.data, ready_at: if q.ready_at < w.ready_at then q.ready_at else w.ready_at} *)
+   where r = {data: q.data, ready_at: q.now + q.delay},
+         sooner(w) = {data: w.data, ready_at: if r.ready_at < w.ready_at then r.ready_at else w.ready_at} *)
 Definition source : scommand :=
   SLetConstrained "waiting" row_ty [("_r", unique_cond "waiting" ["data"] row_ty)]
     (SForeach (EVar "queries") "q"
        (SIf (op_is "add_after")
-          (SSeq (SAssign "waiting" sooner SSkip) (SAssign "waiting" (EBinop OCons row_of_query (ELoc "waiting")) SSkip))
+          (SIf is_due (SAssign "out" (EBinop OCons (ERecord [("next", next); ("ready", now_ready)]) (ELoc "out")) SSkip)
+             (SSeq (SAssign "waiting" sooner SSkip) (SAssign "waiting" (EBinop OCons row_of_query (ELoc "waiting")) SSkip)))
        (SIf (op_is "tick")
           (SLet (sorted_by "ready_at" ready) "ready"
              (SSeq (SAssign "waiting" still_waiting SSkip)
@@ -132,16 +144,17 @@ Definition sorted_ready :=
    for q in queries:
      switch q.op:
        'add_after':
-         idx0, idx1 :=
-           match idx0[q.data] with none -> idx0 | some w -> idx0[w.data := sooner(w)],
-           match idx0[q.data] with none -> idx1 | some w -> idx1[w.ready_at -= {|w|}][sooner(w).ready_at += {|sooner(w)|}];
-         if bag(idx0[q.data]) == {||} then
-           let r = q{data, ready_at} in idx0, idx1 := idx0[r.data := r], idx1[r.ready_at += {|r|}]
+         if q.delay < 1 then out <- {next: minkey(idx1), ready: [r]}
+         else
+           idx0, idx1 :=
+             match idx0[q.data] with none -> idx0 | some w -> idx0[w.data := sooner(w)],
+             match idx0[q.data] with none -> idx1 | some w -> idx1[w.ready_at -= {|w|}][sooner(w).ready_at += {|sooner(w)|}];
+           if bag(idx0[q.data]) == {||} then idx0, idx1 := idx0[r.data := r], idx1[r.ready_at += {|r|}]
        'tick':
          let ready = [p.v | p <- list({| {k: w.ready_at, v: w} | w <- ready_rows |})] in
          idx0, idx1 := fold(list(ready_rows), idx0, (d, r) -> d - r.data), idx1[q.now + 1 ..);
          out <- {next: minkey(idx1), ready: ready}
-   where sooner(w) = {data: w.data, ready_at: if q.ready_at < w.ready_at then q.ready_at else w.ready_at},
+   where r and sooner(w) are as in the source,
          ready_rows = {| r | b <- values(idx1[.. q.now + 1)), r <- b |} *)
 Definition target : command :=
   CLetMut
@@ -152,13 +165,15 @@ Definition target : command :=
     nil
     (CForeach (EVar "queries") "q"
        (dispatch "add_after"
+          (CIf is_due
+             (CAssign "out" (EBinop OCons (ERecord [("next", EUnop ODictMinKey (idx_at "idx1")); ("ready", now_ready)]) (ELoc "out")))
           (CSeq
              (write (by_item "idx0" "_r" (ELet (ELet (EVar "_r") "w" sooner_row) "_tup" (uniq_body ["data"] "_tup" "_acc")))
                 (by_item "idx1" "_tup" (dict_update_body "ready_at" "w" sooner_row)))
              (CIf key_guard
                 (write (insert_into "idx0" (uniq_body ["data"] "_tup" "_acc"))
                    (insert_into "idx1" (dict_body "ready_at" "_tup" "_acc" "_b" None)))
-                CSkip))
+                CSkip)))
        (dispatch "tick"
           (CLet sorted_ready "ready"
              (CSeq
@@ -188,13 +203,14 @@ Qed.
 
 (* A run: an item added again keeps the earlier of its ready times; a tick takes out the entries due up to now,
    two at the same time included, in order of ready time and then of item, and reports the least ready time
-   left, or none; a taken item can be added again *)
-Definition q (op data : string) (ready_at now : Z) :=
-  vrec [("data", vstr data); ("now", VInt now); ("op", vstr op); ("ready_at", VInt ready_at)].
+   left, or none; an item added with no delay goes out at once, leaving the table as it is, so an item waiting
+   for later still goes out then; a taken item can be added again *)
+Definition q (op data : string) (now delay : Z) :=
+  vrec [("data", vstr data); ("delay", VInt delay); ("now", VInt now); ("op", vstr op)].
 
-Definition add_after (data : string) (ready_at : Z) := q "add_after" data ready_at 0.
+Definition add_after (data : string) (now delay : Z) := q "add_after" data now delay.
 
-Definition tick (now : Z) := q "tick" "" 0 now.
+Definition tick (now : Z) := q "tick" "" now 0.
 
 Definition entry (data : string) (ready_at : Z) := vrec [("data", vstr data); ("ready_at", VInt ready_at)].
 
@@ -202,11 +218,12 @@ Definition turn (next : option Z) (ready : list value) :=
   vrec [("next", VOption (option_map VInt next)); ("ready", VList ready)].
 
 Definition run_queries :=
-  [ add_after "a" 10; add_after "b" 5; add_after "a" 20; add_after "c" 7; add_after "b" 3; tick 2; tick 7;
-    add_after "d" 10; tick 9; tick 10; add_after "b" 15; tick 100 ].
+  [ add_after "a" 0 10; add_after "b" 0 5; add_after "a" 1 19; add_after "c" 1 6; add_after "b" 1 2; tick 2; tick 7;
+    add_after "d" 7 3; add_after "e" 7 0; add_after "a" 8 0; tick 9; tick 10; add_after "b" 10 5; tick 100 ].
 
 Definition expected :=
-  [ turn (Some 3%Z) []; turn (Some 10%Z) [entry "b" 3; entry "c" 7]; turn (Some 10%Z) [];
+  [ turn (Some 3%Z) []; turn (Some 10%Z) [entry "b" 3; entry "c" 7]; turn (Some 10%Z) [entry "e" 7];
+    turn (Some 10%Z) [entry "a" 8]; turn (Some 10%Z) [];
     turn None [entry "a" 10; entry "d" 10]; turn None [entry "b" 15] ].
 
 Example source_run : outputs (elab nil source) run_queries = expected.

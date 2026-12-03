@@ -222,14 +222,16 @@ End Area.
 
 Module Delaying.
   Import DelayingQueue.
-  Definition ab : list abbrev := (idxs "waiting" "idx" 2 ++ [("sooner", Some "w", sooner_row); ("ready_rows", None, ready_rows)])%list.
+  Definition ab : list abbrev := (idxs "waiting" "idx" 2 ++ [("r", None, row_of_query); ("sooner", Some "w", sooner_row); ("ready_rows", None, ready_rows)])%list.
   Example printed_source : print_scommand ab source =
 "table waiting : list {data: string, ready_at: int} where unique(data) in
 for q in queries:
   switch q.op:
     'add_after':
-      waiting := [if w.data == q.data then sooner(w) else w | w <- waiting];
-      waiting := q{data, ready_at} :: waiting
+      if q.delay < 1 then out <- {next: min(set([w.ready_at | w <- waiting])), ready: [r]}
+      else
+        waiting := [if w.data == q.data then sooner(w) else w | w <- waiting];
+        waiting := r :: waiting
     'tick':
       let ready = [p.v | p <- list({| {k: w.ready_at, v: w} | w <- bag([w | w <- waiting, w.ready_at < q.now + 1]) |})] in
       waiting := [w | w <- waiting, !(w.ready_at < q.now + 1)];
@@ -240,13 +242,15 @@ for q in queries:
 for q in queries:
   switch q.op:
     'add_after':
-      idx0, idx1 :=
-        match idx0[q.data] with none -> idx0 | some _r -> idx0[_r.data := sooner(_r)],
-        match idx0[q.data] with none -> idx1 | some _tup -> idx1[_tup.ready_at -= {|_tup|}][sooner(_tup).ready_at += {|sooner(_tup)|}];
-      if bag(idx0[q.data]) == {||} then
+      if q.delay < 1 then out <- {next: minkey(idx1), ready: [r]}
+      else
         idx0, idx1 :=
-          idx0[q.data := q{data, ready_at}],
-          idx1[q.ready_at += {|q{data, ready_at}|}]
+          match idx0[q.data] with none -> idx0 | some _r -> idx0[_r.data := sooner(_r)],
+          match idx0[q.data] with none -> idx1 | some _tup -> idx1[_tup.ready_at -= {|_tup|}][sooner(_tup).ready_at += {|sooner(_tup)|}];
+        if bag(idx0[q.data]) == {||} then
+          idx0, idx1 :=
+            idx0[q.data := r],
+            idx1[r.ready_at += {|r|}]
     'tick':
       let ready = [p.v | p <- list({| {k: w.ready_at, v: w} | w <- ready_rows |})] in
       idx0, idx1 :=
