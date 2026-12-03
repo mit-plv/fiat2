@@ -210,7 +210,7 @@ All examples use CreateIdxs, FoldCons, AnnotateCollection and PushDownCollection
 | FuzzySearch | Uniq id, Tri title | UniqDelete, TriDelete, TriLookup, UniqLookup, UniqRead, TriRead |
 | UserSearch | Uniq id, Tri name, Dict name | UniqDelete, UniqCrossDelete, TriDelete, DictDelete, DictRemove, TriContains, SetFilterBag, UniqLookup, DictLookup, UniqScan, reads |
 | DelayingQueue | Uniq data, Range ready_at | UniqUpdate, UniqCrossDelete, DictUpdate, RangeWrite, UniqDeleteWhere, MinKey, RangeLookup, UniqLookup, reads |
-| InFlightRequests | Uniq id, List node, Count node, Count total | UniqDelete, UniqDeleteWhere, ListDelete, ListRemove, CountDelete, CountKeyDelete, CountSub, CountLookup, UniqLookup, ListLookup, reads |
+| InFlightRequests | Uniq id, List node, Count node, Count total, Range deadline | UniqDelete, UniqDeleteWhere, UniqCrossDelete, ListDelete, ListRemove, DictDelete, DictRemove, CountDelete, CountKeyDelete, CountSub, SetFilterBag, CountLookup, UniqLookup, ListLookup, RangeLookup, reads |
 | MarkerGrid | Uniq id, Grid (x, y) with cells 160 wide | UniqUpdate, UniqDelete, GridRemove, GridUpdate, GridNear, UniqLookup, reads |
 
 Every example lists its rules in the same shape:

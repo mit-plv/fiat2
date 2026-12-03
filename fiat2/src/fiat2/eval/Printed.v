@@ -15,79 +15,86 @@ Definition idxs (tbl pre : string) (k : nat) : list abbrev :=
 
 Module InFlight.
   Import InFlightRequests.
-  Definition ab : list abbrev := (idxs "requests" "idx" 4 ++ [("of_node", None, node_rows); ("bucket", None, bucket); ("of_node", None, of_node);
-                                                                  ("no_requests", None, no_requests)])%list.
+  Definition ab : list abbrev := (idxs "requests" "idx" 5 ++ [("sent", None, row_of_query); ("of_node", None, node_rows); ("bucket", None, bucket);
+                                                                  ("of_node", None, of_node); ("no_requests", None, no_requests);
+                                                                  ("expired", None, expired)])%list.
   Example printed_source : print_scommand ab source =
-"table requests : list {id: int, node: string} where unique(id) in
+"table requests : list {deadline: int, id: int, node: string} where unique(id) in
 for q in queries:
   switch q.op:
-    'add': requests := q{id, node} :: requests
+    'add': requests := sent :: requests
     'complete_next':
-      if len(of_node) == 0 then out <- {cleared: [], completed: none, count: 0, error: no_requests, last: none, sendable: false}
+      if len(of_node) == 0 then out <- {cleared: [], completed: none, count: 0, error: no_requests, last: none, nodes: ∅, sendable: false}
       else
         for o in list(fold(of_node, none, (found, r) -> some(found ?? r))):
-          out <- {cleared: [], completed: some(o), count: 0, error: none, last: none, sendable: false};
+          out <- {cleared: [], completed: some(o), count: 0, error: none, last: none, nodes: ∅, sendable: false};
           requests := [r | r <- requests, r.id != o.id]
     'complete_last_sent':
-      if len(of_node) == 0 then out <- {cleared: [], completed: none, count: 0, error: no_requests, last: none, sendable: false}
+      if len(of_node) == 0 then out <- {cleared: [], completed: none, count: 0, error: no_requests, last: none, nodes: ∅, sendable: false}
       else
         for o in list(fold(of_node, none, (found, r) -> some(r))):
-          out <- {cleared: [], completed: some(o), count: 0, error: none, last: none, sendable: false};
+          out <- {cleared: [], completed: some(o), count: 0, error: none, last: none, nodes: ∅, sendable: false};
           requests := [r | r <- requests, r.id != o.id]
     'last_sent':
-      if len(of_node) == 0 then out <- {cleared: [], completed: none, count: 0, error: no_requests, last: none, sendable: false}
-      else out <- {cleared: [], completed: none, count: 0, error: none, last: fold(of_node, none, (found, r) -> some(r)), sendable: false}
+      if len(of_node) == 0 then out <- {cleared: [], completed: none, count: 0, error: no_requests, last: none, nodes: ∅, sendable: false}
+      else out <- {cleared: [], completed: none, count: 0, error: none, last: fold(of_node, none, (found, r) -> some(r)), nodes: ∅, sendable: false}
     'clear_all':
-      out <- {cleared: fold(of_node, [], (acc, r) -> acc ++ [r]), completed: none, count: 0, error: none, last: none, sendable: false};
+      out <- {cleared: fold(of_node, [], (acc, r) -> acc ++ [r]), completed: none, count: 0, error: none, last: none, nodes: ∅, sendable: false};
       requests := [r | r <- requests, r.node != q.node]
-    'count_node': out <- {cleared: [], completed: none, count: len(of_node), error: none, last: none, sendable: false}
-    'count': out <- {cleared: [], completed: none, count: len(requests), error: none, last: none, sendable: false}
-    'can_send_more': out <- {cleared: [], completed: none, count: 0, error: none, last: none, sendable: len(of_node) < 5}".
+    'count_node': out <- {cleared: [], completed: none, count: len(of_node), error: none, last: none, nodes: ∅, sendable: false}
+    'count': out <- {cleared: [], completed: none, count: len(requests), error: none, last: none, nodes: ∅, sendable: false}
+    'can_send_more': out <- {cleared: [], completed: none, count: 0, error: none, last: none, nodes: ∅, sendable: len(of_node) < 5}
+    'timed_out': out <- {cleared: [], completed: none, count: 0, error: none, last: none, nodes: set([r.node | r <- [r | r <- requests, r.deadline < q.now]]), sendable: false}".
   Proof. vm_compute. reflexivity. Qed.
   Example printed_target : print_command ab target =
-"let mut requests = {idx0 = unique_index(id), idx1 = list_index(node), idx2 = count_index(node), idx3 = count_index()} in
+"let mut requests = {idx0 = unique_index(id), idx1 = list_index(node), idx2 = count_index(node), idx3 = count_index(), idx4 = range_index(deadline)} in
 for q in queries:
   switch q.op:
     'add':
       if bag(idx0[q.id]) == {||} then
-        idx0, idx1, idx2, idx3 :=
-          idx0[q.id := q{id, node}],
-          idx1[q.node ::= q{id, node}],
+        idx0, idx1, idx2, idx3, idx4 :=
+          idx0[q.id := sent],
+          idx1[q.node ::= sent],
           idx2[q.node += 1],
-          idx3[{} += 1]
+          idx3[{} += 1],
+          idx4[sent.deadline += {|sent|}]
     'complete_next':
-      if of_node == 0 then out <- {cleared: [], completed: none, count: 0, error: no_requests, last: none, sendable: false}
+      if of_node == 0 then out <- {cleared: [], completed: none, count: 0, error: no_requests, last: none, nodes: ∅, sendable: false}
       else
         for o in list(fold(bucket, none, (found, r) -> some(found ?? r))):
-          out <- {cleared: [], completed: some(o), count: 0, error: none, last: none, sendable: false};
-          idx0, idx1, idx2, idx3 :=
+          out <- {cleared: [], completed: some(o), count: 0, error: none, last: none, nodes: ∅, sendable: false};
+          idx0, idx1, idx2, idx3, idx4 :=
             idx0 - o.id,
             match idx0[o.id] with none -> idx1 | some _tup -> idx1[_tup.node -= [_tup]],
             match idx0[o.id] with none -> idx2 | some _r -> idx2[_r.node -= 1],
-            idx3[{} -= count(bag(idx0[o.id]))]
+            idx3[{} -= count(bag(idx0[o.id]))],
+            match idx0[o.id] with none -> idx4 | some _tup -> idx4[_tup.deadline -= {|_tup|}]
     'complete_last_sent':
-      if of_node == 0 then out <- {cleared: [], completed: none, count: 0, error: no_requests, last: none, sendable: false}
+      if of_node == 0 then out <- {cleared: [], completed: none, count: 0, error: no_requests, last: none, nodes: ∅, sendable: false}
       else
         for o in list(fold(bucket, none, (found, r) -> some(r))):
-          out <- {cleared: [], completed: some(o), count: 0, error: none, last: none, sendable: false};
-          idx0, idx1, idx2, idx3 :=
+          out <- {cleared: [], completed: some(o), count: 0, error: none, last: none, nodes: ∅, sendable: false};
+          idx0, idx1, idx2, idx3, idx4 :=
             idx0 - o.id,
             match idx0[o.id] with none -> idx1 | some _tup -> idx1[_tup.node -= [_tup]],
             match idx0[o.id] with none -> idx2 | some _r -> idx2[_r.node -= 1],
-            idx3[{} -= count(bag(idx0[o.id]))]
+            idx3[{} -= count(bag(idx0[o.id]))],
+            match idx0[o.id] with none -> idx4 | some _tup -> idx4[_tup.deadline -= {|_tup|}]
     'last_sent':
-      if of_node == 0 then out <- {cleared: [], completed: none, count: 0, error: no_requests, last: none, sendable: false}
-      else out <- {cleared: [], completed: none, count: 0, error: none, last: fold(bucket, none, (found, r) -> some(r)), sendable: false}
+      if of_node == 0 then out <- {cleared: [], completed: none, count: 0, error: no_requests, last: none, nodes: ∅, sendable: false}
+      else out <- {cleared: [], completed: none, count: 0, error: none, last: fold(bucket, none, (found, r) -> some(r)), nodes: ∅, sendable: false}
     'clear_all':
-      out <- {cleared: fold(bucket, [], (acc, r) -> acc ++ [r]), completed: none, count: 0, error: none, last: none, sendable: false};
-      idx0, idx1, idx2, idx3 :=
+      out <- {cleared: fold(bucket, [], (acc, r) -> acc ++ [r]), completed: none, count: 0, error: none, last: none, nodes: ∅, sendable: false};
+      idx0, idx1, idx2, idx3, idx4 :=
         fold(bucket, idx0, (_acc, _tup) -> _acc - _tup.id),
         idx1 - q.node,
         idx2 - q.node,
-        idx3[{} -= of_node]
-    'count_node': out <- {cleared: [], completed: none, count: of_node, error: none, last: none, sendable: false}
-    'count': out <- {cleared: [], completed: none, count: idx3[{}] ?? 0, error: none, last: none, sendable: false}
-    'can_send_more': out <- {cleared: [], completed: none, count: 0, error: none, last: none, sendable: of_node < 5}".
+        idx3[{} -= of_node],
+        fold(bucket, idx4, (_acc, _tup) -> _acc[_tup.deadline -= {|_tup|}])
+    'count_node': out <- {cleared: [], completed: none, count: of_node, error: none, last: none, nodes: ∅, sendable: false}
+    'count': out <- {cleared: [], completed: none, count: idx3[{}] ?? 0, error: none, last: none, nodes: ∅, sendable: false}
+    'can_send_more': out <- {cleared: [], completed: none, count: 0, error: none, last: none, nodes: ∅, sendable: of_node < 5}
+    'timed_out': out <- {cleared: [], completed: none, count: 0, error: none, last: none, nodes: { r.node | r <- set(expired) }, sendable: false}".
   Proof. vm_compute. reflexivity. Qed.
 End InFlight.
 
