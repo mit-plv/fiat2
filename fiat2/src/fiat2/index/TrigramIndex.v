@@ -578,8 +578,16 @@ Definition count_keys : expr :=
                          (EOptMatch (EBinop OLookup (EVar "_d") (EVar "_k")) (EAtom (AInt 0)) "_m" (EAccess (EVar "_m") "n"))
                          (EAtom (AInt 1)))])).
 
-Definition counts (qs tri : expr) : expr :=
-  EFold (ESort LikeSet qs) (EAtom (AEmptyDict Unranged None)) "_g" "_c"
+(* The type of the counts of the keys pk of rows of type t, when t is known *)
+Definition counts_ann (pk : string) (t : option type) : option (type * type) :=
+  match t with
+  | Some (TRecord rt) =>
+      match access_record rt pk with Success kt => Some (kt, TRecord [("k", kt); ("n", TInt)]) | Failure _ => None end
+  | _ => None
+  end.
+
+Definition counts (qs tri : expr) (ann : option (type * type)) : expr :=
+  EFold (ESort LikeSet qs) (EAtom (AEmptyDict Unranged ann)) "_g" "_c"
     (EOptMatch (EBinop OLookup tri (EVar "_g")) (EVar "_c") "_s" count_keys).
 
 Definition tri_filter_of (e : expr) : option (expr * string * expr) :=
@@ -588,10 +596,15 @@ Definition tri_filter_of (e : expr) : option (expr * string * expr) :=
   | _ => None
   end.
 
+Definition row_ann (e : expr) : option type :=
+  match e with flatmap_filter_set _ _ _ _ t _ => t | _ => None end.
+
 (* The rows of the keys in at least tn/td of the buckets of the trigrams grams, each rechecked *)
-Definition tri_probe (grams : expr) (attr pk seps : string) (l : expr) (tn td : Z) (r : string) (p : expr) : expr :=
+Definition tri_probe (grams : expr) (attr pk seps : string) (l : expr) (tn td : Z) (r : string) (p : expr)
+  (t : option type) : expr :=
   ELet (EUnop OSetOfList grams) "_qs"
-    (EFlatmap LikeSet (EUnop OSetOfBag (EUnop ODictValues (counts (EVar "_qs") (tri_fold attr pk seps l)))) "_e"
+    (EFlatmap LikeSet (EUnop OSetOfBag (EUnop ODictValues (counts (EVar "_qs") (tri_fold attr pk seps l) (counts_ann pk t))))
+       "_e"
        (EIf (EUnop ONot (EBinop OLess (EBinop OTimes (EAccess (EVar "_e") "n") (EAtom (AInt td)))
                            (EBinop OTimes (EAtom (AInt tn)) (EUnop OSetSize (EVar "_qs")))))
           (EOptMatch (EBinop OLookup (uniq_fold [pk] l) (EAccess (EVar "_e") "k")) (EAtom (AEmptySet None)) r
@@ -602,7 +615,7 @@ Definition tri_lookup_head (pk : string) (e : expr) : expr :=
   match tri_filter_of e with
   | Some (l, r, p) =>
       match sim_of r p with
-      | Some (attr, seps, q, tn, td) => tri_probe (EUnop OTrigrams (pad_expr q)) attr pk seps l tn td r p
+      | Some (attr, seps, q, tn, td) => tri_probe (EUnop OTrigrams (pad_expr q)) attr pk seps l tn td r p (row_ann e)
       | None => e
       end
   | None => e
@@ -688,7 +701,7 @@ Definition tri_contains_head (pk seps : string) (e : expr) : expr :=
   match tri_filter_of e with
   | Some (l, r, p) =>
       match contains_of r p with
-      | Some (attr, q) => EIf (substr_guard seps q) (tri_probe (EUnop OTrigrams q) attr pk seps l 1 1 r p) e
+      | Some (attr, q) => EIf (substr_guard seps q) (tri_probe (EUnop OTrigrams q) attr pk seps l 1 1 r p (row_ann e)) e
       | None => e
       end
   | None => e
@@ -928,14 +941,14 @@ Section WithMap4.
       repeat first [ rewrite map.get_put_same | rewrite map.get_put_diff by discriminate ]; reflexivity.
   Qed.
 
-  Lemma interp_counts : forall (store env : locals) qs QS tri d,
+  Lemma interp_counts : forall (store env : locals) qs QS tri d ann,
       interp_expr store env qs = VSet QS -> interp_expr store env tri = VDict d -> buckets_canon d ->
       free_immut_in "_g" tri = false -> free_immut_in "_c" tri = false ->
-      interp_expr store env (counts qs tri) = VDict (counts_val d QS).
+      interp_expr store env (counts qs tri ann) = VDict (counts_val d QS).
   Proof.
     intros * E_qs E_t H_d H_g H_c. unfold counts. rewrite interp_EFold.
     replace (interp_expr store env (ESort LikeSet qs)) with (VList QS) by (cbn [interp_expr]; rewrite E_qs; reflexivity).
-    change (interp_expr store env (EAtom (AEmptyDict Unranged None))) with (VDict nil).
+    change (interp_expr store env (EAtom (AEmptyDict Unranged ann))) with (VDict nil).
     clear E_qs. induction QS as [ | g gs IH ]; [ reflexivity | ]. cbn [fold_right]. rewrite IH.
     cbn [interp_expr]. rewrite <- (not_free_immut_put_sem tri "_c" store _ _ H_c), <- (not_free_immut_put_sem tri "_g" store _ _ H_g), E_t.
     unfold get_local. rewrite map.get_put_diff, map.get_put_same by discriminate. cbn [interp_binop].
@@ -957,7 +970,7 @@ Section WithMap4.
       tri_lookup_pk ictx e = Some pk ->
       exists l r p attr seps q tn td qs qn w f ws sh t1 t2 tbl id_path aux_path h,
         e = flatmap_filter_set (EUnop OSetOfList l) r p r t1 t2 /\
-          tri_lookup_head pk e = tri_probe (EUnop OTrigrams (pad_expr q)) attr pk seps l tn td r p /\
+          tri_lookup_head pk e = tri_probe (EUnop OTrigrams (pad_expr q)) attr pk seps l tn td r p t1 /\
           p = sim_cond r attr seps q tn td qs qn w f ws sh /\ NoDup [r; qs; qn; w; f; ws; sh] /\
           free_immut_in r q = false /\ (0 < tn)%Z /\
           In (IndexInv tbl id_path aux_path h (tri_fold attr pk seps (EVar h))) ictx /\ l = access_path (ELoc tbl) id_path /\
@@ -971,9 +984,9 @@ Section WithMap4.
     destruct (sim_of r p) as [ [ [ [ [ attr seps ] q ] tn ] td ] | ] eqn:E_s; [ | discriminate ].
     destruct (tri_key ictx attr seps l) as [ pk' | ] eqn:E_k; [ | discriminate ].
     destruct (_ && _) eqn:E_c; [ | discriminate ]. injection H as <-.
-    assert (E_h : tri_lookup_head pk' e = tri_probe (EUnop OTrigrams (pad_expr q)) attr pk' seps l tn td r p)
+    assert (E_h : tri_lookup_head pk' e = tri_probe (EUnop OTrigrams (pad_expr q)) attr pk' seps l tn td r p (row_ann e))
       by (unfold tri_lookup_head; rewrite E_f, E_s; reflexivity).
-    apply tri_filter_of_spec in E_f as (t1 & t2 & E_e).
+    apply tri_filter_of_spec in E_f as (t1 & t2 & E_e). subst e. cbn [row_ann] in E_h.
     apply sim_of_spec in E_s as (qs & qn & w & f & ws & sh & E_p & H_nd & H_rq & H_tn).
     apply tri_key_spec in E_k as (tbl & id_path & aux_path & h & H_in & E_l).
     repeat lazymatch goal with H : _ && _ = true |- _ => apply Bool.andb_true_iff in H as [ ? ? ] end.
@@ -1021,16 +1034,23 @@ Section WithMap4.
     apply String.eqb_neq in H1, H2. rewrite H1, H2. reflexivity.
   Qed.
 
-  Lemma tri_probe_ty : forall (Gstore Genv : tenv) grams attr pk seps l tn td r p rt kt,
+  Lemma empty_set_ann : forall (Gstore Genv : tenv) t1 t,
+      type_of Gstore Genv (EAtom (AEmptySet t1)) (TSet t) -> t1 = None \/ t1 = Some t.
+  Proof.
+    intros * H. inversion H; subst.
+    lazymatch goal with H : type_of_atom _ _ |- _ => inversion H; subst; auto end.
+  Qed.
+
+  Lemma tri_probe_ty : forall (Gstore Genv : tenv) grams attr pk seps l tn td r p t rt kt,
       type_wf (TRecord rt) -> access_record rt attr = Success TString -> access_record rt pk = Success kt ->
       type_of Gstore Genv l (TList (TRecord rt)) -> type_of Gstore Genv grams (TList TString) ->
       type_of Gstore (map.put Genv r (TRecord rt)) p TBool ->
       r <> "_e" -> r <> "_qs" -> free_immut_in "_e" p = false -> free_immut_in "_qs" p = false ->
       free_immut_in "_qs" l = false -> free_immut_in "_g" l = false -> free_immut_in "_c" l = false ->
-      free_immut_in "_e" l = false ->
-      type_of Gstore Genv (tri_probe grams attr pk seps l tn td r p) (TSet (TRecord rt)).
+      free_immut_in "_e" l = false -> t = None \/ t = Some (TRecord rt) ->
+      type_of Gstore Genv (tri_probe grams attr pk seps l tn td r p t) (TSet (TRecord rt)).
   Proof.
-    intros * H_rwf H_a H_pk H_l H_gr H_p H_re H_rqs H_ep H_qp H_ql H_gl H_cl H_el.
+    intros * H_rwf H_a H_pk H_l H_gr H_p H_re H_rqs H_ep H_qp H_ql H_gl H_cl H_el H_t.
     pose proof (access_record_ty_wf _ _ _ H_rwf H_pk) as H_kt.
     destruct (key_ok_single _ _ _ H_pk) as [ H_kok E_kt ].
     set (CT := TRecord [("k", kt); ("n", TInt)]).
@@ -1047,7 +1067,7 @@ Section WithMap4.
         apply TyEUnop with (t1 := TDict Unranged kt CT); [ constructor | ].
         unfold counts. apply TyEFold with (t1 := TString).
         1: apply TyESort_Set; constructor; get_var.
-        1: apply TyEAtom; constructor; assumption.
+        1: apply TyEAtom; destruct H_t as [ -> | -> ]; cbn [counts_ann]; try rewrite H_pk; constructor; assumption.
         apply TyEOptMatch with (t1 := TSet kt).
         1:{ apply TyEBinop with (t1 := tri_ty kt) (t2 := TString); [ constructor | | constructor; get_var ].
             apply not_free_immut_put_ty2; [ apply probe_tri_free; [ discriminate | discriminate | exact H_cl ] | ].
@@ -1095,7 +1115,7 @@ Section WithMap4.
 
   (* The probe finds every row the filter keeps, provided each such row has, among the query's trigrams, enough
      for the count test *)
-  Lemma interp_tri_probe : forall (store env : locals) grams GS attr pk seps l rows tn td r p t1 t2,
+  Lemma interp_tri_probe : forall (store env : locals) grams GS attr pk seps l rows tn td r p t1 t2 t,
       interp_expr store env l = VList rows -> NoDup (List.map (row_key_on [pk]) rows) ->
       (forall x, In x rows -> exists s, row_key attr x = VString s) ->
       interp_expr store env grams = VList GS ->
@@ -1105,7 +1125,7 @@ Section WithMap4.
       (forall x, In x rows -> interp_expr store (map.put env r x) p = VBool true ->
                  forall m, (List.length (filter (gram_of attr seps x) (list_to_set GS)) <= m)%nat ->
                            (0 < m)%nat /\ (tn * Z.of_nat (List.length (list_to_set GS)) <= Z.of_nat m * td)%Z) ->
-      interp_expr store env (tri_probe grams attr pk seps l tn td r p)
+      interp_expr store env (tri_probe grams attr pk seps l tn td r p t)
       = interp_expr store env (flatmap_filter_set (EUnop OSetOfList l) r p r t1 t2).
   Proof.
     intros * E_rows H_rnd H_text E_gr H_re H_rqs H_ep H_qp H_ql H_gl H_cl H_el H_complete.
@@ -1119,7 +1139,7 @@ Section WithMap4.
     unfold tri_probe.
     change (interp_expr store env (ELet ?a ?x ?b)) with (interp_expr store (map.put env x (interp_expr store env a)) b).
     replace (interp_expr store env (EUnop OSetOfList grams)) with (VSet QS) by (cbn [interp_expr]; rewrite E_gr; reflexivity).
-    assert (E_C : interp_expr store (map.put env "_qs" (VSet QS)) (counts (EVar "_qs") (tri_fold attr pk seps l))
+    assert (E_C : interp_expr store (map.put env "_qs" (VSet QS)) (counts (EVar "_qs") (tri_fold attr pk seps l) (counts_ann pk t))
                   = VDict (counts_val D QS)).
     1:{ apply interp_counts.
         1: cbn [interp_expr]; unfold get_local; rewrite map.get_put_same; reflexivity.
@@ -1135,7 +1155,7 @@ Section WithMap4.
             | _ => VUnit
             end).
     replace (interp_expr store (map.put env "_qs" (VSet QS))
-               (EUnop OSetOfBag (EUnop ODictValues (counts (EVar "_qs") (tri_fold attr pk seps l)))))
+               (EUnop OSetOfBag (EUnop ODictValues (counts (EVar "_qs") (tri_fold attr pk seps l) (counts_ann pk t)))))
       with (VSet (List.map fst (list_to_bag (List.map snd (counts_val D QS))))) by (cbn [interp_expr]; rewrite E_C; reflexivity).
     f_equal. apply list_to_set_ext. intros x.
     assert (E_U : forall v, interp_expr store (map.put (map.put env "_qs" (VSet QS)) "_e" v) (uniq_fold [pk] l)
@@ -1232,7 +1252,7 @@ Section WithMap4.
     apply not_free_immut_put_ty in H_q; [ | exact H_rq ].
     clearbody l.
     split.
-    1:{ apply tri_probe_ty with (kt := kt); try assumption.
+    1:{ apply tri_probe_ty with (kt := kt); try assumption; try (eapply empty_set_ann; eassumption).
         apply TyEUnop with (t1 := TString); [ constructor | ]. unfold pad_expr.
         apply TyEBinop with (t1 := TString) (t2 := TString); [ constructor | repeat constructor | ].
         apply TyEBinop with (t1 := TString) (t2 := TString); [ constructor | exact H_q | repeat constructor ]. }
@@ -1279,7 +1299,7 @@ Section WithMap4.
         e = flatmap_filter_set (EUnop OSetOfList l) r (EBinop OStrContains (EAccess (EVar r) attr) q) r t1 t2 /\
           tri_contains_head pk seps e =
             EIf (substr_guard seps q)
-              (tri_probe (EUnop OTrigrams q) attr pk seps l 1 1 r (EBinop OStrContains (EAccess (EVar r) attr) q)) e /\
+              (tri_probe (EUnop OTrigrams q) attr pk seps l 1 1 r (EBinop OStrContains (EAccess (EVar r) attr) q) t1) e /\
           free_immut_in r q = false /\
           In (IndexInv tbl id_path aux_path h (tri_fold attr pk seps (EVar h))) ictx /\ l = access_path (ELoc tbl) id_path /\
           has_key ictx [pk] l = true /\ r <> "_e" /\ r <> "_qs" /\
@@ -1294,9 +1314,9 @@ Section WithMap4.
     destruct (tri_index ictx attr l) as [ [ pk' seps' ] | ] eqn:E_k; [ | discriminate ].
     destruct (_ && _) eqn:E_c; [ | discriminate ]. injection H as <- <-.
     assert (E_h : tri_contains_head pk' seps' e =
-                    EIf (substr_guard seps' q) (tri_probe (EUnop OTrigrams q) attr pk' seps' l 1 1 r p) e)
+                    EIf (substr_guard seps' q) (tri_probe (EUnop OTrigrams q) attr pk' seps' l 1 1 r p (row_ann e)) e)
       by (unfold tri_contains_head; rewrite E_f, E_s; reflexivity).
-    apply tri_filter_of_spec in E_f as (t1 & t2 & E_e).
+    apply tri_filter_of_spec in E_f as (t1 & t2 & E_e). subst e. cbn [row_ann] in E_h.
     apply contains_of_spec in E_s as [ E_p H_rq ].
     apply tri_index_spec in E_k as (tbl & id_path & aux_path & h & H_in & E_l).
     repeat lazymatch goal with H : _ && _ = true |- _ => apply Bool.andb_true_iff in H as [ ? ? ] end.
@@ -1365,7 +1385,7 @@ Section WithMap4.
         apply TyEBinop with (t1 := TString) (t2 := TList TString); [ constructor | exact H_q | repeat constructor ]. }
     split.
     1:{ apply TyEIf; [ exact H_g | | exact H_e ].
-        apply tri_probe_ty with (kt := kt); try assumption.
+        apply tri_probe_ty with (kt := kt); try assumption; try (eapply empty_set_ann; eassumption).
         apply TyEUnop with (t1 := TString); [ constructor | exact H_q ]. }
     intros store env H_hold H_str H_env.
     pose proof (type_sound _ _ _ _ H_g H_Gs H_Ge _ _ H_str H_env) as H_gv.

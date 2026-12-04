@@ -335,7 +335,7 @@ End Marker.
 Module Fuzzy.
   Import FuzzySearch.
   Definition ab : list abbrev := (idxs "entries" "idx" 2 ++ [("similar(e.title, q.qtext)", None, similar); ("untitled", None, untitled);
-                                               ("shared(_qs, idx1)", None, fiat2.index.TrigramIndex.counts (EVar "_qs") (idx_at "idx1"))])%list.
+                                               ("shared(_qs, idx1)", None, fiat2.index.TrigramIndex.counts (EVar "_qs") (idx_at "idx1") (fiat2.index.TrigramIndex.counts_ann "id" row_t))])%list.
   Example printed_source : print_scommand ab source =
 "table entries : list {id: string, title: string} where unique(id) in
 for q in queries:
@@ -363,7 +363,7 @@ End Fuzzy.
 Module User.
   Import UserSearch.
   Definition ab : list abbrev :=
-    (idxs "users" "idx" 3 ++ [("shared(_qs, idx1)", None, fiat2.index.TrigramIndex.counts (EVar "_qs") (idx_at "idx1"));
+    (idxs "users" "idx" 3 ++ [("shared(_qs, idx1)", None, fiat2.index.TrigramIndex.counts (EVar "_qs") (idx_at "idx1") (fiat2.index.TrigramIndex.counts_ann "id" (Some row_ty)));
                               ("first_named", None, the (by_id_order_where (EBinop OEq (EAccess (EVar "u") "name") (field "token"))));
                               ("first_named", None, the (by_id_order_t named))])%list.
   Example printed_source : print_scommand ab source =

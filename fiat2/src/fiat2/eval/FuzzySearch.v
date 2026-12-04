@@ -114,7 +114,7 @@ Definition target : command :=
           (CAssign "out"
              (EBinop OCons
                 (ELet (EUnop OSetOfList (EUnop OTrigrams (pad_expr (field "qtext")))) "_qs"
-                   (EFlatmap LikeSet (EUnop OSetOfBag (EUnop ODictValues (counts (EVar "_qs") (idx_at "idx1")))) "_e"
+                   (EFlatmap LikeSet (EUnop OSetOfBag (EUnop ODictValues (counts (EVar "_qs") (idx_at "idx1") (counts_ann "id" row_t)))) "_e"
                       (EIf (EUnop ONot (EBinop OLess (EBinop OTimes (EAccess (EVar "_e") "n") (EAtom (AInt 10)))
                                           (EBinop OTimes (EAtom (AInt 3)) (EUnop OSetSize (EVar "_qs")))))
                          (EOptMatch (EBinop OLookup (idx_at "idx0") (EAccess (EVar "_e") "k")) (EAtom (AEmptySet None)) "e"

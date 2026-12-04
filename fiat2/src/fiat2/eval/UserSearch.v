@@ -118,7 +118,7 @@ Definition insert_into (tag : string) (body : expr) := ELet (idx_at tag) "_acc" 
 
 Definition probe :=
   ELet (EUnop OSetOfList (EUnop OTrigrams (field "token"))) "_qs"
-    (EFlatmap LikeSet (EUnop OSetOfBag (EUnop ODictValues (counts (EVar "_qs") (idx_at "idx1")))) "_e"
+    (EFlatmap LikeSet (EUnop OSetOfBag (EUnop ODictValues (counts (EVar "_qs") (idx_at "idx1") (counts_ann "id" (Some row_ty))))) "_e"
        (EIf (EUnop ONot (EBinop OLess (EBinop OTimes (EAccess (EVar "_e") "n") (EAtom (AInt 1)))
                            (EBinop OTimes (EAtom (AInt 1)) (EUnop OSetSize (EVar "_qs")))))
           (EOptMatch (EBinop OLookup (idx_at "idx0") (EAccess (EVar "_e") "k")) (EAtom (AEmptySet None)) "u"
