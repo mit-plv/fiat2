@@ -75,6 +75,16 @@ You can skim `Utils.v`, `TypeSound.v`, `StringFacts.v` and `Substitute.v`. They 
   erasure of each indexed table's list, which leaves a list some read still needs (`erase_dead_field_at_sound`).
   `compile_anno_sound` (`:382`) is what each example's `target_sound` applies.
 
+- **Selector** (`pipeline/Selector.v`). `select` (`:167`) chooses the indexes of an annotated program.
+  - `normalize` (`:154`) runs the rules that bring reads into the shapes the index rules match, with no index.
+  - `node_demand` (`:46`) classifies each read of a table with the index rules' own matchers: a key equality,
+    a range, a minimum, a count, a nearness, a similarity or a containment.
+  - `choices_of` (`:124`) maps the demands to indexes: a unique index on each declared key, a list index on an
+    attribute some read needs in order, a bag index on another single-attribute equality, and the index each
+    other demand names. A trigram index is keyed by the first single-attribute key; a grid's cells are twice
+    the largest radius.
+  - No proof is needed: `compile_anno_sound` holds for any annotation.
+
 ## Constraints (`constraint/`)
 
 - **`Surface.v`:** `SLetConstrained` declares a table with row conditions.
@@ -236,5 +246,5 @@ These bear on the selector and the OCaml backend.
 - **Rule order:** fixed by `rule_order`; each constraint in it is one rule producing another's input, or a specific rule
   preceding a more general one matching the same term.
 - **Silent rules:** a rule that does not match leaves the program unchanged. A selector can measure whether a rule fired only by comparing outputs.
-- **Selector search space:** the index choices for each table; the rules and the erasures are fixed.
+- **Selector:** it chooses each table's indexes, not the rules or the erasures. On all ten examples it chooses the hand-written indexes; it was developed on four that cover every index kind, and the order of kinds in its output was set to keep the hand-written index names.
 - **Backend:** the target language is `command` with dictionaries of two kinds (`Unranged`, `Ranged`: hash map and ordered map) plus bags and sets. `ODictRange`, `ODictRangeDelete` and `ODictMinKey` need an ordered map.

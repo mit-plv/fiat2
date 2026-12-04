@@ -14,7 +14,7 @@
 
 Require Import fiat2.Language fiat2.Value fiat2.Interpret fiat2.TypeSystem fiat2.TypeSound fiat2.Utils fiat2.Invariant
   fiat2.constraint.Surface fiat2.constraint.KeyCheck fiat2.index.UniqueIndex fiat2.index.DictIndex fiat2.index.GridIndex
-  fiat2.FlatmapForms fiat2.pipeline.Pipeline fiat2.eval.Run.
+  fiat2.FlatmapForms fiat2.pipeline.Pipeline fiat2.pipeline.Selector fiat2.eval.Run.
 Require Import coqutil.Map.Interface coqutil.Map.SortedListString coqutil.Datatypes.Result.
 From Stdlib Require Import String List ZArith.
 Import ListNotations.
@@ -82,6 +82,9 @@ Definition source : scommand :=
 Definition annotated :=
   {| program := source;
      indexes := [("markers", [UniqIdx ["id"]; GridIdx "x" "y" (2 * radius)])] |}.
+
+Example selected : select Gstore Genv source = Success annotated.
+Proof. reflexivity. Qed.
 
 Definition cs := (2 * radius)%Z.
 

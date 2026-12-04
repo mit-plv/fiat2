@@ -18,7 +18,7 @@
 
 Require Import fiat2.Language fiat2.Value fiat2.Interpret fiat2.TypeSystem fiat2.TypeSound fiat2.Utils fiat2.Invariant
   fiat2.constraint.Surface fiat2.constraint.KeyCheck fiat2.index.UniqueIndex fiat2.index.DictIndex fiat2.index.TrigramIndex fiat2.FlatmapForms
-  fiat2.pipeline.Pipeline fiat2.eval.Run.
+  fiat2.pipeline.Pipeline fiat2.pipeline.Selector fiat2.eval.Run.
 Require Import coqutil.Map.Interface coqutil.Map.SortedListString coqutil.Datatypes.Result.
 From Stdlib Require Import String List ZArith.
 Import ListNotations.
@@ -93,6 +93,9 @@ Definition source : scommand :=
 Definition annotated :=
   {| program := source;
      indexes := [("users", [UniqIdx ["id"]; TriIdx "name" "id" ""; DictIdx "name"])] |}.
+
+Example selected : select Gstore Genv source = Success annotated.
+Proof. reflexivity. Qed.
 
 Definition idx_at (tag : string) := EAccess (EAccess (ELoc "users") "idx") tag.
 

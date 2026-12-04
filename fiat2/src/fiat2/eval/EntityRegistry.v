@@ -27,7 +27,7 @@
      check, every write maintains all eight indexes incrementally, and the three lists are erased. *)
 
 Require Import fiat2.Language fiat2.Value fiat2.Interpret fiat2.TypeSystem fiat2.TypeSound fiat2.Utils fiat2.Invariant fiat2.constraint.Surface fiat2.constraint.KeyCheck
-  fiat2.index.UniqueIndex fiat2.index.DictIndex fiat2.index.Cleanup fiat2.FlatmapForms fiat2.KeyForms fiat2.pipeline.Pipeline fiat2.eval.Run.
+  fiat2.index.UniqueIndex fiat2.index.DictIndex fiat2.index.Cleanup fiat2.FlatmapForms fiat2.KeyForms fiat2.pipeline.Pipeline fiat2.pipeline.Selector fiat2.eval.Run.
 Require Import coqutil.Map.Interface coqutil.Map.SortedListString coqutil.Datatypes.Result.
 From Stdlib Require Import String List ZArith.
 Import ListNotations.
@@ -268,6 +268,9 @@ Definition annotated :=
                  ("devices", [UniqIdx ["id"]; DictIdx "area_id"]);
                  ("entities", [UniqIdx ["entity_id"]; UniqIdx triple; DictIdx "config_entry_id";
                                DictIdx "device_id"; DictIdx "area_id"])] |}.
+
+Example selected : select Gstore Genv source = Success annotated.
+Proof. reflexivity. Qed.
 
 Definition idx_at (tag : string) := EAccess (EAccess (ELoc "entities") "idx") tag.
 
