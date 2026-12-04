@@ -246,5 +246,5 @@ These bear on the selector and the OCaml backend.
 - **Rule order:** fixed by `rule_order`; each constraint in it is one rule producing another's input, or a specific rule
   preceding a more general one matching the same term.
 - **Silent rules:** a rule that does not match leaves the program unchanged. A selector can measure whether a rule fired only by comparing outputs.
-- **Selector:** it chooses each table's indexes, not the rules or the erasures. On all ten examples it chooses the hand-written indexes; it was developed on four that cover every index kind, and the order of kinds in its output was set to keep the hand-written index names.
+- **Selector:** it chooses each table's indexes, not the rules or the erasures. On all ten examples it chooses the hand-written indexes; it was developed on four that cover every index kind (EntityRegistry, InFlightRequests, UserSearch, MarkerGrid), and the order of kinds in its output was set to keep the hand-written index names.
 - **Backend:** the target language is `command` with dictionaries of two kinds (`Unranged`, `Ranged`: hash map and ordered map) plus bags and sets. `ODictRange`, `ODictRangeDelete` and `ODictMinKey` need an ordered map.
