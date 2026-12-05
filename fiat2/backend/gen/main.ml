@@ -1,5 +1,5 @@
-(* Writes each example's source and target as OCaml modules into the directory given, with programs.ml
-   listing them *)
+(* Writes each example's source and target into the directory given: as programs, or as the modules converting
+   their queries and answers from and to the extracted values, with programs.ml listing those *)
 
 let write dir file text =
   let oc = open_out (Filename.concat dir file) in
@@ -7,13 +7,17 @@ let write dir file text =
   close_out oc
 
 let () =
-  let dir = Sys.argv.(1) in
+  let kind = Sys.argv.(1) and dir = Sys.argv.(2) in
   let entry (ex : Extracted.example) =
-    let gen side k = write dir (Printf.sprintf "%s_%s.ml" ex.name side) (Codegen.program ex.gstore ex.genv k) in
-    gen "source" ex.source;
-    gen "target" ex.target;
-    let m side = String.capitalize_ascii (Printf.sprintf "%s_%s" ex.name side) in
-    Printf.sprintf "  (%S, %s.run, %s.run)" ex.name (m "source") (m "target")
+    let gen side k =
+      let m = Printf.sprintf "%s_%s" ex.name side in
+      let prog, conv = Codegen.program ex.gstore ex.genv k in
+      write dir (m ^ ".ml")
+        (if kind = "programs" then prog else Printf.sprintf "open Generated.%s\n\n%s" (String.capitalize_ascii m) conv);
+      String.capitalize_ascii m
+    in
+    let s = gen "source" ex.source and t = gen "target" ex.target in
+    Printf.sprintf "  (%S, %s.run, %s.run)" ex.name s t
   in
   let entries = List.map entry Extracted.examples in
-  write dir "programs.ml" (Printf.sprintf "let all = [\n%s ]\n" (String.concat ";\n" entries))
+  if kind = "conv" then write dir "programs.ml" (Printf.sprintf "let all = [\n%s ]\n" (String.concat ";\n" entries))

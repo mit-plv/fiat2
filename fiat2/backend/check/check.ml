@@ -5,7 +5,7 @@ let () =
   let ok = ref true in
   List.iter
     (fun (ex : Extracted.example) ->
-      let _, source, target = List.find (fun (n, _, _) -> n = ex.name) Generated.Programs.all in
+      let _, source, target = List.find (fun (n, _, _) -> n = ex.name) Conv.Programs.all in
       List.iter
         (fun (side, run) ->
           let good = run ex.queries = ex.expected in

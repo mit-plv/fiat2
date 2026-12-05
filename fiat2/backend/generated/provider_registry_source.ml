@@ -1,8 +1,11 @@
+type query = string * string * string * string
+type answer = string option * (string * string * string) option
+
 let init () =
   let s_providers = ref [] in
   s_providers
 
-let step s_providers v_q emit =
+let step s_providers (v_q : query) (emit : answer -> unit) =
   if (match v_q with _, _, _, f -> f) = "add" then
     begin if
       (let v__new =
@@ -233,36 +236,3 @@ let step s_providers v_q emit =
         end
       end
     end
-
-let query_of_value = function
-  | Extracted.VRecord [ (_, a0); (_, a1); (_, a2); (_, a3) ] ->
-      ( (function Extracted.VString s -> s | _ -> assert false) a0,
-        (function Extracted.VString s -> s | _ -> assert false) a1,
-        (function Extracted.VString s -> s | _ -> assert false) a2,
-        (function Extracted.VString s -> s | _ -> assert false) a3 )
-  | _ -> assert false
-
-let value_of_answer =
- fun (a0, a1) ->
-  Extracted.VRecord
-    [
-      ("error", (fun o -> Extracted.VOption (Option.map (fun s -> Extracted.VString s) o)) a0);
-      ( "row",
-        (fun o ->
-          Extracted.VOption
-            (Option.map
-               (fun (a0, a1, a2) ->
-                 Extracted.VRecord
-                   [
-                     ("alias", (fun s -> Extracted.VString s) a0);
-                     ("id", (fun s -> Extracted.VString s) a1);
-                     ("name", (fun s -> Extracted.VString s) a2);
-                   ])
-               o))
-          a1 );
-    ]
-
-let run qs =
-  let st = init () and out = ref [] in
-  List.iter (fun q -> step st (query_of_value q) (fun a -> out := value_of_answer a :: !out)) qs;
-  List.rev !out

@@ -1,5 +1,6 @@
 (* A typechecked program as an OCaml module: init () makes its tables, and step runs its loop body on one
-   query, passing each answer to emit *)
+   query, passing each answer to emit. The conversions from and to the extracted values go in a separate module,
+   used only for checking. *)
 
 open Extracted
 
@@ -287,20 +288,27 @@ let rec split c k =
   | CForeach (EVar "queries", q, body) -> ([], q, (c, body))
   | _ -> unsupported "not a loop over the queries"
 
-let program (gstore : (string * type0) list) (genv : (string * type0) list) (k : command) : string =
+(* The program's module, with the types of its queries and answers, and the module converting them from and to
+   the extracted values *)
+let program (gstore : (string * type0) list) (genv : (string * type0) list) (k : command) : string * string =
   keys := [];
   decls := [];
   let elem_of x g = match List.assoc_opt x g with Some (TList t) -> t | _ -> unsupported ("no list " ^ x) in
   let qt = elem_of "queries" genv and at = elem_of "out" gstore in
+  let types = sprintf "type query = %s\n\ntype answer = %s\n" (ty qt) (ty at) in
   let ts, q, (c, body) = split { store = gstore; env = genv } k in
   let names = sprintf "(%s)" (String.concat ", " (List.map (fun (x, _) -> loc x) ts)) in
   let init =
     sprintf "let init () =\n%s  %s\n" (String.concat "" (List.map (fun (x, e) -> sprintf "  let %s = ref %s in\n" (loc x) e) ts)) names
   in
-  let step = sprintf "let step %s %s emit =\n  %s\n" names (var q) (cmd { c with env = (q, qt) :: c.env } 1 body) in
-  let conv = sprintf "let query_of_value = %s\n\nlet value_of_answer = %s\n" (of_value qt) (to_value at) in
-  String.concat "\n"
-    [ String.concat "\n" (List.rev !decls); init; step; conv;
-      "let run qs =\n  let st = init () and out = ref [] in\n\
-      \  List.iter (fun q -> step st (query_of_value q) (fun a -> out := value_of_answer a :: !out)) qs;\n\
-      \  List.rev !out\n" ]
+  let step =
+    sprintf "let step %s (%s : query) (emit : answer -> unit) =\n  %s\n" names (var q)
+      (cmd { c with env = (q, qt) :: c.env } 1 body)
+  in
+  let conv =
+    sprintf "let query_of_value = %s\n\nlet value_of_answer = %s\n\n\
+             let run qs =\n  let st = init () and out = ref [] in\n\
+             \  List.iter (fun q -> step st (query_of_value q) (fun a -> out := value_of_answer a :: !out)) qs;\n\
+             \  List.rev !out\n" (of_value qt) (to_value at)
+  in
+  (String.concat "\n" [ String.concat "\n" (List.rev !decls); types; init; step ], conv)

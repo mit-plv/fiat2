@@ -1,0 +1,12 @@
+(library
+ (name conv)
+ (flags (:standard -w -a))
+ (libraries generated extracted))
+
+(rule
+ (targets programs.ml provider_registry_source.ml provider_registry_target.ml)
+ (mode promote)
+ (action
+  (progn
+   (run %{exe:../gen/main.exe} conv .)
+   (run ocamlformat --enable-outside-detected-project -i %{targets}))))

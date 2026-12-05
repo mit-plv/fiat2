@@ -1,12 +1,12 @@
 (library
  (name generated)
  (flags (:standard -w -a))
- (libraries rt extracted))
+ (libraries rt))
 
 (rule
- (targets programs.ml provider_registry_source.ml provider_registry_target.ml)
+ (targets provider_registry_source.ml provider_registry_target.ml)
  (mode promote)
  (action
   (progn
-   (run %{exe:../gen/main.exe} .)
+   (run %{exe:../gen/main.exe} programs .)
    (run ocamlformat --enable-outside-detected-project -i %{targets}))))
