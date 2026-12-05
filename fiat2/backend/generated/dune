@@ -6,4 +6,7 @@
 (rule
  (targets programs.ml provider_registry_source.ml provider_registry_target.ml)
  (mode promote)
- (action (run %{exe:../gen/main.exe} .)))
+ (action
+  (progn
+   (run %{exe:../gen/main.exe} .)
+   (run ocamlformat --enable-outside-detected-project -i %{targets}))))
