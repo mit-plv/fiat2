@@ -1,0 +1,306 @@
+(* A typechecked program as an OCaml module: init () makes its tables, and step runs its loop body on one
+   query, passing each answer to emit *)
+
+open Extracted
+
+let sprintf = Printf.sprintf
+
+exception Unsupported of string
+
+let unsupported s = raise (Unsupported s)
+
+(* Each type used as an element or a key has a module Kn, with its map Mn and set Sn *)
+let keys : (type0 * int) list ref = ref []
+
+let decls : string list ref = ref []
+
+let rec ty t =
+  match t with
+  | TInt -> "int"
+  | TBool -> "bool"
+  | TString -> "string"
+  | TUnit -> "unit"
+  | TOption t -> sprintf "(%s) option" (ty t)
+  | TList t -> sprintf "(%s) list" (ty t)
+  | TRecord [] -> "unit"
+  | TRecord [ (_, t) ] -> ty t
+  | TRecord fs -> sprintf "(%s)" (String.concat " * " (List.map (fun (_, t) -> ty t) fs))
+  | TSet t -> set t ^ ".t"
+  | TBag t -> sprintf "int %s.t" (map t)
+  | TDict (_, k, v) -> sprintf "(%s) %s.t" (ty v) (map k)
+
+and key t =
+  match List.assoc_opt t !keys with
+  | Some n -> n
+  | None ->
+      let c = cmp t and tt = ty t in
+      let n = List.length !keys in
+      keys := (t, n) :: !keys;
+      decls := sprintf "module K%d = struct type t = %s let compare = %s end\nmodule M%d = Map.Make (K%d)\nmodule S%d = Set.Make (K%d)\n"
+                 n tt c n n n n :: !decls;
+      n
+
+and map t = sprintf "M%d" (key t)
+
+and set t = sprintf "S%d" (key t)
+
+and cmp t =
+  match t with
+  | TInt -> "Int.compare"
+  | TBool -> "Bool.compare"
+  | TString -> "String.compare"
+  | TUnit -> "(fun () () -> 0)"
+  | TOption t -> sprintf "(Rt.cmp_option %s)" (cmp t)
+  | TList t -> sprintf "(Rt.cmp_list %s)" (cmp t)
+  | TRecord [] -> cmp TUnit
+  | TRecord [ (_, t) ] -> cmp t
+  | TRecord fs ->
+      let n = List.length fs in
+      let vars p = String.concat ", " (List.init n (sprintf "%s%d" p)) in
+      let rec lex i = function
+        | [] -> "0"
+        | [ (_, t) ] -> sprintf "%s a%d b%d" (cmp t) i i
+        | (_, t) :: fs -> sprintf "(match %s a%d b%d with 0 -> %s | c -> c)" (cmp t) i i (lex (i + 1) fs)
+      in
+      sprintf "(fun (%s) (%s) -> %s)" (vars "a") (vars "b") (lex 0 fs)
+  | TSet t -> set t ^ ".compare"
+  | TBag t -> sprintf "(%s.compare Int.compare)" (map t)
+  | TDict (_, k, v) -> sprintf "(%s.compare %s)" (map k) (cmp v)
+
+let eq t a b =
+  match t with
+  | TInt | TBool | TString | TUnit -> sprintf "(%s = %s)" a b
+  | _ -> sprintf "(%s %s %s = 0)" (cmp t) a b
+
+let elem t = match t with TList t | TBag t | TSet t -> t | _ -> unsupported "not a collection"
+
+let fields t = match t with TRecord fs -> fs | _ -> unsupported "not a record"
+
+type ctx = { store : (string * type0) list; env : (string * type0) list }
+
+let type_of c e = match synth c.store c.env e with Success (t, _) -> t | Failure _ -> unsupported "ill-typed"
+
+let var x = "v_" ^ x
+
+let loc x = "s_" ^ x
+
+let atom a =
+  match a with
+  | AInt n -> if n < 0 then sprintf "(%d)" n else string_of_int n
+  | ABool b -> string_of_bool b
+  | AString s -> sprintf "%S" s
+  | ANil _ -> "[]"
+  | ANone _ -> "None"
+  | AEmptyDict (_, Some (k, _)) -> map k ^ ".empty"
+  | AEmptyBag (Some t) -> map t ^ ".empty"
+  | AEmptySet (Some t) -> set t ^ ".empty"
+  | AUnit -> "()"
+  | AEmptyDict (_, None) | AEmptyBag None | AEmptySet None -> unsupported "unannotated empty"
+
+let rec expr c e =
+  match e with
+  | EVar x -> var x
+  | ELoc x -> sprintf "(!%s)" (loc x)
+  | EAtom a -> atom a
+  | EUnop (o, e1) -> unop c o e1
+  | EBinop (o, e1, e2) -> binop c o e1 e2
+  | ETernop (o, e1, e2, e3) -> ternop c o e1 e2 e3
+  | EIf (e1, e2, e3) -> sprintf "(if %s then %s else %s)" (expr c e1) (expr c e2) (expr c e3)
+  | ELet (e1, x, e2) ->
+      sprintf "(let %s = %s in %s)" (var x) (expr c e1) (expr { c with env = (x, type_of c e1) :: c.env } e2)
+  | EFlatmap (tag, e1, x, e2) ->
+      let t = elem (type_of c e1) and r = elem (type_of c e) in
+      let b = expr { c with env = (x, t) :: c.env } e2 in
+      (match tag with
+       | LikeList -> sprintf "(List.concat_map (fun %s -> %s) %s)" (var x) b (expr c e1)
+       | LikeBag ->
+           sprintf "(%s.fold (fun %s n acc -> %s.union (fun _ a b -> Some (a + b)) acc (%s.map (fun k -> k * n) %s)) %s %s.empty)"
+             (map t) (var x) (map r) (map r) b (expr c e1) (map r)
+       | LikeSet -> sprintf "(%s.fold (fun %s acc -> %s.union acc %s) %s %s.empty)" (set t) (var x) (set r) b (expr c e1) (set r))
+  | EFold (e1, e2, x, y, e3) ->
+      if x = y then unsupported "fold binding one name twice";
+      let c' = { c with env = (y, type_of c e2) :: (x, elem (type_of c e1)) :: c.env } in
+      sprintf "(List.fold_left (fun %s %s -> %s) %s (List.rev %s))" (var y) (var x) (expr c' e3) (expr c e2) (expr c e1)
+  | EACFold (ag, e1) ->
+      let m = map (elem (type_of c e1)) in
+      (match ag with
+       | AGSum -> sprintf "(%s.fold (fun v n s -> s + v * n) %s 0)" m (expr c e1)
+       | AGCount -> sprintf "(%s.fold (fun _ n s -> s + n) %s 0)" m (expr c e1))
+  | EACIFold (ag, e1) ->
+      let t = elem (type_of c e1) in
+      (match ag with
+       | AGMin -> sprintf "(%s.min_elt_opt %s)" (set t) (expr c e1)
+       | AGMax -> sprintf "(%s.max_elt_opt %s)" (set t) (expr c e1)
+       | AGUnion | AGIntersect ->
+           let f = match ag with AGUnion -> "union" | _ -> "inter" in
+           sprintf "(match %s.elements %s with [] -> None | a :: l -> Some (List.fold_left %s.%s a l))"
+             (set t) (expr c e1) (set (elem t)) f)
+  | ERecord l ->
+      (match fields (type_of c e) with
+       | [] -> "()"
+       | fs -> sprintf "(%s)" (String.concat ", " (List.map (fun (f, _) -> expr c (List.assoc f l)) fs)))
+  | EAccess (e1, f) ->
+      let fs = fields (type_of c e1) in
+      if List.length fs = 1 then expr c e1
+      else
+        sprintf "(match %s with (%s) -> f)" (expr c e1)
+          (String.concat ", " (List.map (fun (g, _) -> if g = f then "f" else "_") fs))
+  | EOptMatch (e1, e2, x, e3) ->
+      let t = match type_of c e1 with TOption t -> t | _ -> unsupported "not an option" in
+      sprintf "(match %s with None -> %s | Some %s -> %s)" (expr c e1) (expr c e2) (var x)
+        (expr { c with env = (x, t) :: c.env } e3)
+  | ESort (tag, e1) ->
+      let t = elem (type_of c e1) in
+      (match tag with
+       | LikeList -> sprintf "(List.stable_sort %s %s)" (cmp t) (expr c e1)
+       | LikeBag -> sprintf "(List.concat_map (fun (v, n) -> List.init n (fun _ -> v)) (%s.bindings %s))" (map t) (expr c e1)
+       | LikeSet -> sprintf "(%s.elements %s)" (set t) (expr c e1))
+
+and unop c o e1 =
+  let x = expr c e1 and t = type_of c e1 in
+  match o with
+  | ONeg -> sprintf "(- %s)" x
+  | ONot -> sprintf "(not %s)" x
+  | OLength -> sprintf "(List.length %s)" x
+  | OLengthString -> sprintf "(String.length %s)" x
+  | OStringOfInt -> sprintf "(string_of_int %s)" x
+  | OSome -> sprintf "(Some %s)" x
+  | ODictValues ->
+      (match t with
+       | TDict (_, k, v) -> sprintf "(%s.fold (fun _ v b -> %s.update v Rt.incr b) %s %s.empty)" (map k) (map v) x (map v)
+       | _ -> unsupported "not a dict")
+  | OSetOfBag -> sprintf "(%s.fold (fun v _ s -> %s.add v s) %s %s.empty)" (map (elem t)) (set (elem t)) x (set (elem t))
+  | OBagOfList -> sprintf "(List.fold_left (fun b v -> %s.update v Rt.incr b) %s.empty %s)" (map (elem t)) (map (elem t)) x
+  | OSetOfList -> sprintf "(%s.of_list %s)" (set (elem t)) x
+  | OSetSize -> sprintf "(%s.cardinal %s)" (set (elem t)) x
+  | ODictMinKey ->
+      (match t with
+       | TDict (_, k, _) -> sprintf "(Option.map fst (%s.min_binding_opt %s))" (map k) x
+       | _ -> unsupported "not a dict")
+  | OTrigrams -> unsupported "OTrigrams"
+
+and binop c o e1 e2 =
+  let x = expr c e1 and y = expr c e2 in
+  let key () = match type_of c e1 with TDict (_, k, _) -> map k | _ -> unsupported "not a dict" in
+  match o with
+  | OPlus -> sprintf "(%s + %s)" x y
+  | OMinus -> sprintf "(%s - %s)" x y
+  | OTimes -> sprintf "(%s * %s)" x y
+  | ODiv -> sprintf "(Rt.div %s %s)" x y
+  | OMod -> sprintf "(Rt.modulo %s %s)" x y
+  | OAnd -> sprintf "(%s && %s)" x y
+  | OOr -> sprintf "(%s || %s)" x y
+  | OConcat -> sprintf "(%s @ %s)" x y
+  | OConcatString -> sprintf "(%s ^ %s)" x y
+  | OLess -> sprintf "(%s < %s)" x y
+  | OEq -> eq (type_of c e1) x y
+  | OCons -> sprintf "(%s :: %s)" x y
+  | ORange -> sprintf "(Rt.range %s %s)" x y
+  | OBagInsert -> sprintf "(%s.update %s Rt.incr %s)" (map (elem (type_of c e1))) y x
+  | OBagDiff -> sprintf "(%s.merge (fun _ a b -> Rt.diff_count a b) %s %s)" (map (elem (type_of c e1))) x y
+  | OSetInsert -> sprintf "(%s.add %s %s)" (set (elem (type_of c e1))) y x
+  | OSetUnion -> sprintf "(%s.union %s %s)" (set (elem (type_of c e1))) x y
+  | OSetIntersect -> sprintf "(%s.inter %s %s)" (set (elem (type_of c e1))) x y
+  | OSetDiff -> sprintf "(%s.diff %s %s)" (set (elem (type_of c e1))) x y
+  | OSetMem -> sprintf "(%s.mem %s %s)" (set (elem (type_of c e1))) y x
+  | OLookup -> sprintf "(%s.find_opt %s %s)" (key ()) y x
+  | ODelete -> sprintf "(%s.remove %s %s)" (key ()) y x
+  | OStrContains -> unsupported "OStrContains"
+  | OWords -> unsupported "OWords"
+
+and ternop c o e1 e2 e3 =
+  match o, type_of c e1 with
+  | OInsert, TDict (_, k, _) -> sprintf "(%s.add %s %s %s)" (map k) (expr c e2) (expr c e3) (expr c e1)
+  | OSubstring, _ -> unsupported "OSubstring"
+  | ODictRange, _ -> unsupported "ODictRange"
+  | ODictRangeDelete, _ -> unsupported "ODictRangeDelete"
+  | _ -> unsupported "not a dict"
+
+let indent n = String.make (2 * n) ' '
+
+let rec cmd c n k =
+  match k with
+  | CSkip -> "()"
+  | CSeq (k1, k2) -> sprintf "%s;\n%s%s" (cmd c n k1) (indent n) (cmd c n k2)
+  | CLet (e, x, k) ->
+      sprintf "(let %s = %s in\n%s%s)" (var x) (expr c e) (indent n) (cmd { c with env = (x, type_of c e) :: c.env } n k)
+  | CLetMut (e, x, _, _, k) ->
+      sprintf "(let %s = ref %s in\n%s%s)" (loc x) (expr c e) (indent n) (cmd { c with store = (x, type_of c e) :: c.store } n k)
+  | CAssign ("out", EBinop (OCons, e, ELoc "out")) -> sprintf "emit %s" (expr c e)
+  | CAssign ("out", _) -> unsupported "a write to out other than adding an answer"
+  | CAssign (x, e) -> sprintf "%s := %s" (loc x) (expr c e)
+  | CIf (e, k1, k2) ->
+      sprintf "if %s then begin\n%s%s\n%send else begin\n%s%s\n%send" (expr c e) (indent (n + 1)) (cmd c (n + 1) k1)
+        (indent n) (indent (n + 1)) (cmd c (n + 1) k2) (indent n)
+  | CForeach (e, x, k) ->
+      sprintf "List.iter (fun %s ->\n%s%s)\n%s%s" (var x) (indent (n + 1))
+        (cmd { c with env = (x, elem (type_of c e)) :: c.env } (n + 1) k) (indent (n + 1)) (expr c e)
+
+(* Conversions from and to the extracted values, for checking against the interpreter's runs *)
+let rec of_value t =
+  let v = "Extracted.V" in
+  match t with
+  | TInt -> sprintf "(function %sInt n -> n | _ -> assert false)" v
+  | TBool -> sprintf "(function %sBool b -> b | _ -> assert false)" v
+  | TString -> sprintf "(function %sString s -> s | _ -> assert false)" v
+  | TUnit | TRecord [] -> "(fun _ -> ())"
+  | TOption t -> sprintf "(function %sOption o -> Option.map %s o | _ -> assert false)" v (of_value t)
+  | TList t -> sprintf "(function %sList l -> List.map %s l | _ -> assert false)" v (of_value t)
+  | TRecord fs ->
+      let i = List.mapi (fun i (_, t) -> (i, t)) fs in
+      sprintf "(function %sRecord [%s] -> (%s) | _ -> assert false)" v
+        (String.concat "; " (List.map (fun (i, _) -> sprintf "(_, a%d)" i) i))
+        (String.concat ", " (List.map (fun (i, t) -> sprintf "%s a%d" (of_value t) i) i))
+  | TSet t -> sprintf "(function %sSet l -> %s.of_list (List.map %s l) | _ -> assert false)" v (set t) (of_value t)
+  | TBag t ->
+      sprintf "(function %sBag l -> List.fold_left (fun b (v, n) -> %s.add (%s v) n b) %s.empty l | _ -> assert false)"
+        v (map t) (of_value t) (map t)
+  | TDict (_, k, w) ->
+      sprintf "(function %sDict l -> List.fold_left (fun d (k, v) -> %s.add (%s k) (%s v) d) %s.empty l | _ -> assert false)"
+        v (map k) (of_value k) (of_value w) (map k)
+
+let rec to_value t =
+  let v = "Extracted.V" in
+  match t with
+  | TInt -> sprintf "(fun n -> %sInt n)" v
+  | TBool -> sprintf "(fun b -> %sBool b)" v
+  | TString -> sprintf "(fun s -> %sString s)" v
+  | TUnit -> sprintf "(fun () -> %sUnit)" v
+  | TRecord [] -> sprintf "(fun () -> %sRecord [])" v
+  | TOption t -> sprintf "(fun o -> %sOption (Option.map %s o))" v (to_value t)
+  | TList t -> sprintf "(fun l -> %sList (List.map %s l))" v (to_value t)
+  | TRecord fs ->
+      let i = List.mapi (fun i (f, t) -> (i, f, t)) fs in
+      sprintf "(fun (%s) -> %sRecord [%s])" (String.concat ", " (List.map (fun (i, _, _) -> sprintf "a%d" i) i)) v
+        (String.concat "; " (List.map (fun (i, f, t) -> sprintf "(%S, %s a%d)" f (to_value t) i) i))
+  | TSet t -> sprintf "(fun s -> %sSet (List.map %s (%s.elements s)))" v (to_value t) (set t)
+  | TBag t -> sprintf "(fun b -> %sBag (List.map (fun (v, n) -> (%s v, n)) (%s.bindings b)))" v (to_value t) (map t)
+  | TDict (_, k, w) ->
+      sprintf "(fun d -> %sDict (List.map (fun (k, v) -> (%s k, %s v)) (%s.bindings d)))" v (to_value k) (to_value w) (map k)
+
+(* The tables a program declares, around its loop over the queries *)
+let rec split c k =
+  match k with
+  | CLetMut (e, x, _, _, k) ->
+      let ts, q, body = split { c with store = (x, type_of c e) :: c.store } k in
+      ((x, expr c e) :: ts, q, body)
+  | CForeach (EVar "queries", q, body) -> ([], q, (c, body))
+  | _ -> unsupported "not a loop over the queries"
+
+let program (gstore : (string * type0) list) (genv : (string * type0) list) (k : command) : string =
+  keys := [];
+  decls := [];
+  let elem_of x g = match List.assoc_opt x g with Some (TList t) -> t | _ -> unsupported ("no list " ^ x) in
+  let qt = elem_of "queries" genv and at = elem_of "out" gstore in
+  let ts, q, (c, body) = split { store = gstore; env = genv } k in
+  let names = sprintf "(%s)" (String.concat ", " (List.map (fun (x, _) -> loc x) ts)) in
+  let init =
+    sprintf "let init () =\n%s  %s\n" (String.concat "" (List.map (fun (x, e) -> sprintf "  let %s = ref %s in\n" (loc x) e) ts)) names
+  in
+  let step = sprintf "let step %s %s emit =\n  %s\n" names (var q) (cmd { c with env = (q, qt) :: c.env } 1 body) in
+  let conv = sprintf "let query_of_value = %s\n\nlet value_of_answer = %s\n" (of_value qt) (to_value at) in
+  String.concat "\n"
+    [ String.concat "\n" (List.rev !decls); init; step; conv;
+      "let run qs =\n  let st = init () and out = ref [] in\n\
+      \  List.iter (fun q -> step st (query_of_value q) (fun a -> out := value_of_answer a :: !out)) qs;\n\
+      \  List.rev !out\n" ]

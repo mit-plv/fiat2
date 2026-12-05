@@ -1,0 +1,9 @@
+(library
+ (name generated)
+ (flags (:standard -w -a))
+ (libraries rt extracted))
+
+(rule
+ (targets programs.ml provider_registry_source.ml provider_registry_target.ml)
+ (mode promote)
+ (action (run %{exe:../gen/main.exe} .)))

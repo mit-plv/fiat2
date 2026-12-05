@@ -1,0 +1,3 @@
+(library
+ (name extracted)
+ (flags (:standard -w -a)))
