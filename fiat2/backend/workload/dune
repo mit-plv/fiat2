@@ -1,0 +1,9 @@
+(library
+ (name workload)
+ (modules provider_registry)
+ (libraries generated))
+
+(executable
+ (name show)
+ (modules show)
+ (libraries workload generated))
