@@ -1,0 +1,3 @@
+(executable
+ (name bench)
+ (libraries workload generated baseline unix))

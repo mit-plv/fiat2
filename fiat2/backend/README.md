@@ -9,6 +9,8 @@ Compiles the examples' source and compiled programs to OCaml.
 - `conv/`: the generated conversions between each program's queries and answers and the extracted Rocq values, used only for checking.
 - `workload/`: seeded random query streams for each example, with `show` printing one's statistics and whether the source and target answer it alike.
 - `baseline/`: each example's original design, written by hand on the same representations, with the same query and answer types.
+- `bench/`: times each example's source, target and baseline on the same workloads, the setup and the operations separately, doubling the table size until a program exceeds a time limit; writes CSV.
 - `check/`: compares the generated programs' and the baselines' answers with the ones the Rocq examples pin, and on random workloads with the extracted interpreter's runs of the source and the target.
 
 Build with `make` at the root, then `dune build` here, which regenerates, formats and promotes `generated/` and `conv/`; check with `dune exec ./check/check.exe`.
+Time with `dune exec --profile release ./bench/bench.exe -- [options] > out.csv` (`-help` lists them).
