@@ -1,5 +1,6 @@
 (* Random ProviderRegistry workloads: n providers added first, then m operations drawn from a mix. A model of
-   the table lets operations name present keys, except for a fraction that miss. *)
+   the table lets operations name present keys, except for a fraction that miss; half the misses name keys
+   that were removed or renamed away, and so do some adds, so that stale index entries would show. *)
 
 type query = Generated.Provider_registry_source.query
 
@@ -15,23 +16,28 @@ type params = {
   n : int;
   m : int;
   mix : mix;
-  miss : float;  (** the fraction of reads, renames and removes naming an absent key *)
+  miss : float;
+      (** the fraction of reads, renames and removes naming an absent key, and of adds reusing old keys *)
   dup : float;  (** the fraction of adds and renames taking another provider's alias *)
 }
 
 let default = { seed = 0; n = 1000; m = 10000; mix = read_heavy; miss = 0.1; dup = 0.05 }
 
-(* The present providers as (id, alias), in an array for uniform choice *)
-type model = {
-  mutable rows : (string * string) array;
-  mutable size : int;
-  pos : (string, int) Hashtbl.t;
-  owner : (string, string) Hashtbl.t;  (** alias to id *)
-}
+(* Rows as (id, alias) in arrays, for uniform choice *)
+type pool = { mutable rows : (string * string) array; mutable size : int }
+
+let push p r =
+  if p.size = Array.length p.rows then p.rows <- Array.append p.rows (Array.make (max 16 p.size) ("", ""));
+  p.rows.(p.size) <- r;
+  p.size <- p.size + 1
 
 let generate p : query list * query list =
   let rs = Random.State.make [| p.seed |] in
-  let st = { rows = Array.make 16 ("", ""); size = 0; pos = Hashtbl.create 16; owner = Hashtbl.create 16 } in
+  let chance f = Random.State.float rs 1. < f in
+  let choose q = if q.size = 0 then None else Some q.rows.(Random.State.int rs q.size) in
+  (* The present rows, with each id's position in them and each alias's id; and the rows once present *)
+  let live = { rows = [||]; size = 0 } and gone = { rows = [||]; size = 0 } in
+  let pos = Hashtbl.create 16 and owner = Hashtbl.create 16 in
   let fresh = ref 0 in
   (* Shaped like Keycloak's UUID ids, unique by the counter in the last group *)
   let new_id () =
@@ -48,57 +54,56 @@ let generate p : query list * query list =
     incr fresh;
     Printf.sprintf "ACTION_%d" !fresh
   in
-  let add_row id alias =
-    if st.size = Array.length st.rows then st.rows <- Array.append st.rows (Array.make st.size ("", ""));
-    st.rows.(st.size) <- (id, alias);
-    Hashtbl.replace st.pos id st.size;
-    Hashtbl.replace st.owner alias id;
-    st.size <- st.size + 1
+  let insert (id, alias) =
+    Hashtbl.replace pos id live.size;
+    Hashtbl.replace owner alias id;
+    push live (id, alias)
   in
-  let remove_row id =
-    match Hashtbl.find_opt st.pos id with
+  let delete id =
+    match Hashtbl.find_opt pos id with
     | None -> ()
     | Some i ->
-        let _, alias = st.rows.(i) in
-        let last = st.rows.(st.size - 1) in
-        st.rows.(i) <- last;
-        Hashtbl.replace st.pos (fst last) i;
-        Hashtbl.remove st.pos id;
-        Hashtbl.remove st.owner alias;
-        st.size <- st.size - 1
+        let ((_, alias) as r) = live.rows.(i) and last = live.rows.(live.size - 1) in
+        live.rows.(i) <- last;
+        Hashtbl.replace pos (fst last) i;
+        Hashtbl.remove pos id;
+        Hashtbl.remove owner alias;
+        live.size <- live.size - 1;
+        push gone r
   in
-  let some_row () = if st.size = 0 then None else Some st.rows.(Random.State.int rs st.size) in
-  (* A present row, or with probability miss (or if none is present) fresh keys *)
+  (* A present row, or with probability miss (or if none is present) an old or a fresh one *)
   let target () =
-    match some_row () with
-    | Some r when Random.State.float rs 1. >= p.miss -> r
-    | _ -> (new_id (), new_alias ())
+    match choose live with
+    | Some r when not (chance p.miss) -> r
+    | _ -> ( match choose gone with Some r when chance 0.5 -> r | _ -> (new_id (), new_alias ()))
   in
-  let taken () = if Random.State.float rs 1. < p.dup then Option.map snd (some_row ()) else None in
+  let taken () = if chance p.dup then Option.map snd (choose live) else None in
+  (* As the program does: an add succeeds if neither key is present; a rename if no other row has the alias *)
   let add () =
-    let id = new_id () in
-    match taken () with
-    | Some alias -> (alias, id, "Duplicate", "add")
-    | None ->
-        let alias = new_alias () in
-        add_row id alias;
-        (alias, id, "Action " ^ alias, "add")
+    let id, alias =
+      match (taken (), choose gone) with
+      | Some a, _ -> (new_id (), a)
+      | None, Some r when chance p.miss -> r
+      | None, _ -> (new_id (), new_alias ())
+    in
+    if not (Hashtbl.mem pos id || Hashtbl.mem owner alias) then insert (id, alias);
+    (alias, id, "Action " ^ alias, "add")
   in
   let rename () =
     let id, _ = target () in
     let alias = match taken () with Some a -> a | None -> new_alias () in
-    (match Hashtbl.find_opt st.owner alias with
+    (match Hashtbl.find_opt owner alias with
     | Some other when other <> id -> ()
     | _ ->
-        if Hashtbl.mem st.pos id then begin
-          remove_row id;
-          add_row id alias
+        if Hashtbl.mem pos id then begin
+          delete id;
+          insert (id, alias)
         end);
     (alias, id, "", "rename")
   in
   let remove () =
     let id, _ = target () in
-    remove_row id;
+    delete id;
     ("", id, "", "remove")
   in
   let by_id () = ("", fst (target ()), "", "by_id") in
@@ -123,8 +128,8 @@ let generate p : query list * query list =
   in
   let setup =
     List.init p.n (fun _ ->
-        let id = new_id () and alias = new_alias () in
-        add_row id alias;
+        let ((id, alias) as r) = (new_id (), new_alias ()) in
+        insert r;
         (alias, id, "Action " ^ alias, "add"))
   in
   (setup, List.init p.m (fun _ -> pick ()))

@@ -1,6 +1,6 @@
 Require Import fiat2.Language fiat2.Value fiat2.TypeSystem fiat2.constraint.Surface.
 Require Import coqutil.Map.Interface coqutil.Map.SortedListString coqutil.Datatypes.Result.
-Require fiat2.eval.ProviderRegistry fiat2.eval.AreaRegistry fiat2.eval.InformerCache fiat2.eval.EntityRegistry
+Require fiat2.eval.Run fiat2.eval.ProviderRegistry fiat2.eval.AreaRegistry fiat2.eval.InformerCache fiat2.eval.EntityRegistry
   fiat2.eval.WindowStore fiat2.eval.FuzzySearch fiat2.eval.UserSearch fiat2.eval.DelayingQueue
   fiat2.eval.InFlightRequests fiat2.eval.MarkerGrid.
 From Stdlib Require Import List String Extraction ExtrOcamlBasic ExtrOcamlNativeString ExtrOcamlZInt ExtrOcamlNatInt.
@@ -30,4 +30,4 @@ Definition synth (G E : list (string * type)) (e : expr) : result (type * expr) 
   synthesize_expr (map.of_list G) (map.of_list E) e.
 
 Set Extraction Output Directory "backend/extracted".
-Extraction "extracted.ml" examples synth.
+Extraction "extracted.ml" examples synth fiat2.eval.Run.outputs.

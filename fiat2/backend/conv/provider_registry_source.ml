@@ -8,6 +8,16 @@ let query_of_value = function
         (function Extracted.VString s -> s | _ -> assert false) a3 )
   | _ -> assert false
 
+let value_of_query =
+ fun (a0, a1, a2, a3) ->
+  Extracted.VRecord
+    [
+      ("alias", (fun s -> Extracted.VString s) a0);
+      ("id", (fun s -> Extracted.VString s) a1);
+      ("name", (fun s -> Extracted.VString s) a2);
+      ("op", (fun s -> Extracted.VString s) a3);
+    ]
+
 let value_of_answer =
  fun (a0, a1) ->
   Extracted.VRecord

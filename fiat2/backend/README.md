@@ -2,12 +2,12 @@
 
 Compiles the examples' source and compiled programs to OCaml.
 
-- `extracted/`: the OCaml extracted by `src/fiat2/backend/Extract.v` (the syntax, the examples and the typechecker), written by `make` at the root and not committed.
+- `extracted/`: the OCaml extracted by `src/fiat2/backend/Extract.v` (the syntax, the examples, the typechecker and the interpreter), written by `make` at the root and not committed.
 - `gen/`: the code generator, which writes each example's programs and their conversion modules from the extracted ones.
 - `rt/`: the runtime helpers the generated programs call.
 - `generated/`: the generated programs, each only its types, `init` and `step` over native OCaml values.
 - `conv/`: the generated conversions between each program's queries and answers and the extracted Rocq values, used only for checking.
 - `workload/`: seeded random query streams for each example, with `show` printing one's statistics and whether the source and target answer it alike.
-- `check/`: compares the generated programs' answers with the ones the Rocq examples pin.
+- `check/`: compares the generated programs' answers with the ones the Rocq examples pin, and on random workloads with the extracted interpreter's runs of the source and the target.
 
 Build with `make` at the root, then `dune build` here, which regenerates, formats and promotes `generated/` and `conv/`; check with `dune exec ./check/check.exe`.

@@ -306,9 +306,9 @@ let program (gstore : (string * type0) list) (genv : (string * type0) list) (k :
       (cmd { c with env = (q, qt) :: c.env } 1 body)
   in
   let conv =
-    sprintf "let query_of_value = %s\n\nlet value_of_answer = %s\n\n\
+    sprintf "let query_of_value = %s\n\nlet value_of_query = %s\n\nlet value_of_answer = %s\n\n\
              let run qs =\n  let st = init () and out = ref [] in\n\
              \  List.iter (fun q -> step st (query_of_value q) (fun a -> out := value_of_answer a :: !out)) qs;\n\
-             \  List.rev !out\n" (of_value qt) (to_value at)
+             \  List.rev !out\n" (of_value qt) (to_value qt) (to_value at)
   in
   (String.concat "\n" [ String.concat "\n" (List.rev !decls); types; init; step ], conv)
