@@ -5,8 +5,8 @@
      as updating a password) for lookup by id or by alias, and rebuilds the cache as an admin adds, removes or
      renames them. The id is a database primary key, and the alias is meant to be unique too (the admin API
      names required actions by it), but only add checks it, raising an error, so a rename can duplicate it;
-     here both are declared keys, so every write is checked, and an add duplicating an alias answers the
-     original's error message.
+     here both are declared keys, so every write is checked, and an add duplicating either answers the
+     original's error: the alias check's message, or for an id the database's.
    Patterns: unique-key check on insert; unique-key check on update; rejection with a reason; point lookup by a
      unique attribute; update by a unique attribute; delete by a unique attribute; several indexes on one
      table; table replaced by its indexes.
@@ -65,6 +65,7 @@ Definition alias_taken :=
     (EAtom (ABool false)) "_" (EAtom (ABool true)).
 
 Definition alias_exists := EUnop OSome (EAtom (AString "A Required Action Provider with given alias already exists.")).
+Definition duplicate := EUnop OSome (EAtom (AString "Duplicate resource error")).
 
 (* table providers : list {alias: string, id: string, name: string} where unique(id), unique(alias) in
    for q in queries:
@@ -72,6 +73,7 @@ Definition alias_exists := EUnop OSome (EAtom (AString "A Required Action Provid
        'add':
          providers := q{alias, id, name} :: providers
          otherwise if alias_taken then out <- {error: some('A Required Action Provider with given alias already exists.')}
+                   else out <- {error: some('Duplicate resource error')}
        'rename':   providers := [if p.id == q.id then {alias: q.alias, id: p.id, name: p.name} else p | p <- providers]
        'remove':   providers := [p | p <- providers, p.id != q.id]
        'by_id':    out <- {row: fold([p | p <- providers, p.id == q.id], none, (found, p) -> some(p))}
@@ -85,7 +87,7 @@ Definition source : scommand :=
     (SForeach (EVar "queries") "q"
        (SIf (op_is "add")
           (SAssign "providers" (EBinop OCons row_of_query (ELoc "providers"))
-             (SIf alias_taken (emit "error" alias_exists) SSkip))
+             (SIf alias_taken (emit "error" alias_exists) (emit "error" duplicate)))
        (SIf (op_is "rename") (SAssign "providers" (rename (ELoc "providers") None (field "id") (field "alias")) SSkip)
        (SIf (op_is "remove") (SAssign "providers" (remove (ELoc "providers") None (field "id")) SSkip)
        (SIf (op_is "by_id") (emit "row" (the (by_attr "id" (field "id"))))
@@ -146,6 +148,7 @@ Definition alias_taken_t := EOptMatch (EBinop OLookup (idx_at "idx1") (field "al
          if bag(idx0[q.id]) == {||} && bag(idx1[q.alias]) == {||} then
            let r = q{alias, id, name} in idx0, idx1 := idx0[r.id := r], idx1[r.alias := r]
          else if alias_taken then out <- {error: some('A Required Action Provider with given alias already exists.')}
+         else out <- {error: some('Duplicate resource error')}
        'rename':
          if {| s | p <- bag(idx0[q.id]), s <- bag(idx1[q.alias]), s.id != q.id |} == {||} then
            idx0, idx1 :=
@@ -169,7 +172,7 @@ Definition target : command :=
              (CAssign "providers"
                 (ERecord [("idx", ERecord [("idx0", insert_into "idx0" "id");
                                            ("idx1", insert_into "idx1" "alias")])]))
-             (CIf alias_taken_t (emitted "error" alias_exists) CSkip))
+             (CIf alias_taken_t (emitted "error" alias_exists) (emitted "error" duplicate)))
        (dispatch "rename"
           (CIf alias_free
              (CAssign "providers"
@@ -201,8 +204,8 @@ Proof.
     apply tenv_wf_step; try apply tenv_wf_empty; apply type_wf_comp_sound; reflexivity.
 Qed.
 
-(* A run: duplicate ids and aliases are rejected on add and on rename, only a duplicate alias on add with the
-   original's message, as the original checks nothing else; a rename to the alias a row already has
+(* A run: duplicate ids and aliases are rejected on add and on rename, on add with the original's messages,
+   the alias check's first, as the original checks nothing on rename; a rename to the alias a row already has
    is kept, a rename of a missing id changes nothing, and a removed alias can be taken again *)
 Definition q (op id alias name : string) :=
   vrec [("alias", vstr alias); ("id", vstr id); ("name", vstr name); ("op", vstr op)].
@@ -220,7 +223,8 @@ Definition ans := vanswer [("error", vnone); ("row", vnone)].
 Definition row (id alias name : string) := ans "row" (VOption (Some (prov id alias name))).
 
 Definition expected :=
-  [ ans "error" (vsome "A Required Action Provider with given alias already exists."); row "a1" "x" "N1";
+  [ ans "error" (vsome "A Required Action Provider with given alias already exists.");
+    ans "error" (vsome "Duplicate resource error"); row "a1" "x" "N1";
     ans "row" vnone; row "a2" "w" "N2"; ans "row" vnone; row "a3" "x" "N3"; row "a2" "w" "N2" ].
 
 Example source_run : outputs (elab nil source) run_queries = expected.

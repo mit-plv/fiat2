@@ -166,7 +166,9 @@ for q in queries:
   switch q.op:
     'add':
       providers := q{alias, id, name} :: providers
-      otherwise if alias_taken then out <- {error: some('A Required Action Provider with given alias already exists.'), row: none}
+      otherwise
+        if alias_taken then out <- {error: some('A Required Action Provider with given alias already exists.'), row: none}
+        else out <- {error: some('Duplicate resource error'), row: none}
     'rename': providers := [if p.id == q.id then renamed(p) else p | p <- providers]
     'remove': providers := [p | p <- providers, p.id != q.id]
     'by_id': out <- {error: none, row: fold([p | p <- providers, p.id == q.id], none, (found, p) -> some(p))}
@@ -181,7 +183,9 @@ for q in queries:
         idx0, idx1 :=
           idx0[q.id := q{alias, id, name}],
           idx1[q.alias := q{alias, id, name}]
-      else if alias_taken then out <- {error: some('A Required Action Provider with given alias already exists.'), row: none}
+      else
+        if alias_taken then out <- {error: some('A Required Action Provider with given alias already exists.'), row: none}
+        else out <- {error: some('Duplicate resource error'), row: none}
     'rename':
       if {| _pk_scan | p <- bag(idx0[q.id]), _pk_scan <- bag(idx1[q.alias]), _pk_scan.id != q.id |} == {||} then
         idx0, idx1 :=

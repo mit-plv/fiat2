@@ -73,7 +73,7 @@ let step s_providers (v_q : query) (emit : answer -> unit) =
         emit (Some "A Required Action Provider with given alias already exists.", None)
       end
       else begin
-        ()
+        emit (Some "Duplicate resource error", None)
       end
       end
     end
