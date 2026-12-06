@@ -1,5 +1,5 @@
-(* Checks the generated programs: on each example's pinned queries, against the answers its Rocq file pins;
-   and on random workloads, against the extracted interpreter running the source and the target *)
+(* Checks the generated programs and the original designs: on each example's pinned queries, against the
+   answers its Rocq file pins; and on random workloads, against the extracted interpreter running the source *)
 
 let ok = ref true
 
@@ -19,6 +19,20 @@ let workloads : (string * (int -> Extracted.value list)) list =
         List.map Conv.Provider_registry_source.value_of_query (s @ o) );
   ]
 
+(* Each example's original design, run on extracted values *)
+let baselines : (string * (Extracted.value list -> Extracted.value list)) list =
+  let run init step of_v to_v qs =
+    let st = init () and out = ref [] in
+    List.iter (fun q -> step st (of_v q) (fun a -> out := to_v a :: !out)) qs;
+    List.rev !out
+  in
+  let module C = Conv.Provider_registry_source in
+  [
+    ( "provider_registry",
+      run Baseline.Provider_registry.init Baseline.Provider_registry.step C.query_of_value C.value_of_answer
+    );
+  ]
+
 let seeds = List.init 20 (fun i -> i + 1)
 
 let () =
@@ -27,6 +41,8 @@ let () =
       let _, source, target = List.find (fun (n, _, _) -> n = ex.name) Conv.Programs.all in
       report (ex.name ^ " pinned source") (source ex.queries = ex.expected);
       report (ex.name ^ " pinned target") (target ex.queries = ex.expected);
+      let baseline = List.assoc_opt ex.name baselines in
+      Option.iter (fun b -> report (ex.name ^ " pinned baseline") (b ex.queries = ex.expected)) baseline;
       match List.assoc_opt ex.name workloads with
       | None -> ()
       | Some gen ->
@@ -35,7 +51,10 @@ let () =
               (fun seed ->
                 let qs = gen seed in
                 let reference = Extracted.outputs ex.source qs in
-                Extracted.outputs ex.target qs = reference && source qs = reference && target qs = reference)
+                Extracted.outputs ex.target qs = reference
+                && source qs = reference
+                && target qs = reference
+                && Option.fold ~none:true ~some:(fun b -> b qs = reference) baseline)
               seeds
           in
           report (Printf.sprintf "%s random (%d workloads)" ex.name (List.length seeds)) agree)
