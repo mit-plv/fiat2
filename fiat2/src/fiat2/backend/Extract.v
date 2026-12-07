@@ -34,7 +34,9 @@ Definition examples : list example := Eval vm_compute in
     mk "entity_registry" EntityRegistry.Gstore EntityRegistry.Genv EntityRegistry.source
       EntityRegistry.target EntityRegistry.run_queries EntityRegistry.expected;
     mk "window_store" WindowStore.Gstore WindowStore.Genv WindowStore.source
-      WindowStore.target WindowStore.run_queries WindowStore.expected ].
+      WindowStore.target WindowStore.run_queries WindowStore.expected;
+    mk "delaying_queue" DelayingQueue.Gstore DelayingQueue.Genv DelayingQueue.source
+      DelayingQueue.target DelayingQueue.run_queries DelayingQueue.expected ].
 
 Definition synth (G E : list (string * type)) (e : expr) : result (type * expr) :=
   synthesize_expr (map.of_list G) (map.of_list E) e.

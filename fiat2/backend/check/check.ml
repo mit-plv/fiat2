@@ -76,6 +76,15 @@ let workloads : (string * (int -> Extracted.value list)) list =
           W.generate { seed; n = Random.State.int rs 30; m = 200; mix; per_start = 2; per_key = 3; dup = 0.2 }
         in
         List.map Conv.Window_store_source.value_of_query (s @ o) );
+    ( "delaying_queue",
+      fun seed ->
+        let module W = Workload.Delaying_queue in
+        let rs = Random.State.make [| seed |] in
+        let mix = if seed mod 2 = 0 then W.read_heavy else W.write_heavy in
+        let s, o =
+          W.generate { seed; n = Random.State.int rs 30; m = 200; mix; dup = 0.3; now = 0.1 }
+        in
+        List.map Conv.Delaying_queue_source.value_of_query (s @ o) );
   ]
 
 (* Each example's original design, run on extracted values *)
@@ -91,6 +100,7 @@ let baselines : (string * (Extracted.value list -> Extracted.value list)) list =
   let module G = Conv.Marker_grid_source in
   let module E = Conv.Entity_registry_source in
   let module S = Conv.Window_store_source in
+  let module Q = Conv.Delaying_queue_source in
   [
     ( "provider_registry",
       run Baseline.Provider_registry.init Baseline.Provider_registry.step P.query_of_value P.value_of_answer
@@ -104,6 +114,8 @@ let baselines : (string * (Extracted.value list -> Extracted.value list)) list =
       run Baseline.Entity_registry.init Baseline.Entity_registry.step E.query_of_value E.value_of_answer );
     ( "window_store",
       run Baseline.Window_store.init Baseline.Window_store.step S.query_of_value S.value_of_answer );
+    ( "delaying_queue",
+      run Baseline.Delaying_queue.init Baseline.Delaying_queue.step Q.query_of_value Q.value_of_answer );
   ]
 
 let seeds = List.init 20 (fun i -> i + 1)

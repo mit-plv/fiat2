@@ -149,6 +149,19 @@ let examples =
           (float (List.fold_left ( + ) 0 sizes) /. float (max 1 (List.length sizes)))
           (count (( = ) 0) sizes);
         src = tgt );
+    ( "delaying_queue",
+      fun n m seed ->
+        let module W = Workload.Delaying_queue in
+        let setup, o = W.generate { W.default with n; m; seed } in
+        ops (fun (_, _, _, o) -> o) [ "add_after"; "tick" ] o;
+        let qs = setup @ o in
+        let src = answers Generated.Delaying_queue_source.(init, step) qs in
+        let tgt = answers Generated.Delaying_queue_target.(init, step) qs in
+        let sizes = List.map (fun (_, r) -> List.length r) src in
+        Printf.printf "answers %d: averaging %.1f ready, %d with none waiting\n" (List.length src)
+          (float (List.fold_left ( + ) 0 sizes) /. float (max 1 (List.length sizes)))
+          (count (fun (n, _) -> n = None) src);
+        src = tgt );
   ]
 
 let () =

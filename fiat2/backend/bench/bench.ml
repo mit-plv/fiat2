@@ -102,6 +102,19 @@ let examples : (string * (string -> int -> int -> int -> int -> int * (string * 
             ("target", timed Generated.Window_store_target.init Generated.Window_store_target.step setup ops);
             ("baseline", timed Baseline.Window_store.init Baseline.Window_store.step setup ops);
           ] ) );
+    ( "delaying_queue",
+      fun mix _ seed n m ->
+        let module W = Workload.Delaying_queue in
+        let mix = match mix with "read" -> W.read_heavy | "write" -> W.write_heavy | _ -> failwith "mix" in
+        let setup, ops = W.generate { W.default with seed; n; m; mix } in
+        ( 0,
+          [
+            ( "source",
+              timed Generated.Delaying_queue_source.init Generated.Delaying_queue_source.step setup ops );
+            ( "target",
+              timed Generated.Delaying_queue_target.init Generated.Delaying_queue_target.step setup ops );
+            ("baseline", timed Baseline.Delaying_queue.init Baseline.Delaying_queue.step setup ops);
+          ] ) );
   ]
 
 (* A sample: the run repeated on its workload until it has taken batch seconds in all, averaged, with the
