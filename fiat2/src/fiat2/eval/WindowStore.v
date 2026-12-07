@@ -8,12 +8,13 @@
      no constraint on the records, and neither does the example.
    Patterns: range lookup by an attribute; range lookup with a further condition; delete by a range of an
      attribute; table replaced by its indexes.
-   Expected: a range lookup reads the buckets of a ranged index in the range and sorts their records, the one
-     by key filtering them by key first; retention restricts the index to the live start times, a put inserts
-     into the index, and the list is erased. *)
+   Expected: the records are indexed as the original keeps them, by start time and then by key; a range
+     lookup reads the buckets of the inner dictionaries in the range and sorts their records, the one by key
+     reading only the key's bucket in each; retention restricts the index to the live start times, a put
+     inserts into its start time's dictionary, and the list is erased. *)
 
 Require Import fiat2.Language fiat2.Value fiat2.Interpret fiat2.TypeSystem fiat2.TypeSound fiat2.Utils fiat2.Invariant fiat2.constraint.Surface
-  fiat2.index.DictIndex fiat2.FlatmapForms fiat2.pipeline.Pipeline fiat2.pipeline.Selector fiat2.eval.Run.
+  fiat2.index.DictIndex fiat2.index.NestIndex fiat2.FlatmapForms fiat2.pipeline.Pipeline fiat2.pipeline.Selector fiat2.eval.Run.
 Require Import coqutil.Map.Interface coqutil.Map.SortedListString coqutil.Datatypes.Result.
 From Stdlib Require Import String List ZArith.
 Import ListNotations.
@@ -74,7 +75,7 @@ Definition source : scommand :=
 
 Definition annotated :=
   {| program := source;
-     indexes := [("windows", [RangeIdx "start"])] |}.
+     indexes := [("windows", [NestIdx "start" "key"])] |}.
 
 Example selected : select Gstore Genv source = Success annotated.
 Proof. reflexivity. Qed.
@@ -87,33 +88,35 @@ Definition write (i : expr) := CAssign "windows" (ERecord [("idx", ERecord [("id
 
 Definition dispatch (op : string) (c1 c2 : command) := CIf (op_is op) c1 c2.
 
-Definition in_range :=
-  EFlatmap LikeBag (EUnop ODictValues (ETernop ODictRange idx (EUnop OSome (field "from")) (EUnop OSome (field "until")))) "_b" (EVar "_b").
+Definition inner_in_range := EUnop ODictValues (ETernop ODictRange idx (EUnop OSome (field "from")) (EUnop OSome (field "until"))).
+
+Definition in_range := EFlatmap LikeBag inner_in_range "_d" (EFlatmap LikeBag (EUnop ODictValues (EVar "_d")) "_b" (EVar "_b")).
+
+Definition key_in_range :=
+  EFlatmap LikeBag inner_in_range "_d" (EOptMatch (EBinop OLookup (EVar "_d") (field "key")) (EAtom (AEmptyBag None)) "_b" (EVar "_b")).
 
 Definition sorted_t (b : expr) :=
   EFlatmap LikeList
     (ESort LikeBag (flatmap_proj_bag b "w" (ERecord [("k", EAccess (EVar "w") "start"); ("v", EVar "w")]) (Some (TRecord [("k", TInt); ("v", row_ty)]))))
     "p" (EBinop OCons (EAccess (EVar "p") "v") (EAtom (ANil row_t))).
 
-(* let mut windows = {idx0 = range_index(start)} in
+(* let mut windows = {idx0 = nested_index(start, key)} in
    for q in queries:
      switch q.op:
-       'put':       let r = q{key, start, value} in idx0 := idx0[r.start += {|r|}]
+       'put':       let r = q{key, start, value} in idx0 := idx0[r.start := (idx0[r.start] ?? {})[r.key += {|r|}]]
        'fetch_all': out <- [p.v | p <- list({| {k: w.start, v: w} | w <- in_range |})]
-       'fetch':     out <- [p.v | p <- list({| {k: w.start, v: w} | w <- {| w | w <- in_range, w.key == q.key |} |})]
+       'fetch':     out <- [p.v | p <- list({| {k: w.start, v: w} | w <- key_in_range |})]
        'expire':    idx0 := idx0[q.min_live ..)
-   where in_range = {| r | b <- values(idx0[q.from .. q.until)), r <- b |} *)
+   where in_range = {| r | d <- values(idx0[q.from .. q.until)), b <- values(d), r <- b |},
+         key_in_range = {| r | d <- values(idx0[q.from .. q.until)), r <- d[q.key] ?? {||} |} *)
 Definition target : command :=
-  CLetMut (ERecord [("idx", ERecord [("idx0", dict_fold Ranged "start" (EAtom (ANil row_t)))])]) "windows"
-    (Some (TRecord [("idx", TRecord [("idx0", dict_ty Ranged TInt [("key", TString); ("start", TInt); ("value", TString)])])]))
+  CLetMut (ERecord [("idx", ERecord [("idx0", nest_fold "start" "key" (EAtom (ANil row_t)))])]) "windows"
+    (Some (TRecord [("idx", TRecord [("idx0", nest_ty TInt TString [("key", TString); ("start", TInt); ("value", TString)])])]))
     nil
     (CForeach (EVar "queries") "q"
-       (dispatch "put" (write (ELet idx "_acc" (ELet row_of_query "_tup" (dict_body "start" "_tup" "_acc" "_b" None))))
+       (dispatch "put" (write (ELet idx "_acc" (ELet row_of_query "_tup" (nest_body "start" "key"))))
        (dispatch "fetch_all" (CAssign "out" (EBinop OCons (sorted_t in_range) (ELoc "out")))
-       (dispatch "fetch"
-          (CAssign "out"
-             (EBinop OCons (sorted_t (flatmap_filter_bag in_range "w" (EBinop OEq (EAccess (EVar "w") "key") (field "key")) "w" None None))
-                (ELoc "out")))
+       (dispatch "fetch" (CAssign "out" (EBinop OCons (sorted_t key_in_range) (ELoc "out")))
        (dispatch "expire" (write (ETernop ODictRange idx (EUnop OSome (field "min_live")) (EAtom (ANone (Some TInt)))))
           CSkip))))).
 

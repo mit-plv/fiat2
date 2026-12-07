@@ -234,6 +234,14 @@ Definition index_of (dk : dict_kind) (tup acc : string) (body : expr) : option s
           then Some ("tri_index(" ++ x ++ ", " ++ pk ++ ", '" ++ seps ++ "')") else None
       | _, _ => None
       end
+  | ETernop OInsert (EVar a) (EAccess (EVar t) x) (ELet (EOptMatch (EBinop OLookup (EVar a1) (EAccess (EVar t1) x1)) _ _ _) inn inner) =>
+      match add_step inner with
+      | Some (EVar inn1, EAccess (EVar t2) y, EVar t3, SBag) =>
+          if String.eqb a acc && String.eqb a1 acc && String.eqb inn inn1 && String.eqb x x1
+             && forallb (String.eqb tup) [t; t1; t2; t3]
+          then Some ("nested_index(" ++ x ++ ", " ++ y ++ ")") else None
+      | _ => None
+      end
   | _ =>
       match add_step body with
       | Some (EVar a, k, EVar t, SBag) =>

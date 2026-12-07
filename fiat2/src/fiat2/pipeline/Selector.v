@@ -9,7 +9,7 @@ Open Scope bool_scope.
 (* What a read of a table asks of an index *)
 Variant demand :=
   | DEq (ordered : bool) (ks : list string) | DRange (a : string) | DMin (a : string) | DCount (ks : list string)
-  | DNear (ax ay : string) (r : Z) | DSimilar (a seps : string) | DContains (a : string).
+  | DNear (ax ay : string) (r : Z) | DSimilar (a seps : string) | DContains (a : string) | DRangeEq (a b : string).
 
 (* The rows of l satisfying p, as a list, a bag or a set *)
 Definition filter_of (e : expr) : option (collection_tag * expr * string * expr) :=
@@ -34,12 +34,23 @@ Definition pred_demand (ordered : bool) (x : string) (p : expr) : option demand 
   | _, _, _, _ => None
   end.
 
+(* A range on one attribute and an equality on another *)
+Definition range_eq_demand (x : string) (p : expr) : option demand :=
+  match p with
+  | EBinop OAnd p1 p2 =>
+      match range_of x p1, key_eq_of x p2 with
+      | Some (a, _, _), Some ([b], _) => Some (DRangeEq a b)
+      | _, _ => None
+      end
+  | _ => None
+  end.
+
 (* A filter's demand is its condition's, or else its first conjunct's, which SplitAnd separates *)
 Definition filter_demand (tag : collection_tag) (x : string) (p : expr) : option demand :=
   let ordered := match tag with LikeList => true | _ => false end in
-  match pred_demand ordered x p with
-  | Some d => Some d
-  | None => match conj_of p with Some (p1, _) => pred_demand ordered x p1 | None => None end
+  match pred_demand ordered x p, range_eq_demand x p with
+  | Some d, _ | None, Some d => Some d
+  | None, None => match conj_of p with Some (p1, _) => pred_demand ordered x p1 | None => None end
   end.
 
 (* The demand of the node e on a table, if any, and the subterms that may hold more *)
@@ -120,7 +131,10 @@ Definition single (ks : list string) : option string := match ks with [a] => Som
 
 (* The indexes serving the demands ds on a table with the declared keys keys: unique on each key, a list
    index on an attribute some read needs in order, otherwise a bag index, and the index each other demand
-   names; the trigram index is keyed by the first single-attribute key. The order of kinds only names them. *)
+   names; the trigram index is keyed by the first single-attribute key. A range with an equality on a
+   non-key wants a nested index, which also serves the ranges on its outer attribute but not their least
+   value; with an equality on a key it wants a ranged index, the key's unique index serving the equality.
+   The order of kinds only names them. *)
 Definition choices_of (keys : list (list string)) (ds : list demand) : list index_choice :=
   let is_key ks := existsb (names_eqb ks) keys in
   let eq_attrs ordered :=
@@ -137,7 +151,14 @@ Definition choices_of (keys : list (list string)) (ds : list demand) : list inde
                  (flat_map (fun d => match d with DSimilar a seps => [(a, seps)] | DContains a => [(a, ""%string)]
                                                   | _ => [] end) ds) in
   let counts := dedup names_eqb (flat_map (fun d => match d with DCount ks => [ks] | _ => [] end) ds) in
-  let ranges := dedup String.eqb (flat_map (fun d => match d with DRange a | DMin a => [a] | _ => [] end) ds) in
+  let nested := dedup (fun p q => String.eqb (fst p) (fst q) && String.eqb (snd p) (snd q))
+                  (flat_map (fun d => match d with DRangeEq a b => if is_key [b] then [] else [(a, b)] | _ => [] end) ds) in
+  let mins := flat_map (fun d => match d with DMin a => [a] | _ => [] end) ds in
+  let ranges := filter (fun a => existsb (String.eqb a) mins || negb (existsb (fun p => String.eqb a (fst p)) nested))
+                  (dedup String.eqb (flat_map (fun d => match d with
+                                                         | DRange a | DMin a => [a]
+                                                         | DRangeEq a b => if is_key [b] then [a] else []
+                                                         | _ => [] end) ds)) in
   let near := fold_left (fun acc d => match d, acc with
                                       | DNear ax ay r, None => Some (ax, ay, r)
                                       | DNear _ _ r, Some (ax0, ay0, s) => Some (ax0, ay0, Z.max r s)
@@ -145,7 +166,8 @@ Definition choices_of (keys : list (list string)) (ds : list demand) : list inde
   List.map UniqIdx keys ++ List.map ListIdx listed
   ++ (match pk with Some k => List.map (fun '(a, seps) => TriIdx a k seps) texts | None => [] end)
   ++ List.map DictIdx bagged ++ List.map CountIdx counts ++ List.map RangeIdx ranges
-  ++ (match near with Some (ax, ay, r) => [GridIdx ax ay (2 * r)] | None => [] end).
+  ++ (match near with Some (ax, ay, r) => [GridIdx ax ay (2 * r)] | None => [] end)
+  ++ List.map (fun p => NestIdx (fst p) (snd p)) nested.
 
 Section WithMap.
   Context {tenv : map.map string type} {tenv_ok : map.ok tenv}.

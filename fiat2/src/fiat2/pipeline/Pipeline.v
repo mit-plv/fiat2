@@ -1,6 +1,6 @@
 Require Import fiat2.Language fiat2.Interpret fiat2.Value fiat2.TypeSystem fiat2.TypeSound fiat2.Utils
   fiat2.TransfSound fiat2.Invariant fiat2.constraint.Surface fiat2.constraint.GuardRules
-  fiat2.index.IndexInterface fiat2.index.CompoIndex fiat2.index.DictIndex fiat2.index.ListIndex fiat2.index.RangeIndex fiat2.index.TrigramIndex fiat2.index.UniqueIndex fiat2.index.CountIndex fiat2.index.GridIndex fiat2.index.Cleanup
+  fiat2.index.IndexInterface fiat2.index.CompoIndex fiat2.index.DictIndex fiat2.index.ListIndex fiat2.index.RangeIndex fiat2.index.TrigramIndex fiat2.index.UniqueIndex fiat2.index.CountIndex fiat2.index.GridIndex fiat2.index.NestIndex fiat2.index.Cleanup
   fiat2.rules.CollectionTransf fiat2.rules.BoolTransf fiat2.rules.EraseField fiat2.rules.KeyRecord fiat2.rules.OrientEq fiat2.rules.SplitAnd fiat2.rules.FlatmapTransf.
 Require Import coqutil.Map.Interface coqutil.Datatypes.Result.
 From Stdlib Require Import List String ZArith DecimalString DecimalNat FinFun.
@@ -10,7 +10,7 @@ From Stdlib Require Import List String ZArith DecimalString DecimalNat FinFun.
 
 Variant index_choice :=
   DictIdx (attr : string) | ListIdx (attr : string) | RangeIdx (attr : string) | UniqIdx (ks : list string) | TriIdx (attr pk seps : string)
-  | CountIdx (ks : list string) | GridIdx (ax ay : string) (cs : Z).
+  | CountIdx (ks : list string) | GridIdx (ax ay : string) (cs : Z) | NestIdx (a b : string).
 
 Definition index_of (ic : index_choice) : IndexInterface.index :=
   match ic with
@@ -21,6 +21,7 @@ Definition index_of (ic : index_choice) : IndexInterface.index :=
   | TriIdx attr pk seps => tri_idx attr pk seps
   | CountIdx ks => count_idx ks
   | GridIdx ax ay cs => grid_idx ax ay cs
+  | NestIdx a b => nest_idx a b
   end.
 
 Definition tag_of (n : nat) : string := String.append "idx" (NilEmpty.string_of_uint (Nat.to_uint n)).
@@ -40,6 +41,7 @@ Variant rule :=
   | TriLookup | TriContains | TriDelete | TriRead | UniqScan
   | CountLookup | CountRead | CountDelete | CountKeyDelete | CountSub
   | GridRemove | GridUpdate | GridNear | GridRead
+  | NestWrite | NestLookup | NestRange | NestRead
   | CreateIdxs (tbl : string) (ics : list index_choice).
 
 (* Rewrites that never slow a program down, all run in this order after the chosen rules *)
@@ -54,12 +56,12 @@ Definition cleanups : list cleanup :=
 (* Each rule comes after the rules that produce its input, and before the more general rules matching the same term *)
 Definition rule_order : list rule :=
   UniqUpdate :: UniqUpdateWhere :: DictSnoc :: FoldCons
-    :: RangeWrite :: UniqDelete :: UniqCrossDelete :: UniqDeleteWhere :: DictDelete :: DictRemove :: DictUpdate
+    :: RangeWrite :: NestWrite :: UniqDelete :: UniqCrossDelete :: UniqDeleteWhere :: DictDelete :: DictRemove :: DictUpdate
     :: ListDelete :: ListRemove :: TriDelete :: CountDelete :: CountKeyDelete :: CountSub :: GridRemove :: GridUpdate
     :: SwapFlatmapIf :: IfIntoFlatmap :: AnnotateCollection :: PushDownCollection :: TriLookup :: TriContains
-    :: SetFilterBag :: SplitAnd
-    :: CountLookup :: MinKey :: UniqLookup :: DictLookup :: ListLookup :: RangeLookup :: GridNear :: UniqScan
-    :: UniqRead :: DictRead :: ListRead :: CountRead :: TriRead :: GridRead :: nil.
+    :: SetFilterBag :: NestLookup :: SplitAnd
+    :: CountLookup :: MinKey :: UniqLookup :: DictLookup :: ListLookup :: NestRange :: RangeLookup :: GridNear :: UniqScan
+    :: UniqRead :: DictRead :: ListRead :: CountRead :: TriRead :: GridRead :: NestRead :: nil.
 
 (* A program and the indexes chosen for each of its tables *)
 Record anno_program := { program : scommand; indexes : list (string * list index_choice) }.
@@ -167,7 +169,7 @@ Section WithMap.
 
   Lemma idxs_from_ok : forall ics n, Forall (fun '(_, idx) => IndexInterface.ok idx) (idxs_from n ics).
   Proof.
-    induction ics as [ | [ attr | attr | attr | attr | attr pk seps | ks | ax ay cs ] ics IH ]; intros; constructor; try apply IH.
+    induction ics as [ | [ attr | attr | attr | attr | attr pk seps | ks | ax ay cs | a b ] ics IH ]; intros; constructor; try apply IH.
     1: apply dict_idx_ok.
     1: apply list_idx_ok.
     1: apply dict_idx_ok.
@@ -175,6 +177,7 @@ Section WithMap.
     1: apply tri_idx_ok.
     1: apply count_idx_ok.
     1: apply grid_idx_ok.
+    1: apply nest_idx_ok.
   Qed.
 
   Lemma idxs_from_holes : forall ics n, Forall (fun '(_, idx) => @hole idx = "_h") (idxs_from n ics).
@@ -257,6 +260,10 @@ Section WithMap.
     | GridUpdate => fun ictx _ => grid_update_head (rows_served ictx)
     | GridNear => grid_near_rule
     | GridRead => grid_read_rule
+    | NestWrite => fun _ _ => nest_write_head
+    | NestLookup => nest_lookup_rule
+    | NestRange => nest_range_rule
+    | NestRead => nest_read_rule
     | CreateIdxs _ _ | UniqUpdate | UniqUpdateWhere => fun _ _ e => e
     end.
 
@@ -325,7 +332,8 @@ Section WithMap.
       try apply uniq_lookup_rule_sound; try apply split_and_rule_sound;
       try apply uniq_read_rule_sound; try apply tri_lookup_rule_sound; try apply tri_contains_rule_sound; try apply uniq_scan_rule_sound; try apply count_lookup_rule_sound; try apply count_read_rule_sound;
       try apply count_key_delete_rule_sound; try apply grid_near_rule_sound; try apply grid_read_rule_sound; try apply tri_delete_rule_sound;
-      try apply tri_read_rule_sound; apply expr_rule_sound__expr_rule_ictx_sound.
+      try apply tri_read_rule_sound; try apply nest_lookup_rule_sound; try apply nest_range_rule_sound;
+      try apply nest_read_rule_sound; apply expr_rule_sound__expr_rule_ictx_sound.
     1: apply annotate_collection_sound.
     1: apply push_down_collection_sound.
     1: apply set_filter_bag_head_sound.
@@ -341,6 +349,7 @@ Section WithMap.
     1: apply uniq_delete_head_sound.
     1: apply count_delete_head_sound.
     1: apply count_sub_head_sound.
+    1: apply nest_write_head_sound.
   Qed.
 
   Lemma cmd_rule_of_sound : forall r, cmd_rule_ictx_sound (locals := locals) (cmd_rule_of r).

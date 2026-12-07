@@ -111,12 +111,12 @@ for q in queries:
     'expire': windows := [w | w <- windows, !(w.start < q.min_live)]".
   Proof. vm_compute. reflexivity. Qed.
   Example printed_target : print_command ab target =
-"let mut windows = {idx0 = range_index(start)} in
+"let mut windows = {idx0 = nested_index(start, key)} in
 for q in queries:
   switch q.op:
-    'put': idx0 := idx0[q.start += {|q{key, start, value}|}]
-    'fetch_all': out <- [p.v | p <- list({| {k: w.start, v: w} | w <- {| _b' | _b <- values(idx0[q.from .. q.until)), _b' <- _b |} |})]
-    'fetch': out <- [p.v | p <- list({| {k: w.start, v: w} | w <- {| w | w <- {| _b' | _b <- values(idx0[q.from .. q.until)), _b' <- _b |}, w.key == q.key |} |})]
+    'put': idx0 := idx0[q.start := let _in = idx0[q.start] ?? {:} in _in[q.key += {|q{key, start, value}|}]]
+    'fetch_all': out <- [p.v | p <- list({| {k: w.start, v: w} | w <- {| _b' | _d <- values(idx0[q.from .. q.until)), _b <- values(_d), _b' <- _b |} |})]
+    'fetch': out <- [p.v | p <- list({| {k: w.start, v: w} | w <- {| _d' | _d <- values(idx0[q.from .. q.until)), _d' <- _d[q.key] ?? {||} |} |})]
     'expire': idx0 := idx0[q.min_live ..)".
   Proof. vm_compute. reflexivity. Qed.
 End Window.
