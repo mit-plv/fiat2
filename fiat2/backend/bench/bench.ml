@@ -34,6 +34,16 @@ let examples : (string * (string -> int -> int -> int -> (string * run) list)) l
             timed Generated.Provider_registry_target.init Generated.Provider_registry_target.step setup ops );
           ("baseline", timed Baseline.Provider_registry.init Baseline.Provider_registry.step setup ops);
         ] );
+    ( "area_registry",
+      fun mix seed n m ->
+        let module W = Workload.Area_registry in
+        let mix = match mix with "read" -> W.read_heavy | "write" -> W.write_heavy | _ -> failwith "mix" in
+        let setup, ops = W.generate { W.default with seed; n; m; mix } in
+        [
+          ("source", timed Generated.Area_registry_source.init Generated.Area_registry_source.step setup ops);
+          ("target", timed Generated.Area_registry_target.init Generated.Area_registry_target.step setup ops);
+          ("baseline", timed Baseline.Area_registry.init Baseline.Area_registry.step setup ops);
+        ] );
   ]
 
 (* A sample: the run repeated on its workload until it has taken batch seconds in all, averaged, with the

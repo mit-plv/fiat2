@@ -4,7 +4,7 @@
  (libraries generated extracted))
 
 (rule
- (targets programs.ml provider_registry_source.ml provider_registry_target.ml)
+ (targets programs.ml provider_registry_source.ml provider_registry_target.ml area_registry_source.ml area_registry_target.ml)
  (mode promote)
  (action
   (progn

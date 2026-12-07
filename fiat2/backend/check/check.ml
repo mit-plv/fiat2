@@ -17,6 +17,15 @@ let workloads : (string * (int -> Extracted.value list)) list =
         let mix = if seed mod 2 = 0 then W.read_heavy else W.write_heavy in
         let s, o = W.generate { W.default with seed; n = Random.State.int rs 30; m = 200; mix; dup = 0.2 } in
         List.map Conv.Provider_registry_source.value_of_query (s @ o) );
+    ( "area_registry",
+      fun seed ->
+        let module W = Workload.Area_registry in
+        let rs = Random.State.make [| seed |] in
+        let mix = if seed mod 2 = 0 then W.read_heavy else W.write_heavy in
+        let s, o =
+          W.generate { W.default with seed; n = Random.State.int rs 30; m = 200; mix; per_floor = 3; dup = 0.2 }
+        in
+        List.map Conv.Area_registry_source.value_of_query (s @ o) );
   ]
 
 (* Each example's original design, run on extracted values *)
@@ -26,11 +35,12 @@ let baselines : (string * (Extracted.value list -> Extracted.value list)) list =
     List.iter (fun q -> step st (of_v q) (fun a -> out := to_v a :: !out)) qs;
     List.rev !out
   in
-  let module C = Conv.Provider_registry_source in
+  let module P = Conv.Provider_registry_source in
+  let module A = Conv.Area_registry_source in
   [
     ( "provider_registry",
-      run Baseline.Provider_registry.init Baseline.Provider_registry.step C.query_of_value C.value_of_answer
-    );
+      run Baseline.Provider_registry.init Baseline.Provider_registry.step P.query_of_value P.value_of_answer );
+    ("area_registry", run Baseline.Area_registry.init Baseline.Area_registry.step A.query_of_value A.value_of_answer);
   ]
 
 let seeds = List.init 20 (fun i -> i + 1)
