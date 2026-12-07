@@ -4,7 +4,7 @@
  (libraries rt))
 
 (rule
- (targets provider_registry_source.ml provider_registry_target.ml area_registry_source.ml area_registry_target.ml informer_cache_source.ml informer_cache_target.ml marker_grid_source.ml marker_grid_target.ml entity_registry_source.ml entity_registry_target.ml)
+ (targets provider_registry_source.ml provider_registry_target.ml area_registry_source.ml area_registry_target.ml informer_cache_source.ml informer_cache_target.ml marker_grid_source.ml marker_grid_target.ml entity_registry_source.ml entity_registry_target.ml window_store_source.ml window_store_target.ml)
  (mode promote)
  (action
   (progn

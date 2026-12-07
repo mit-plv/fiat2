@@ -90,6 +90,18 @@ let examples : (string * (string -> int -> int -> int -> int -> int * (string * 
               timed Generated.Entity_registry_target.init Generated.Entity_registry_target.step setup ops );
             ("baseline", timed Baseline.Entity_registry.init Baseline.Entity_registry.step setup ops);
           ] ) );
+    ( "window_store",
+      fun mix group seed n m ->
+        let module W = Workload.Window_store in
+        let mix = match mix with "read" -> W.read_heavy | "write" -> W.write_heavy | _ -> failwith "mix" in
+        let per_start = if group > 0 then group else W.default.per_start in
+        let setup, ops = W.generate { W.default with seed; n; m; mix; per_start } in
+        ( per_start,
+          [
+            ("source", timed Generated.Window_store_source.init Generated.Window_store_source.step setup ops);
+            ("target", timed Generated.Window_store_target.init Generated.Window_store_target.step setup ops);
+            ("baseline", timed Baseline.Window_store.init Baseline.Window_store.step setup ops);
+          ] ) );
   ]
 
 (* A sample: the run repeated on its workload until it has taken batch seconds in all, averaged, with the

@@ -136,6 +136,19 @@ let examples =
           (fun (e, i, ids, r) (e', i', ids', r') ->
             e = e' && i = i' && r = r' && S.S0.elements ids = T.S0.elements ids')
           src tgt );
+    ( "window_store",
+      fun n m seed ->
+        let module W = Workload.Window_store in
+        let setup, o = W.generate { W.default with n; m; seed } in
+        ops (fun (_, _, _, o, _, _, _) -> o) [ "put"; "fetch"; "fetch_all"; "expire" ] o;
+        let qs = setup @ o in
+        let src = answers Generated.Window_store_source.(init, step) qs in
+        let tgt = answers Generated.Window_store_target.(init, step) qs in
+        let sizes = List.map List.length src in
+        Printf.printf "answers %d: averaging %.1f records, %d empty\n" (List.length src)
+          (float (List.fold_left ( + ) 0 sizes) /. float (max 1 (List.length sizes)))
+          (count (( = ) 0) sizes);
+        src = tgt );
   ]
 
 let () =

@@ -213,8 +213,11 @@ and ternop c o e1 e2 e3 =
   match o, type_of c e1 with
   | OInsert, TDict (_, k, _) -> sprintf "(%s.add %s %s %s)" (map k) (expr c e2) (expr c e3) (expr c e1)
   | OSubstring, _ -> unsupported "OSubstring"
-  | ODictRange, _ -> unsupported "ODictRange"
-  | ODictRangeDelete, _ -> unsupported "ODictRangeDelete"
+  | ODictRange, TDict (_, k, _) ->
+      sprintf "(Rt.dict_range %s.split %s.add %s %s %s)" (map k) (map k) (expr c e1) (expr c e2) (expr c e3)
+  | ODictRangeDelete, TDict (_, k, _) ->
+      sprintf "(Rt.dict_range_delete %s.split %s.add %s.union %s.empty %s %s %s)" (map k) (map k) (map k) (map k)
+        (expr c e1) (expr c e2) (expr c e3)
   | _ -> unsupported "not a dict"
 
 let indent n = String.make (2 * n) ' '

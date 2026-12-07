@@ -5,4 +5,5 @@ let all =
     ("informer_cache", Informer_cache_source.run, Informer_cache_target.run);
     ("marker_grid", Marker_grid_source.run, Marker_grid_target.run);
     ("entity_registry", Entity_registry_source.run, Entity_registry_target.run);
+    ("window_store", Window_store_source.run, Window_store_target.run);
   ]
