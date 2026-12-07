@@ -45,6 +45,26 @@ let examples =
           (fun (e, ids, r) (e', ids', r') ->
             e = e' && r = r' && S.S0.elements ids = Generated.Area_registry_target.S0.elements ids')
           src tgt );
+    ( "informer_cache",
+      fun n m seed ->
+        let module W = Workload.Informer_cache in
+        let module S = Generated.Informer_cache_source in
+        let setup, o = W.generate { W.default with n; m; seed } in
+        ops (fun (_, _, _, o) -> o) [ "get"; "by_namespace"; "count"; "update"; "delete" ] o;
+        let qs = setup @ o in
+        let src = answers S.(init, step) qs in
+        let tgt = answers Generated.Informer_cache_target.(init, step) qs in
+        let listed = List.filter_map (fun (_, b, _) -> if S.M0.is_empty b then None else Some (S.M0.cardinal b)) src in
+        Printf.printf "answers %d: %d rows found, %d namespaces listed averaging %.1f objects, counts averaging %.1f\n"
+          (List.length src)
+          (count (fun (_, _, r) -> r <> None) src)
+          (List.length listed)
+          (float (List.fold_left ( + ) 0 listed) /. float (max 1 (List.length listed)))
+          (let cs = List.filter_map (fun (c, _, _) -> if c > 0 then Some c else None) src in
+           float (List.fold_left ( + ) 0 cs) /. float (max 1 (List.length cs)));
+        List.for_all2
+          (fun (c, b, r) (c', b', r') -> c = c' && r = r' && S.M0.bindings b = Generated.Informer_cache_target.M0.bindings b')
+          src tgt );
   ]
 
 let () =

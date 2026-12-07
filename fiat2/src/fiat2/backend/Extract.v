@@ -26,7 +26,9 @@ Definition examples : list example := Eval vm_compute in
   [ mk "provider_registry" ProviderRegistry.Gstore ProviderRegistry.Genv ProviderRegistry.source
       ProviderRegistry.target ProviderRegistry.run_queries ProviderRegistry.expected;
     mk "area_registry" AreaRegistry.Gstore AreaRegistry.Genv AreaRegistry.source
-      AreaRegistry.target AreaRegistry.run_queries AreaRegistry.expected ].
+      AreaRegistry.target AreaRegistry.run_queries AreaRegistry.expected;
+    mk "informer_cache" InformerCache.Gstore InformerCache.Genv InformerCache.source
+      InformerCache.target InformerCache.run_queries InformerCache.expected ].
 
 Definition synth (G E : list (string * type)) (e : expr) : result (type * expr) :=
   synthesize_expr (map.of_list G) (map.of_list E) e.

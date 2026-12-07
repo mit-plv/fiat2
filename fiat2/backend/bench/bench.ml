@@ -44,6 +44,16 @@ let examples : (string * (string -> int -> int -> int -> (string * run) list)) l
           ("target", timed Generated.Area_registry_target.init Generated.Area_registry_target.step setup ops);
           ("baseline", timed Baseline.Area_registry.init Baseline.Area_registry.step setup ops);
         ] );
+    ( "informer_cache",
+      fun mix seed n m ->
+        let module W = Workload.Informer_cache in
+        let mix = match mix with "read" -> W.read_heavy | "write" -> W.write_heavy | _ -> failwith "mix" in
+        let setup, ops = W.generate { W.default with seed; n; m; mix } in
+        [
+          ("source", timed Generated.Informer_cache_source.init Generated.Informer_cache_source.step setup ops);
+          ("target", timed Generated.Informer_cache_target.init Generated.Informer_cache_target.step setup ops);
+          ("baseline", timed Baseline.Informer_cache.init Baseline.Informer_cache.step setup ops);
+        ] );
   ]
 
 (* A sample: the run repeated on its workload until it has taken batch seconds in all, averaged, with the
