@@ -19,41 +19,51 @@ let timed init step setup ops : run =
   let t2 = Unix.gettimeofday () in
   (t1 -. t0, t2 -. t1, !answers)
 
-(* Each example's programs on a workload of the given mix, seed, size and length, generated untimed *)
-let examples : (string * (string -> int -> int -> int -> (string * run) list)) list =
+(* Each example's programs on a workload of the given mix, group size (0 for the example's default), seed, size
+   and length, generated untimed, with the group size used: the areas on a floor, the objects in a namespace *)
+let examples : (string * (string -> int -> int -> int -> int -> int * (string * run) list)) list =
   [
     ( "provider_registry",
-      fun mix seed n m ->
+      fun mix _ seed n m ->
         let module W = Workload.Provider_registry in
         let mix = match mix with "read" -> W.read_heavy | "write" -> W.write_heavy | _ -> failwith "mix" in
         let setup, ops = W.generate { W.default with seed; n; m; mix } in
-        [
-          ( "source",
-            timed Generated.Provider_registry_source.init Generated.Provider_registry_source.step setup ops );
-          ( "target",
-            timed Generated.Provider_registry_target.init Generated.Provider_registry_target.step setup ops );
-          ("baseline", timed Baseline.Provider_registry.init Baseline.Provider_registry.step setup ops);
-        ] );
+        ( 0,
+          [
+            ( "source",
+              timed Generated.Provider_registry_source.init Generated.Provider_registry_source.step setup ops
+            );
+            ( "target",
+              timed Generated.Provider_registry_target.init Generated.Provider_registry_target.step setup ops
+            );
+            ("baseline", timed Baseline.Provider_registry.init Baseline.Provider_registry.step setup ops);
+          ] ) );
     ( "area_registry",
-      fun mix seed n m ->
+      fun mix group seed n m ->
         let module W = Workload.Area_registry in
         let mix = match mix with "read" -> W.read_heavy | "write" -> W.write_heavy | _ -> failwith "mix" in
-        let setup, ops = W.generate { W.default with seed; n; m; mix } in
-        [
-          ("source", timed Generated.Area_registry_source.init Generated.Area_registry_source.step setup ops);
-          ("target", timed Generated.Area_registry_target.init Generated.Area_registry_target.step setup ops);
-          ("baseline", timed Baseline.Area_registry.init Baseline.Area_registry.step setup ops);
-        ] );
+        let per_floor = if group > 0 then group else W.default.per_floor in
+        let setup, ops = W.generate { W.default with seed; n; m; mix; per_floor } in
+        ( per_floor,
+          [
+            ("source", timed Generated.Area_registry_source.init Generated.Area_registry_source.step setup ops);
+            ("target", timed Generated.Area_registry_target.init Generated.Area_registry_target.step setup ops);
+            ("baseline", timed Baseline.Area_registry.init Baseline.Area_registry.step setup ops);
+          ] ) );
     ( "informer_cache",
-      fun mix seed n m ->
+      fun mix group seed n m ->
         let module W = Workload.Informer_cache in
         let mix = match mix with "read" -> W.read_heavy | "write" -> W.write_heavy | _ -> failwith "mix" in
-        let setup, ops = W.generate { W.default with seed; n; m; mix } in
-        [
-          ("source", timed Generated.Informer_cache_source.init Generated.Informer_cache_source.step setup ops);
-          ("target", timed Generated.Informer_cache_target.init Generated.Informer_cache_target.step setup ops);
-          ("baseline", timed Baseline.Informer_cache.init Baseline.Informer_cache.step setup ops);
-        ] );
+        let per_ns = if group > 0 then group else W.default.per_ns in
+        let setup, ops = W.generate { W.default with seed; n; m; mix; per_ns } in
+        ( per_ns,
+          [
+            ( "source",
+              timed Generated.Informer_cache_source.init Generated.Informer_cache_source.step setup ops );
+            ( "target",
+              timed Generated.Informer_cache_target.init Generated.Informer_cache_target.step setup ops );
+            ("baseline", timed Baseline.Informer_cache.init Baseline.Informer_cache.step setup ops);
+          ] ) );
   ]
 
 (* A sample: the run repeated on its workload until it has taken batch seconds in all, averaged, with the
@@ -68,9 +78,39 @@ let sample batch (r : run) =
 
 (* Two-sided 95% quantiles of Student's t, by degrees of freedom *)
 let t95 =
-  [| nan; 12.71; 4.303; 3.182; 2.776; 2.571; 2.447; 2.365; 2.306; 2.262; 2.228; 2.201; 2.179; 2.160; 2.145;
-     2.131; 2.120; 2.110; 2.101; 2.093; 2.086; 2.080; 2.074; 2.069; 2.064; 2.060; 2.056; 2.052; 2.048; 2.045;
-     2.042 |]
+  [|
+    nan;
+    12.71;
+    4.303;
+    3.182;
+    2.776;
+    2.571;
+    2.447;
+    2.365;
+    2.306;
+    2.262;
+    2.228;
+    2.201;
+    2.179;
+    2.160;
+    2.145;
+    2.131;
+    2.120;
+    2.110;
+    2.101;
+    2.093;
+    2.086;
+    2.080;
+    2.074;
+    2.069;
+    2.064;
+    2.060;
+    2.056;
+    2.052;
+    2.048;
+    2.045;
+    2.042;
+  |]
 
 (* The mean of the samples and the half-width of its 95% confidence interval *)
 let mean_ci xs =
@@ -97,6 +137,7 @@ let () =
   let example = ref "provider_registry" and mix = ref "read" and seed = ref 1 and m = ref 10000 in
   let n0 = ref 1000 and n_max = ref 1_000_000 and limit = ref 60. and batch = ref 0.01 in
   let rel = ref 0.05 and min_samples = ref 5 and max_samples = ref 30 and budget = ref 60. in
+  let group = ref 0 and only = ref "" in
   Arg.parse
     [
       ("-example", Arg.Set_string example, " example name");
@@ -111,19 +152,26 @@ let () =
       ("-min", Arg.Set_int min_samples, " fewest samples for that test");
       ("-max", Arg.Set_int max_samples, " most samples per program and size");
       ("-budget", Arg.Set_float budget, " seconds per program and size after which sampling stops");
+      ("-group", Arg.Set_int group, " group size, e.g. objects per namespace (default: the example's)");
+      ("-programs", Arg.Set_string only, " the programs to time, comma-separated (default: all)");
     ]
     (fun _ -> ())
     "bench [options]: CSV on stdout, progress on stderr";
-  let programs = List.assoc !example examples in
-  print_endline "example,mix,program,n,m,sample,seed,runs,setup_s,ops_s,answers";
+  let programs = List.assoc !example examples !mix !group in
+  print_endline "example,mix,group,program,n,m,sample,seed,runs,setup_s,ops_s,answers";
   (* The programs still growing *)
-  let active = ref (List.map fst (programs !mix 0 0 0)) and n = ref !n0 in
+  let all = List.map fst (snd (programs 0 0 0)) in
+  let active = ref (if !only = "" then all else String.split_on_char ',' !only) and n = ref !n0 in
+  List.iter (fun p -> if not (List.mem p all) then failwith ("no program " ^ p)) !active;
   while !active <> [] && !n <= !n_max do
     let accs =
-      List.map (fun p -> { name = p; setups = []; opss = []; spent = 0.; over = false; finished = false }) !active
+      List.map
+        (fun p -> { name = p; setups = []; opss = []; spent = 0.; over = false; finished = false })
+        !active
     in
     let i = ref 0 in
     while List.exists (fun a -> not a.finished) accs do
+      let g, runs = programs (!seed + !i) !n !m in
       List.iter
         (fun (p, r) ->
           match List.find_opt (fun a -> a.name = p && not a.finished) accs with
@@ -134,8 +182,8 @@ let () =
               a.spent <- a.spent +. (Unix.gettimeofday () -. t0);
               a.setups <- s :: a.setups;
               a.opss <- o :: a.opss;
-              Printf.printf "%s,%s,%s,%d,%d,%d,%d,%d,%.6g,%.6g,%d\n%!" !example !mix p !n !m !i (!seed + !i) runs
-                s o ans;
+              Printf.printf "%s,%s,%d,%s,%d,%d,%d,%d,%d,%.6g,%.6g,%d\n%!" !example !mix g p !n !m !i
+                (!seed + !i) runs s o ans;
               Printf.eprintf "%s n=%d sample %d: setup %.3gs, ops %.3gs\n%!" p !n !i s o;
               let k = List.length a.setups in
               let tight xs =
@@ -146,7 +194,7 @@ let () =
               a.finished <-
                 a.over || k >= !max_samples || a.spent >= !budget
                 || (k >= !min_samples && tight a.setups && tight a.opss))
-        (programs !mix (!seed + !i) !n !m);
+        runs;
       incr i
     done;
     List.iter
