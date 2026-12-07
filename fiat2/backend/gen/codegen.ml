@@ -187,7 +187,7 @@ and unop c o e1 =
       (match t with
        | TDict (_, k, _) -> sprintf "(Option.map fst (%s.min_binding_opt %s))" (map k) x
        | _ -> unsupported "not a dict")
-  | OTrigrams -> unsupported "OTrigrams"
+  | OTrigrams -> sprintf "(Rt.trigrams %s)" x
 
 and binop c o e1 e2 =
   let x = expr c e1 and y = expr c e2 in
@@ -215,8 +215,8 @@ and binop c o e1 e2 =
   | OSetMem -> sprintf "(%s.mem %s %s)" (set (elem (type_of c e1))) y x
   | OLookup -> sprintf "(%s.find_opt %s %s)" (key ()) y x
   | ODelete -> sprintf "(%s.remove %s %s)" (key ()) y x
-  | OStrContains -> unsupported "OStrContains"
-  | OWords -> unsupported "OWords"
+  | OStrContains -> sprintf "(Rt.contains %s %s)" x y
+  | OWords -> sprintf "(Rt.words %s %s)" x y
 
 and ternop c o e1 e2 e3 =
   match o, type_of c e1 with

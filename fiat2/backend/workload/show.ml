@@ -198,6 +198,20 @@ let examples =
             (a, b, c, d, e, f) = (a', b', c', d', e', f')
             && S.S0.elements ns = Generated.In_flight_requests_target.S0.elements ns')
           src tgt );
+    ( "fuzzy_search",
+      fun n m seed ->
+        let module W = Workload.Fuzzy_search in
+        let module S = Generated.Fuzzy_search_source in
+        let setup, o = W.generate { W.default with n; m; seed } in
+        ops (fun (_, o, _, _) -> o) [ "search"; "save"; "remove" ] o;
+        let qs = setup @ o in
+        let src = answers S.(init, step) qs in
+        let tgt = answers Generated.Fuzzy_search_target.(init, step) qs in
+        let sizes = List.map S.S0.cardinal src in
+        Printf.printf "answers %d: averaging %.1f entries, %d empty\n" (List.length src)
+          (float (List.fold_left ( + ) 0 sizes) /. float (max 1 (List.length sizes)))
+          (count (( = ) 0) sizes);
+        List.for_all2 (fun a b -> S.S0.elements a = Generated.Fuzzy_search_target.S0.elements b) src tgt );
   ]
 
 let () =

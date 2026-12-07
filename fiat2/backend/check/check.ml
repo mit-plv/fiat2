@@ -92,6 +92,15 @@ let workloads : (string * (int -> Extracted.value list)) list =
           W.generate { seed; n = Random.State.int rs 30; m = 200; mix; per_node = 3; miss = 0.2; dup = 0.1 }
         in
         List.map Conv.In_flight_requests_source.value_of_query (s @ o) );
+    ( "fuzzy_search",
+      fun seed ->
+        let module W = Workload.Fuzzy_search in
+        let rs = Random.State.make [| seed |] in
+        let mix = if seed mod 2 = 0 then W.read_heavy else W.write_heavy in
+        let s, o =
+          W.generate { seed; n = Random.State.int rs 30; m = 200; mix; vocab = 20; miss = 0.2; resave = 0.3 }
+        in
+        List.map Conv.Fuzzy_search_source.value_of_query (s @ o) );
   ]
 
 (* Each example's original design, run on extracted values *)
@@ -109,6 +118,7 @@ let baselines : (string * (Extracted.value list -> Extracted.value list)) list =
   let module S = Conv.Window_store_source in
   let module Q = Conv.Delaying_queue_source in
   let module F = Conv.In_flight_requests_source in
+  let module Z = Conv.Fuzzy_search_source in
   [
     ( "provider_registry",
       run Baseline.Provider_registry.init Baseline.Provider_registry.step P.query_of_value P.value_of_answer
@@ -127,6 +137,8 @@ let baselines : (string * (Extracted.value list -> Extracted.value list)) list =
     ( "in_flight_requests",
       run Baseline.In_flight_requests.init Baseline.In_flight_requests.step F.query_of_value F.value_of_answer
     );
+    ( "fuzzy_search",
+      run Baseline.Fuzzy_search.init Baseline.Fuzzy_search.step Z.query_of_value Z.value_of_answer );
   ]
 
 let seeds = List.init 20 (fun i -> i + 1)

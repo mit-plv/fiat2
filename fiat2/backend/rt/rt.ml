@@ -37,4 +37,23 @@ let dict_range_delete split add union empty d lo hi =
   let above = match hi with None -> empty | Some h -> let _, v, r = split h d in (match v with None -> r | Some x -> add h x r) in
   union (fun _ x _ -> Some x) below above
 
+(* The three-character windows of a string, in order *)
+let trigrams s = List.init (max 0 (String.length s - 2)) (fun i -> String.sub s i 3)
+
+(* The maximal runs of characters not in seps *)
+let words seps s =
+  let n = String.length s in
+  let rec go i start acc =
+    if i = n then List.rev (if i > start then String.sub s start (i - start) :: acc else acc)
+    else if String.contains seps s.[i] then go (i + 1) (i + 1) (if i > start then String.sub s start (i - start) :: acc else acc)
+    else go (i + 1) start acc
+  in
+  go 0 0 []
+
+(* Whether p occurs in s *)
+let contains s p =
+  let n = String.length s and k = String.length p in
+  let rec at i = i + k <= n && (String.sub s i k = p || at (i + 1)) in
+  at 0
+
 let range lo hi = List.init (max 0 (hi - lo)) (fun i -> lo + i)

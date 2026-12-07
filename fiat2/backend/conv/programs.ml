@@ -8,4 +8,5 @@ let all =
     ("window_store", Window_store_source.run, Window_store_target.run);
     ("delaying_queue", Delaying_queue_source.run, Delaying_queue_target.run);
     ("in_flight_requests", In_flight_requests_source.run, In_flight_requests_target.run);
+    ("fuzzy_search", Fuzzy_search_source.run, Fuzzy_search_target.run);
   ]
