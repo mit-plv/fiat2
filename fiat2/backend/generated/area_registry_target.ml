@@ -150,7 +150,7 @@ let step s_areas (v_q : query) (emit : answer -> unit) =
               | None -> v__acc
               | Some v__b ->
                   let v__b =
-                    M2.merge (fun _ a b -> Rt.diff_count a b) v__b (M2.update v__tup Rt.incr M2.empty)
+                    M2.fold (fun v k b -> M2.update v (Rt.decr k) b) (M2.update v__tup Rt.incr M2.empty) v__b
                   in
                   if (M2.compare Int.compare) v__b M2.empty = 0 then
                     M1.remove (match v__tup with f, _, _ -> f) v__acc
@@ -234,7 +234,9 @@ let step s_areas (v_q : query) (emit : answer -> unit) =
                     | None -> v__acc
                     | Some v__b ->
                         let v__b =
-                          M2.merge (fun _ a b -> Rt.diff_count a b) v__b (M2.update v__tup Rt.incr M2.empty)
+                          M2.fold
+                            (fun v k b -> M2.update v (Rt.decr k) b)
+                            (M2.update v__tup Rt.incr M2.empty) v__b
                         in
                         if (M2.compare Int.compare) v__b M2.empty = 0 then
                           M1.remove (match v__tup with f, _, _ -> f) v__acc
@@ -318,7 +320,9 @@ let step s_areas (v_q : query) (emit : answer -> unit) =
                     | None -> v__acc
                     | Some v__b ->
                         let v__b =
-                          M2.merge (fun _ a b -> Rt.diff_count a b) v__b (M2.update v__tup Rt.incr M2.empty)
+                          M2.fold
+                            (fun v k b -> M2.update v (Rt.decr k) b)
+                            (M2.update v__tup Rt.incr M2.empty) v__b
                         in
                         if (M2.compare Int.compare) v__b M2.empty = 0 then
                           M1.remove (match v__tup with f, _, _ -> f) v__acc

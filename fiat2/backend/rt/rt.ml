@@ -15,11 +15,8 @@ let rec cmp_list c a b =
 (* Counts of a bag's element *)
 let incr = function None -> Some 1 | Some n -> Some (n + 1)
 
-let diff_count a b =
-  match a, b with
-  | Some n, Some k -> if n > k then Some (n - k) else None
-  | a, None -> a
-  | None, _ -> None
+(* A bag's count of an element less k: the difference of bags, element by element of the second *)
+let decr k = function Some n when n > k -> Some (n - k) | _ -> None
 
 (* Z.div and Z.modulo: rounded towards negative infinity, with x / 0 = 0 and x mod 0 = x *)
 let div a b =

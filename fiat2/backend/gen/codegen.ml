@@ -198,7 +198,7 @@ and binop c o e1 e2 =
   | OCons -> sprintf "(%s :: %s)" x y
   | ORange -> sprintf "(Rt.range %s %s)" x y
   | OBagInsert -> sprintf "(%s.update %s Rt.incr %s)" (map (elem (type_of c e1))) y x
-  | OBagDiff -> sprintf "(%s.merge (fun _ a b -> Rt.diff_count a b) %s %s)" (map (elem (type_of c e1))) x y
+  | OBagDiff -> sprintf "(%s.fold (fun v k b -> %s.update v (Rt.decr k) b) %s %s)" (map (elem (type_of c e1))) (map (elem (type_of c e1))) y x
   | OSetInsert -> sprintf "(%s.add %s %s)" (set (elem (type_of c e1))) y x
   | OSetUnion -> sprintf "(%s.union %s %s)" (set (elem (type_of c e1))) x y
   | OSetIntersect -> sprintf "(%s.inter %s %s)" (set (elem (type_of c e1))) x y
