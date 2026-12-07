@@ -23,21 +23,13 @@ type params = {
 
 let default = { seed = 0; n = 1000; m = 10000; mix = read_heavy; miss = 0.1; dup = 0.05 }
 
-(* Rows as (id, alias) in arrays, for uniform choice *)
-type pool = { mutable rows : (string * string) array; mutable size : int }
-
-let push p r =
-  if p.size = Array.length p.rows then p.rows <- Array.append p.rows (Array.make (max 16 p.size) ("", ""));
-  p.rows.(p.size) <- r;
-  p.size <- p.size + 1
-
 let generate p : query list * query list =
   let rs = Random.State.make [| p.seed |] in
   let chance f = Random.State.float rs 1. < f in
-  let choose q = if q.size = 0 then None else Some q.rows.(Random.State.int rs q.size) in
-  (* The present rows, with each id's position in them and each alias's id; and the rows once present *)
-  let live = { rows = [||]; size = 0 } and gone = { rows = [||]; size = 0 } in
-  let pos = Hashtbl.create 16 and owner = Hashtbl.create 16 in
+  let choose = Pool.choose rs in
+  (* The present rows as (id, alias), by id, with each alias's id; and the rows once present *)
+  let live = Pool.create fst and gone = Pool.create fst in
+  let owner = Hashtbl.create 16 in
   let fresh = ref 0 in
   (* Shaped like Keycloak's UUID ids, unique by the counter in the last group *)
   let new_id () =
@@ -54,22 +46,16 @@ let generate p : query list * query list =
     incr fresh;
     Printf.sprintf "ACTION_%d" !fresh
   in
-  let insert (id, alias) =
-    Hashtbl.replace pos id live.size;
+  let insert ((id, alias) as r) =
     Hashtbl.replace owner alias id;
-    push live (id, alias)
+    Pool.add live r
   in
   let delete id =
-    match Hashtbl.find_opt pos id with
+    match Pool.remove live id with
     | None -> ()
-    | Some i ->
-        let ((_, alias) as r) = live.rows.(i) and last = live.rows.(live.size - 1) in
-        live.rows.(i) <- last;
-        Hashtbl.replace pos (fst last) i;
-        Hashtbl.remove pos id;
+    | Some ((_, alias) as r) ->
         Hashtbl.remove owner alias;
-        live.size <- live.size - 1;
-        push gone r
+        Pool.add gone r
   in
   (* A present row, or with probability miss (or if none is present) an old or a fresh one *)
   let target () =
@@ -86,7 +72,7 @@ let generate p : query list * query list =
       | None, Some r when chance p.miss -> r
       | None, _ -> (new_id (), new_alias ())
     in
-    if not (Hashtbl.mem pos id || Hashtbl.mem owner alias) then insert (id, alias);
+    if not (Pool.mem live id || Hashtbl.mem owner alias) then insert (id, alias);
     (alias, id, "Action " ^ alias, "add")
   in
   let rename () =
@@ -95,7 +81,7 @@ let generate p : query list * query list =
     (match Hashtbl.find_opt owner alias with
     | Some other when other <> id -> ()
     | _ ->
-        if Hashtbl.mem pos id then begin
+        if Pool.mem live id then begin
           delete id;
           insert (id, alias)
         end);
