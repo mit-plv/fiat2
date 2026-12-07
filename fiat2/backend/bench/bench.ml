@@ -1,6 +1,8 @@
 (* Times each example's programs (source, compiled target, original design) on the same random workloads,
-   the setup phase (filling the table) and the operations phase separately, doubling the table size until a
-   run of a program exceeds the time limit. Writes one CSV row per program, size and repetition. *)
+   the setup phase (filling the table) and the operations phase separately. At each table size, it samples
+   each program on workloads of successive seeds until the 95% confidence intervals of both phases' means are
+   within a fraction of the means, or a cap is reached; then it doubles the size, dropping the programs a run
+   of which exceeded the time limit. Writes one CSV row per sample. *)
 
 (* One run of a program on a workload: the seconds its setup and its operations took, and its answer count *)
 type run = unit -> float * float * int
@@ -34,49 +36,108 @@ let examples : (string * (string -> int -> int -> int -> (string * run) list)) l
         ] );
   ]
 
-(* A run repeated until it has taken min_time in all, as an average, with the number of runs *)
-let measure min_time (r : run) =
+(* A sample: the run repeated on its workload until it has taken batch seconds in all, averaged, with the
+   number of runs, so that short runs are not lost in the timer's resolution *)
+let sample batch (r : run) =
   let rec go k s o =
     let s', o', a = r () in
     let s = s +. s' and o = o +. o' in
-    if s +. o >= min_time then (k, s /. float k, o /. float k, a) else go (k + 1) s o
+    if s +. o >= batch then (k, s /. float k, o /. float k, a) else go (k + 1) s o
   in
   go 1 0. 0.
 
+(* Two-sided 95% quantiles of Student's t, by degrees of freedom *)
+let t95 =
+  [| nan; 12.71; 4.303; 3.182; 2.776; 2.571; 2.447; 2.365; 2.306; 2.262; 2.228; 2.201; 2.179; 2.160; 2.145;
+     2.131; 2.120; 2.110; 2.101; 2.093; 2.086; 2.080; 2.074; 2.069; 2.064; 2.060; 2.056; 2.052; 2.048; 2.045;
+     2.042 |]
+
+(* The mean of the samples and the half-width of its 95% confidence interval *)
+let mean_ci xs =
+  let k = List.length xs in
+  let fk = float k in
+  let mean = List.fold_left ( +. ) 0. xs /. fk in
+  if k < 2 then (mean, infinity)
+  else
+    let var = List.fold_left (fun a x -> a +. ((x -. mean) ** 2.)) 0. xs /. (fk -. 1.) in
+    let t = if k - 1 < Array.length t95 then t95.(k - 1) else 1.96 in
+    (mean, t *. sqrt (var /. fk))
+
+(* A program's samples at the current size *)
+type acc = {
+  name : string;
+  mutable setups : float list;
+  mutable opss : float list;
+  mutable spent : float;
+  mutable over : bool;
+  mutable finished : bool;
+}
+
 let () =
   let example = ref "provider_registry" and mix = ref "read" and seed = ref 1 and m = ref 10000 in
-  let n0 = ref 1000 and n_max = ref 1_000_000 and reps = ref 3 and limit = ref 60. and min_time = ref 0.1 in
+  let n0 = ref 1000 and n_max = ref 1_000_000 and limit = ref 60. and batch = ref 0.01 in
+  let rel = ref 0.05 and min_samples = ref 5 and max_samples = ref 30 and budget = ref 60. in
   Arg.parse
     [
       ("-example", Arg.Set_string example, " example name");
       ("-mix", Arg.Set_string mix, " read or write");
-      ("-seed", Arg.Set_int seed, " seed of the first repetition");
+      ("-seed", Arg.Set_int seed, " seed of the first sample at each size");
       ("-m", Arg.Set_int m, " operations after the setup");
       ("-n0", Arg.Set_int n0, " first table size");
       ("-nmax", Arg.Set_int n_max, " largest table size");
-      ("-reps", Arg.Set_int reps, " repetitions, each on its own workload");
       ("-limit", Arg.Set_float limit, " seconds of a run after which a program stops growing");
-      ("-mintime", Arg.Set_float min_time, " seconds a measurement repeats a run for");
+      ("-batch", Arg.Set_float batch, " seconds a sample repeats a short run for");
+      ("-rel", Arg.Set_float rel, " confidence half-width, as a fraction of the mean, at which sampling stops");
+      ("-min", Arg.Set_int min_samples, " fewest samples for that test");
+      ("-max", Arg.Set_int max_samples, " most samples per program and size");
+      ("-budget", Arg.Set_float budget, " seconds per program and size after which sampling stops");
     ]
     (fun _ -> ())
     "bench [options]: CSV on stdout, progress on stderr";
   let programs = List.assoc !example examples in
-  print_endline "example,mix,program,n,m,rep,runs,setup_s,ops_s,answers";
+  print_endline "example,mix,program,n,m,sample,seed,runs,setup_s,ops_s,answers";
   (* The programs still growing *)
   let active = ref (List.map fst (programs !mix 0 0 0)) and n = ref !n0 in
   while !active <> [] && !n <= !n_max do
-    let over = ref [] in
-    for rep = 0 to !reps - 1 do
+    let accs =
+      List.map (fun p -> { name = p; setups = []; opss = []; spent = 0.; over = false; finished = false }) !active
+    in
+    let i = ref 0 in
+    while List.exists (fun a -> not a.finished) accs do
       List.iter
         (fun (p, r) ->
-          if List.mem p !active then begin
-            let k, s, o, a = measure !min_time r in
-            Printf.printf "%s,%s,%s,%d,%d,%d,%d,%.6g,%.6g,%d\n%!" !example !mix p !n !m rep k s o a;
-            Printf.eprintf "%s n=%d rep=%d: setup %.3gs, ops %.3gs\n%!" p !n rep s o;
-            if s +. o > !limit then over := p :: !over
-          end)
-        (programs !mix (!seed + rep) !n !m)
+          match List.find_opt (fun a -> a.name = p && not a.finished) accs with
+          | None -> ()
+          | Some a ->
+              let t0 = Unix.gettimeofday () in
+              let runs, s, o, ans = sample !batch r in
+              a.spent <- a.spent +. (Unix.gettimeofday () -. t0);
+              a.setups <- s :: a.setups;
+              a.opss <- o :: a.opss;
+              Printf.printf "%s,%s,%s,%d,%d,%d,%d,%d,%.6g,%.6g,%d\n%!" !example !mix p !n !m !i (!seed + !i) runs
+                s o ans;
+              Printf.eprintf "%s n=%d sample %d: setup %.3gs, ops %.3gs\n%!" p !n !i s o;
+              let k = List.length a.setups in
+              let tight xs =
+                let mean, h = mean_ci xs in
+                h <= !rel *. mean
+              in
+              a.over <- s +. o > !limit;
+              a.finished <-
+                a.over || k >= !max_samples || a.spent >= !budget
+                || (k >= !min_samples && tight a.setups && tight a.opss))
+        (programs !mix (!seed + !i) !n !m);
+      incr i
     done;
-    active := List.filter (fun p -> not (List.mem p !over)) !active;
+    List.iter
+      (fun a ->
+        let pct xs =
+          let mean, h = mean_ci xs in
+          Printf.sprintf "%.3gs ± %.1f%%" mean (100. *. h /. mean)
+        in
+        Printf.eprintf "== %s n=%d: %d samples, setup %s, ops %s\n%!" a.name !n (List.length a.setups)
+          (pct a.setups) (pct a.opss))
+      accs;
+    active := List.filter (fun p -> not (List.exists (fun a -> a.name = p && a.over) accs)) !active;
     n := 2 * !n
   done
