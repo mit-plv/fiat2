@@ -7,7 +7,9 @@ let answers (init, step) qs =
   List.rev !out
 
 let count f l = List.length (List.filter f l)
-let ops op_of names l = List.iter (fun o -> Printf.printf "%-13s %d\n" o (count (fun q -> op_of q = o) l)) names
+
+let ops op_of names l =
+  List.iter (fun o -> Printf.printf "%-13s %d\n" o (count (fun q -> op_of q = o) l)) names
 
 let examples =
   [
@@ -29,11 +31,18 @@ let examples =
         let module W = Workload.Area_registry in
         let module S = Generated.Area_registry_source in
         let setup, o = W.generate { W.default with n; m; seed } in
-        ops (fun (_, _, _, o) -> o) [ "by_id"; "by_name"; "by_floor"; "create"; "update"; "delete"; "floor_removed" ] o;
+        ops
+          (fun (_, _, _, o) -> o)
+          [ "by_id"; "by_name"; "by_floor"; "create"; "update"; "delete"; "floor_removed" ]
+          o;
         let qs = setup @ o in
         let src = answers S.(init, step) qs in
         let tgt = answers Generated.Area_registry_target.(init, step) qs in
-        let ids = List.filter_map (fun (_, ids, _) -> if S.S0.is_empty ids then None else Some (S.S0.cardinal ids)) src in
+        let ids =
+          List.filter_map
+            (fun (_, ids, _) -> if S.S0.is_empty ids then None else Some (S.S0.cardinal ids))
+            src
+        in
         Printf.printf "answers %d: %d errors, %d rows found, %d floors found averaging %.1f ids, %d empty\n"
           (List.length src)
           (count (fun (e, _, _) -> e <> None) src)
@@ -54,8 +63,11 @@ let examples =
         let qs = setup @ o in
         let src = answers S.(init, step) qs in
         let tgt = answers Generated.Informer_cache_target.(init, step) qs in
-        let listed = List.filter_map (fun (_, b, _) -> if S.M0.is_empty b then None else Some (S.M0.cardinal b)) src in
-        Printf.printf "answers %d: %d rows found, %d namespaces listed averaging %.1f objects, counts averaging %.1f\n"
+        let listed =
+          List.filter_map (fun (_, b, _) -> if S.M0.is_empty b then None else Some (S.M0.cardinal b)) src
+        in
+        Printf.printf
+          "answers %d: %d rows found, %d namespaces listed averaging %.1f objects, counts averaging %.1f\n"
           (List.length src)
           (count (fun (_, _, r) -> r <> None) src)
           (List.length listed)
@@ -63,8 +75,21 @@ let examples =
           (let cs = List.filter_map (fun (c, _, _) -> if c > 0 then Some c else None) src in
            float (List.fold_left ( + ) 0 cs) /. float (max 1 (List.length cs)));
         List.for_all2
-          (fun (c, b, r) (c', b', r') -> c = c' && r = r' && S.M0.bindings b = Generated.Informer_cache_target.M0.bindings b')
+          (fun (c, b, r) (c', b', r') ->
+            c = c' && r = r' && S.M0.bindings b = Generated.Informer_cache_target.M0.bindings b')
           src tgt );
+    ( "marker_grid",
+      fun n m seed ->
+        let module W = Workload.Marker_grid in
+        let module S = Generated.Marker_grid_source in
+        let setup, o = W.generate { W.default with n; m; seed } in
+        ops (fun (_, o, _, _) -> o) [ "near"; "add"; "remove"; "move" ] o;
+        let qs = setup @ o in
+        let src = answers S.(init, step) qs in
+        let tgt = answers Generated.Marker_grid_target.(init, step) qs in
+        Printf.printf "answers %d: %d empty, %d with ties\n" (List.length src) (count S.M0.is_empty src)
+          (count (fun b -> S.M0.cardinal b > 1) src);
+        List.for_all2 (fun b b' -> S.M0.bindings b = Generated.Marker_grid_target.M0.bindings b') src tgt );
   ]
 
 let () =

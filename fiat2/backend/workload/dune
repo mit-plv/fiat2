@@ -1,6 +1,6 @@
 (library
  (name workload)
- (modules pool provider_registry area_registry informer_cache)
+ (modules pool provider_registry area_registry informer_cache marker_grid)
  (libraries generated))
 
 (executable

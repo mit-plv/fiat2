@@ -64,6 +64,18 @@ let examples : (string * (string -> int -> int -> int -> int -> int * (string * 
               timed Generated.Informer_cache_target.init Generated.Informer_cache_target.step setup ops );
             ("baseline", timed Baseline.Informer_cache.init Baseline.Informer_cache.step setup ops);
           ] ) );
+    ( "marker_grid",
+      fun mix group seed n m ->
+        let module W = Workload.Marker_grid in
+        let mix = match mix with "read" -> W.read_heavy | "write" -> W.write_heavy | _ -> failwith "mix" in
+        let per_cell = if group > 0 then group else W.default.per_cell in
+        let setup, ops = W.generate { W.default with seed; n; m; mix; per_cell } in
+        ( per_cell,
+          [
+            ("source", timed Generated.Marker_grid_source.init Generated.Marker_grid_source.step setup ops);
+            ("target", timed Generated.Marker_grid_target.init Generated.Marker_grid_target.step setup ops);
+            ("baseline", timed Baseline.Marker_grid.init Baseline.Marker_grid.step setup ops);
+          ] ) );
   ]
 
 (* A sample: the run repeated on its workload until it has taken batch seconds in all, averaged, with the

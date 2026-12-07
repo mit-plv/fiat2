@@ -23,7 +23,8 @@ let workloads : (string * (int -> Extracted.value list)) list =
         let rs = Random.State.make [| seed |] in
         let mix = if seed mod 2 = 0 then W.read_heavy else W.write_heavy in
         let s, o =
-          W.generate { W.default with seed; n = Random.State.int rs 30; m = 200; mix; per_floor = 3; dup = 0.2 }
+          W.generate
+            { W.default with seed; n = Random.State.int rs 30; m = 200; mix; per_floor = 3; dup = 0.2 }
         in
         List.map Conv.Area_registry_source.value_of_query (s @ o) );
     ( "informer_cache",
@@ -32,9 +33,20 @@ let workloads : (string * (int -> Extracted.value list)) list =
         let rs = Random.State.make [| seed |] in
         let mix = if seed mod 2 = 0 then W.read_heavy else W.write_heavy in
         let s, o =
-          W.generate { W.default with seed; n = Random.State.int rs 30; m = 200; mix; per_ns = 4; moves = 0.2 }
+          W.generate
+            { W.default with seed; n = Random.State.int rs 30; m = 200; mix; per_ns = 4; moves = 0.2 }
         in
         List.map Conv.Informer_cache_source.value_of_query (s @ o) );
+    ( "marker_grid",
+      fun seed ->
+        let module W = Workload.Marker_grid in
+        let rs = Random.State.make [| seed |] in
+        let mix = if seed mod 2 = 0 then W.read_heavy else W.write_heavy in
+        let s, o =
+          W.generate
+            { W.default with seed; n = Random.State.int rs 30; m = 200; mix; per_cell = 3; dup = 0.2 }
+        in
+        List.map Conv.Marker_grid_source.value_of_query (s @ o) );
   ]
 
 (* Each example's original design, run on extracted values *)
@@ -47,12 +59,16 @@ let baselines : (string * (Extracted.value list -> Extracted.value list)) list =
   let module P = Conv.Provider_registry_source in
   let module A = Conv.Area_registry_source in
   let module I = Conv.Informer_cache_source in
+  let module G = Conv.Marker_grid_source in
   [
     ( "provider_registry",
-      run Baseline.Provider_registry.init Baseline.Provider_registry.step P.query_of_value P.value_of_answer );
-    ("area_registry", run Baseline.Area_registry.init Baseline.Area_registry.step A.query_of_value A.value_of_answer);
+      run Baseline.Provider_registry.init Baseline.Provider_registry.step P.query_of_value P.value_of_answer
+    );
+    ( "area_registry",
+      run Baseline.Area_registry.init Baseline.Area_registry.step A.query_of_value A.value_of_answer );
     ( "informer_cache",
       run Baseline.Informer_cache.init Baseline.Informer_cache.step I.query_of_value I.value_of_answer );
+    ("marker_grid", run Baseline.Marker_grid.init Baseline.Marker_grid.step G.query_of_value G.value_of_answer);
   ]
 
 let seeds = List.init 20 (fun i -> i + 1)
