@@ -212,6 +212,22 @@ let examples =
           (float (List.fold_left ( + ) 0 sizes) /. float (max 1 (List.length sizes)))
           (count (( = ) 0) sizes);
         List.for_all2 (fun a b -> S.S0.elements a = Generated.Fuzzy_search_target.S0.elements b) src tgt );
+    ( "user_search",
+      fun n m seed ->
+        let module W = Workload.User_search in
+        let module S = Generated.User_search_source in
+        let setup, o = W.generate { W.default with n; m; seed } in
+        ops (fun (_, _, o, _) -> o) [ "suggest"; "find"; "add"; "remove" ] o;
+        let qs = setup @ o in
+        let src = answers S.(init, step) qs in
+        let tgt = answers Generated.User_search_target.(init, step) qs in
+        let sizes = List.filter_map (fun (r, s) -> if r = None then Some (S.S0.cardinal s) else None) src in
+        Printf.printf "answers %d: %d found, suggestions averaging %.1f users\n" (List.length src)
+          (count (fun (r, _) -> r <> None) src)
+          (float (List.fold_left ( + ) 0 sizes) /. float (max 1 (List.length sizes)));
+        List.for_all2
+          (fun (r, s) (r', s') -> r = r' && S.S0.elements s = Generated.User_search_target.S0.elements s')
+          src tgt );
   ]
 
 let () =

@@ -143,6 +143,17 @@ let examples : (string * (string -> int -> int -> int -> int -> int * (string * 
             ("target", timed Generated.Fuzzy_search_target.init Generated.Fuzzy_search_target.step setup ops);
             ("baseline", timed Baseline.Fuzzy_search.init Baseline.Fuzzy_search.step setup ops);
           ] ) );
+    ( "user_search",
+      fun mix _ seed n m ->
+        let module W = Workload.User_search in
+        let mix = match mix with "read" -> W.read_heavy | "write" -> W.write_heavy | _ -> failwith "mix" in
+        let setup, ops = W.generate { W.default with seed; n; m; mix } in
+        ( 0,
+          [
+            ("source", timed Generated.User_search_source.init Generated.User_search_source.step setup ops);
+            ("target", timed Generated.User_search_target.init Generated.User_search_target.step setup ops);
+            ("baseline", timed Baseline.User_search.init Baseline.User_search.step setup ops);
+          ] ) );
   ]
 
 (* A sample: the run repeated on its workload until it has taken batch seconds in all, averaged, with the

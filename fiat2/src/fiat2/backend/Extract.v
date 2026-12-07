@@ -40,7 +40,9 @@ Definition examples : list example := Eval vm_compute in
     mk "in_flight_requests" InFlightRequests.Gstore InFlightRequests.Genv InFlightRequests.source
       InFlightRequests.target InFlightRequests.run_queries InFlightRequests.expected;
     mk "fuzzy_search" FuzzySearch.Gstore FuzzySearch.Genv FuzzySearch.source
-      FuzzySearch.target FuzzySearch.run_queries FuzzySearch.expected ].
+      FuzzySearch.target FuzzySearch.run_queries FuzzySearch.expected;
+    mk "user_search" UserSearch.Gstore UserSearch.Genv UserSearch.source
+      UserSearch.target UserSearch.run_queries UserSearch.expected ].
 
 Definition synth (G E : list (string * type)) (e : expr) : result (type * expr) :=
   synthesize_expr (map.of_list G) (map.of_list E) e.

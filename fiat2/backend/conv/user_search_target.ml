@@ -1,0 +1,48 @@
+open Generated.User_search_target
+
+let query_of_value = function
+  | Extracted.VRecord [ (_, a0); (_, a1); (_, a2); (_, a3) ] ->
+      ( (function Extracted.VString s -> s | _ -> assert false) a0,
+        (function Extracted.VString s -> s | _ -> assert false) a1,
+        (function Extracted.VString s -> s | _ -> assert false) a2,
+        (function Extracted.VString s -> s | _ -> assert false) a3 )
+  | _ -> assert false
+
+let value_of_query =
+ fun (a0, a1, a2, a3) ->
+  Extracted.VRecord
+    [
+      ("id", (fun s -> Extracted.VString s) a0);
+      ("name", (fun s -> Extracted.VString s) a1);
+      ("op", (fun s -> Extracted.VString s) a2);
+      ("token", (fun s -> Extracted.VString s) a3);
+    ]
+
+let value_of_answer =
+ fun (a0, a1) ->
+  Extracted.VRecord
+    [
+      ( "row",
+        (fun o ->
+          Extracted.VOption
+            (Option.map
+               (fun (a0, a1) ->
+                 Extracted.VRecord
+                   [ ("id", (fun s -> Extracted.VString s) a0); ("name", (fun s -> Extracted.VString s) a1) ])
+               o))
+          a0 );
+      ( "suggested",
+        (fun s ->
+          Extracted.VSet
+            (List.map
+               (fun (a0, a1) ->
+                 Extracted.VRecord
+                   [ ("id", (fun s -> Extracted.VString s) a0); ("name", (fun s -> Extracted.VString s) a1) ])
+               (S0.elements s)))
+          a1 );
+    ]
+
+let run qs =
+  let st = init () and out = ref [] in
+  List.iter (fun q -> step st (query_of_value q) (fun a -> out := value_of_answer a :: !out)) qs;
+  List.rev !out

@@ -1,6 +1,6 @@
 (library
  (name workload)
- (modules pool provider_registry area_registry informer_cache marker_grid entity_registry window_store delaying_queue in_flight_requests fuzzy_search)
+ (modules pool provider_registry area_registry informer_cache marker_grid entity_registry window_store delaying_queue in_flight_requests fuzzy_search user_search)
  (libraries generated))
 
 (executable
