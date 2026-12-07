@@ -47,24 +47,6 @@ end
 module M3 = Map.Make (K3)
 module S3 = Set.Make (K3)
 
-module K4 = struct
-  type t = int M1.t M2.t
-
-  let compare = M2.compare (M1.compare Int.compare)
-end
-
-module M4 = Map.Make (K4)
-module S4 = Set.Make (K4)
-
-module K5 = struct
-  type t = int M1.t
-
-  let compare = M1.compare Int.compare
-end
-
-module M5 = Map.Make (K5)
-module S5 = Set.Make (K5)
-
 type query = int * string * int * string * int * int * string
 type answer = (string * int * string) list
 
@@ -133,24 +115,17 @@ let step s_windows (v_q : query) (emit : answer -> unit) =
                         (M3.map
                            (fun k -> k * n)
                            (M3.update ((match v_w with _, f, _ -> f), v_w) Rt.incr M3.empty)))
-                    (M4.fold
-                       (fun v__d n acc ->
+                    (M0.fold
+                       (fun _ v__d acc ->
                          M1.union
                            (fun _ a b -> Some (a + b))
                            acc
-                           (M1.map
-                              (fun k -> k * n)
-                              (M5.fold
-                                 (fun v__b n acc ->
-                                   M1.union (fun _ a b -> Some (a + b)) acc (M1.map (fun k -> k * n) v__b))
-                                 (M2.fold (fun _ v b -> M5.update v Rt.incr b) v__d M5.empty)
-                                 M1.empty)))
-                       (M0.fold
-                          (fun _ v b -> M4.update v Rt.incr b)
-                          (Rt.dict_range M0.split M0.add !s_windows
-                             (Some (match v_q with f, _, _, _, _, _, _ -> f))
-                             (Some (match v_q with _, _, _, _, _, f, _ -> f)))
-                          M4.empty)
+                           (M2.fold
+                              (fun _ v__b acc -> M1.union (fun _ a b -> Some (a + b)) acc v__b)
+                              v__d M1.empty))
+                       (Rt.dict_range M0.split M0.add !s_windows
+                          (Some (match v_q with f, _, _, _, _, _, _ -> f))
+                          (Some (match v_q with _, _, _, _, _, f, _ -> f)))
                        M1.empty)
                     M3.empty))))
     end
@@ -170,22 +145,17 @@ let step s_windows (v_q : query) (emit : answer -> unit) =
                           (M3.map
                              (fun k -> k * n)
                              (M3.update ((match v_w with _, f, _ -> f), v_w) Rt.incr M3.empty)))
-                      (M4.fold
-                         (fun v__d n acc ->
+                      (M0.fold
+                         (fun _ v__d acc ->
                            M1.union
                              (fun _ a b -> Some (a + b))
                              acc
-                             (M1.map
-                                (fun k -> k * n)
-                                (match M2.find_opt (match v_q with _, f, _, _, _, _, _ -> f) v__d with
-                                | None -> M1.empty
-                                | Some v__b -> v__b)))
-                         (M0.fold
-                            (fun _ v b -> M4.update v Rt.incr b)
-                            (Rt.dict_range M0.split M0.add !s_windows
-                               (Some (match v_q with f, _, _, _, _, _, _ -> f))
-                               (Some (match v_q with _, _, _, _, _, f, _ -> f)))
-                            M4.empty)
+                             (match M2.find_opt (match v_q with _, f, _, _, _, _, _ -> f) v__d with
+                             | None -> M1.empty
+                             | Some v__b -> v__b))
+                         (Rt.dict_range M0.split M0.add !s_windows
+                            (Some (match v_q with f, _, _, _, _, _, _ -> f))
+                            (Some (match v_q with _, _, _, _, _, f, _ -> f)))
                          M1.empty)
                       M3.empty))))
       end

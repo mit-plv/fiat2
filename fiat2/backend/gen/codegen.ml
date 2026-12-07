@@ -114,9 +114,18 @@ let rec expr c e =
       let b = expr { c with env = (x, t) :: c.env } e2 in
       (match tag with
        | LikeList -> sprintf "(List.concat_map (fun %s -> %s) %s)" (var x) b (expr c e1)
-       | LikeBag ->
-           sprintf "(%s.fold (fun %s n acc -> %s.union (fun _ a b -> Some (a + b)) acc (%s.map (fun k -> k * n) %s)) %s %s.empty)"
-             (map t) (var x) (map r) (map r) b (expr c e1) (map r)
+       | LikeBag -> (
+           match e1, type_of c e1 with
+           (* Over a dictionary's values, a fold over its entries, each counting once *)
+           | EUnop (ODictValues, d), _ -> (
+               match type_of c d with
+               | TDict (_, k, _) ->
+                   sprintf "(%s.fold (fun _ %s acc -> %s.union (fun _ a b -> Some (a + b)) acc %s) %s %s.empty)" (map k)
+                     (var x) (map r) b (expr c d) (map r)
+               | _ -> unsupported "not a dict")
+           | _ ->
+               sprintf "(%s.fold (fun %s n acc -> %s.union (fun _ a b -> Some (a + b)) acc (%s.map (fun k -> k * n) %s)) %s %s.empty)"
+                 (map t) (var x) (map r) (map r) b (expr c e1) (map r))
        | LikeSet -> sprintf "(%s.fold (fun %s acc -> %s.union acc %s) %s %s.empty)" (set t) (var x) (set r) b (expr c e1) (set r))
   | EFold (e1, e2, x, y, e3) ->
       if x = y then unsupported "fold binding one name twice";
