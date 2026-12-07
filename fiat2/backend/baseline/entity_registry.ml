@@ -7,7 +7,9 @@
    :1164); removing a config entry removes each of its entities (:2449); removing a device removes each of its
    entities of the device's config entry and detaches the others (:1698); removing an area clears it from each
    of its devices and entities (device_registry.py:4578, entity_registry.py:2507); an area's targets are its
-   entities and the entities with no area of its devices (target.py:289). The indexes skip absent values, which
+   entities and the entities with no area of its devices (target.py:289). A read through an index builds a new
+   list of the entries of its ids, and the caller collects their ids into a new set (entity_registry.py:1108,
+   :1121, device_registry.py:1556). The indexes skip absent values, which
    the original never asks for; a read of them here scans. Labels, disabled entities and the records of deleted
    ones are left out, as in the program. *)
 
@@ -97,6 +99,13 @@ let with_attr s get index v =
   | Some _ -> keys v index
   | None -> M.fold (fun eid r ks -> if get r = None then S.add eid ks else ks) s.data S.empty
 
+(* As get_entries_for_*: a new list of the entries of an index's ids; and their ids, as the callers collect them *)
+let entries s ids = S.fold (fun e l -> M.find e s.data :: l) ids []
+let ids_of rows = List.fold_left (fun ids ((_, _, _, _, eid, _, _) : row) -> S.add eid ids) S.empty rows
+
+let read_attr s get index v =
+  match v with Some _ -> ids_of (entries s (keys v index)) | None -> with_attr s get index v
+
 let area_of ((a, _, _, _, _, _, _) : row) = a
 let entry_of ((_, c, _, _, _, _, _) : row) = c
 let device_of ((_, _, d, _, _, _, _) : row) = d
@@ -156,17 +165,24 @@ let step s ((area, entry, device, device_id, domain, eid, entry_domain, entry_id
         (M.find_opt device s.devices)
   | "by_entity_id" -> emit (answer ?row:(M.find_opt eid s.data) ())
   | "by_triple" -> emit (answer ?id:(T.find_opt (domain, platform, uid) s.by_triple) ())
-  | "by_config_entry" -> emit (answer ~ids:(with_attr s entry_of s.by_entry entry) ())
-  | "by_device" -> emit (answer ~ids:(with_attr s device_of s.by_device device_id) ())
-  | "by_area" -> emit (answer ~ids:(with_attr s area_of s.by_area area) ())
+  | "by_config_entry" -> emit (answer ~ids:(read_attr s entry_of s.by_entry entry) ())
+  | "by_device" -> emit (answer ~ids:(read_attr s device_of s.by_device device_id) ())
+  | "by_area" -> emit (answer ~ids:(read_attr s area_of s.by_area area) ())
   | "target_area" ->
+      let devices =
+        List.fold_left
+          (fun ds (d, _) -> S.add d ds)
+          S.empty
+          (S.fold (fun d l -> (d, M.find d s.devices) :: l) (devices_in s area) [])
+      in
       let through =
         S.fold
           (fun d ids ->
-            S.fold
-              (fun e ids -> if area_of (M.find e s.data) = None then S.add e ids else ids)
-              (keys (Some d) s.by_device) ids)
-          (devices_in s area) S.empty
+            List.fold_left
+              (fun ids ((a, _, _, _, eid, _, _) : row) -> if a = None then S.add eid ids else ids)
+              ids
+              (entries s (keys (Some d) s.by_device)))
+          devices S.empty
       in
-      emit (answer ~ids:(S.union (with_attr s area_of s.by_area area) through) ())
+      emit (answer ~ids:(S.union (read_attr s area_of s.by_area area) through) ())
   | _ -> ()

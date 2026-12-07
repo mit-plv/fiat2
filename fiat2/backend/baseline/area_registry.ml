@@ -2,8 +2,9 @@
    each floor, by the set of its areas' ids (helpers/area_registry.py:169, normalized_name_base_registry.py:48).
    Every write goes through __setitem__ or __delitem__ (registry.py:38, :61), which unindex the old entry,
    refusing a name in use by another area, and index the new one. Removing a floor updates each of its areas
-   (area_registry.py:520). Floorless areas are not indexed; the original never asks for them, and a read of
-   them here scans. *)
+   (area_registry.py:520). A read by floor builds a new list of the floor's areas from its ids, and its caller
+   collects their ids into a new set (area_registry.py:211, target.py:264). Floorless areas are not indexed;
+   the original never asks for them, and a read of them here scans. *)
 
 open Generated.Area_registry_source
 module M = Map.Make (String)
@@ -16,7 +17,8 @@ let init () = { data = M.empty; names = M.empty; floors = M.empty }
 let index s ((floor, id, name) as r) =
   s.names <- M.add name r s.names;
   Option.iter
-    (fun f -> s.floors <- M.add f (S0.add id (Option.value ~default:S0.empty (M.find_opt f s.floors))) s.floors)
+    (fun f ->
+      s.floors <- M.add f (S0.add id (Option.value ~default:S0.empty (M.find_opt f s.floors))) s.floors)
     floor
 
 let unindex s (floor, id, name) =
@@ -65,7 +67,17 @@ let step s ((floor, id, name, op) : query) (emit : answer -> unit) =
   | "by_name" -> emit (None, S0.empty, M.find_opt name s.names)
   | "by_floor" -> (
       match floor with
-      | Some f -> emit (None, Option.value ~default:S0.empty (M.find_opt f s.floors), None)
+      | Some f ->
+          let areas =
+            S0.fold
+              (fun id l -> M.find id s.data :: l)
+              (Option.value ~default:S0.empty (M.find_opt f s.floors))
+              []
+          in
+          emit (None, List.fold_left (fun ids (_, id, _) -> S0.add id ids) S0.empty areas, None)
       | None ->
-          emit (None, M.fold (fun id (fl, _, _) ids -> if fl = None then S0.add id ids else ids) s.data S0.empty, None))
+          emit
+            ( None,
+              M.fold (fun id (fl, _, _) ids -> if fl = None then S0.add id ids else ids) s.data S0.empty,
+              None ))
   | _ -> ()
