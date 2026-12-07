@@ -1,9 +1,3 @@
 (executable
  (name check)
- (modules check)
  (libraries extracted conv workload baseline))
-
-(executable
- (name primitives)
- (modules primitives)
- (libraries rt))
