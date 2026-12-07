@@ -30,7 +30,9 @@ Definition examples : list example := Eval vm_compute in
     mk "informer_cache" InformerCache.Gstore InformerCache.Genv InformerCache.source
       InformerCache.target InformerCache.run_queries InformerCache.expected;
     mk "marker_grid" MarkerGrid.Gstore MarkerGrid.Genv MarkerGrid.source
-      MarkerGrid.target MarkerGrid.run_queries MarkerGrid.expected ].
+      MarkerGrid.target MarkerGrid.run_queries MarkerGrid.expected;
+    mk "entity_registry" EntityRegistry.Gstore EntityRegistry.Genv EntityRegistry.source
+      EntityRegistry.target EntityRegistry.run_queries EntityRegistry.expected ].
 
 Definition synth (G E : list (string * type)) (e : expr) : result (type * expr) :=
   synthesize_expr (map.of_list G) (map.of_list E) e.

@@ -76,6 +76,20 @@ let examples : (string * (string -> int -> int -> int -> int -> int * (string * 
             ("target", timed Generated.Marker_grid_target.init Generated.Marker_grid_target.step setup ops);
             ("baseline", timed Baseline.Marker_grid.init Baseline.Marker_grid.step setup ops);
           ] ) );
+    ( "entity_registry",
+      fun mix group seed n m ->
+        let module W = Workload.Entity_registry in
+        let mix = match mix with "read" -> W.read_heavy | "write" -> W.write_heavy | _ -> failwith "mix" in
+        let per_device = if group > 0 then group else W.default.per_device in
+        let setup, ops = W.generate { W.default with seed; n; m; mix; per_device } in
+        ( per_device,
+          [
+            ( "source",
+              timed Generated.Entity_registry_source.init Generated.Entity_registry_source.step setup ops );
+            ( "target",
+              timed Generated.Entity_registry_target.init Generated.Entity_registry_target.step setup ops );
+            ("baseline", timed Baseline.Entity_registry.init Baseline.Entity_registry.step setup ops);
+          ] ) );
   ]
 
 (* A sample: the run repeated on its workload until it has taken batch seconds in all, averaged, with the

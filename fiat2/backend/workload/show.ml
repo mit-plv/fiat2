@@ -90,6 +90,52 @@ let examples =
         Printf.printf "answers %d: %d empty, %d with ties\n" (List.length src) (count S.M0.is_empty src)
           (count (fun b -> S.M0.cardinal b > 1) src);
         List.for_all2 (fun b b' -> S.M0.bindings b = Generated.Marker_grid_target.M0.bindings b') src tgt );
+    ( "entity_registry",
+      fun n m seed ->
+        let module W = Workload.Entity_registry in
+        let module S = Generated.Entity_registry_source in
+        let module T = Generated.Entity_registry_target in
+        let setup, o = W.generate { W.default with n; m; seed } in
+        let op (_, _, _, _, _, _, _, _, o, _, _) = o in
+        ops op
+          [
+            "by_entity_id";
+            "by_triple";
+            "by_config_entry";
+            "by_device";
+            "by_area";
+            "target_area";
+            "create";
+            "update";
+            "remove";
+            "add_device";
+            "move_device";
+            "device_removed";
+            "area_removed";
+            "add_config_entry";
+            "remove_config_entry";
+          ]
+          o;
+        let qs = setup @ o in
+        let src = answers S.(init, step) qs in
+        let tgt = answers T.(init, step) qs in
+        let sizes =
+          List.filter_map
+            (fun (_, _, ids, _) -> if S.S0.is_empty ids then None else Some (S.S0.cardinal ids))
+            src
+        in
+        Printf.printf "answers %d: %d errors, %d ids, %d rows, %d nonempty id sets averaging %.1f, %d empty\n"
+          (List.length src)
+          (count (fun (e, _, _, _) -> e <> None) src)
+          (count (fun (_, i, _, _) -> i <> None) src)
+          (count (fun (_, _, _, r) -> r <> None) src)
+          (List.length sizes)
+          (float (List.fold_left ( + ) 0 sizes) /. float (max 1 (List.length sizes)))
+          (count (fun (e, i, ids, r) -> e = None && i = None && r = None && S.S0.is_empty ids) src);
+        List.for_all2
+          (fun (e, i, ids, r) (e', i', ids', r') ->
+            e = e' && i = i' && r = r' && S.S0.elements ids = T.S0.elements ids')
+          src tgt );
   ]
 
 let () =

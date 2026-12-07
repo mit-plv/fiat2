@@ -47,6 +47,26 @@ let workloads : (string * (int -> Extracted.value list)) list =
             { W.default with seed; n = Random.State.int rs 30; m = 200; mix; per_cell = 3; dup = 0.2 }
         in
         List.map Conv.Marker_grid_source.value_of_query (s @ o) );
+    ( "entity_registry",
+      fun seed ->
+        let module W = Workload.Entity_registry in
+        let rs = Random.State.make [| seed |] in
+        let mix = if seed mod 2 = 0 then W.read_heavy else W.write_heavy in
+        let s, o =
+          W.generate
+            {
+              W.default with
+              seed;
+              n = Random.State.int rs 30;
+              m = 200;
+              mix;
+              per_device = 2;
+              per_entry = 5;
+              per_area = 2;
+              miss = 0.2;
+            }
+        in
+        List.map Conv.Entity_registry_source.value_of_query (s @ o) );
   ]
 
 (* Each example's original design, run on extracted values *)
@@ -60,6 +80,7 @@ let baselines : (string * (Extracted.value list -> Extracted.value list)) list =
   let module A = Conv.Area_registry_source in
   let module I = Conv.Informer_cache_source in
   let module G = Conv.Marker_grid_source in
+  let module E = Conv.Entity_registry_source in
   [
     ( "provider_registry",
       run Baseline.Provider_registry.init Baseline.Provider_registry.step P.query_of_value P.value_of_answer
@@ -69,6 +90,8 @@ let baselines : (string * (Extracted.value list -> Extracted.value list)) list =
     ( "informer_cache",
       run Baseline.Informer_cache.init Baseline.Informer_cache.step I.query_of_value I.value_of_answer );
     ("marker_grid", run Baseline.Marker_grid.init Baseline.Marker_grid.step G.query_of_value G.value_of_answer);
+    ( "entity_registry",
+      run Baseline.Entity_registry.init Baseline.Entity_registry.step E.query_of_value E.value_of_answer );
   ]
 
 let seeds = List.init 20 (fun i -> i + 1)
