@@ -6,6 +6,7 @@ let create key = { rows = [||]; size = 0; pos = Hashtbl.create 16; key }
 let size p = p.size
 let mem p k = Hashtbl.mem p.pos k
 let find p k = Option.map (fun i -> p.rows.(i)) (Hashtbl.find_opt p.pos k)
+let to_list p = List.init p.size (fun i -> p.rows.(i))
 let choose rs p = if p.size = 0 then None else Some p.rows.(Random.State.int rs p.size)
 
 let add p r =

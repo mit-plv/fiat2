@@ -81,10 +81,17 @@ let workloads : (string * (int -> Extracted.value list)) list =
         let module W = Workload.Delaying_queue in
         let rs = Random.State.make [| seed |] in
         let mix = if seed mod 2 = 0 then W.read_heavy else W.write_heavy in
-        let s, o =
-          W.generate { seed; n = Random.State.int rs 30; m = 200; mix; dup = 0.3; now = 0.1 }
-        in
+        let s, o = W.generate { seed; n = Random.State.int rs 30; m = 200; mix; dup = 0.3; now = 0.1 } in
         List.map Conv.Delaying_queue_source.value_of_query (s @ o) );
+    ( "in_flight_requests",
+      fun seed ->
+        let module W = Workload.In_flight_requests in
+        let rs = Random.State.make [| seed |] in
+        let mix = if seed mod 2 = 0 then W.read_heavy else W.write_heavy in
+        let s, o =
+          W.generate { seed; n = Random.State.int rs 30; m = 200; mix; per_node = 3; miss = 0.2; dup = 0.1 }
+        in
+        List.map Conv.In_flight_requests_source.value_of_query (s @ o) );
   ]
 
 (* Each example's original design, run on extracted values *)
@@ -101,6 +108,7 @@ let baselines : (string * (Extracted.value list -> Extracted.value list)) list =
   let module E = Conv.Entity_registry_source in
   let module S = Conv.Window_store_source in
   let module Q = Conv.Delaying_queue_source in
+  let module F = Conv.In_flight_requests_source in
   [
     ( "provider_registry",
       run Baseline.Provider_registry.init Baseline.Provider_registry.step P.query_of_value P.value_of_answer
@@ -116,6 +124,9 @@ let baselines : (string * (Extracted.value list -> Extracted.value list)) list =
       run Baseline.Window_store.init Baseline.Window_store.step S.query_of_value S.value_of_answer );
     ( "delaying_queue",
       run Baseline.Delaying_queue.init Baseline.Delaying_queue.step Q.query_of_value Q.value_of_answer );
+    ( "in_flight_requests",
+      run Baseline.In_flight_requests.init Baseline.In_flight_requests.step F.query_of_value F.value_of_answer
+    );
   ]
 
 let seeds = List.init 20 (fun i -> i + 1)

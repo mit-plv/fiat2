@@ -162,6 +162,42 @@ let examples =
           (float (List.fold_left ( + ) 0 sizes) /. float (max 1 (List.length sizes)))
           (count (fun (n, _) -> n = None) src);
         src = tgt );
+    ( "in_flight_requests",
+      fun n m seed ->
+        let module W = Workload.In_flight_requests in
+        let module S = Generated.In_flight_requests_source in
+        let setup, o = W.generate { W.default with n; m; seed } in
+        ops
+          (fun (_, _, _, o, _) -> o)
+          [
+            "add";
+            "complete_next";
+            "complete_last_sent";
+            "last_sent";
+            "clear_all";
+            "count_node";
+            "count";
+            "can_send_more";
+            "timed_out";
+          ]
+          o;
+        let qs = setup @ o in
+        let src = answers S.(init, step) qs in
+        let tgt = answers Generated.In_flight_requests_target.(init, step) qs in
+        let nodes =
+          List.filter_map
+            (fun (_, _, _, _, _, ns, _) -> if S.S0.is_empty ns then None else Some (S.S0.cardinal ns))
+            src
+        in
+        Printf.printf "answers %d: %d errors, %d timeout reads with nodes, averaging %.1f\n" (List.length src)
+          (count (fun (_, _, _, e, _, _, _) -> e <> None) src)
+          (List.length nodes)
+          (float (List.fold_left ( + ) 0 nodes) /. float (max 1 (List.length nodes)));
+        List.for_all2
+          (fun (a, b, c, d, e, ns, f) (a', b', c', d', e', ns', f') ->
+            (a, b, c, d, e, f) = (a', b', c', d', e', f')
+            && S.S0.elements ns = Generated.In_flight_requests_target.S0.elements ns')
+          src tgt );
   ]
 
 let () =

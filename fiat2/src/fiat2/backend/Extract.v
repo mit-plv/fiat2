@@ -36,7 +36,9 @@ Definition examples : list example := Eval vm_compute in
     mk "window_store" WindowStore.Gstore WindowStore.Genv WindowStore.source
       WindowStore.target WindowStore.run_queries WindowStore.expected;
     mk "delaying_queue" DelayingQueue.Gstore DelayingQueue.Genv DelayingQueue.source
-      DelayingQueue.target DelayingQueue.run_queries DelayingQueue.expected ].
+      DelayingQueue.target DelayingQueue.run_queries DelayingQueue.expected;
+    mk "in_flight_requests" InFlightRequests.Gstore InFlightRequests.Genv InFlightRequests.source
+      InFlightRequests.target InFlightRequests.run_queries InFlightRequests.expected ].
 
 Definition synth (G E : list (string * type)) (e : expr) : result (type * expr) :=
   synthesize_expr (map.of_list G) (map.of_list E) e.

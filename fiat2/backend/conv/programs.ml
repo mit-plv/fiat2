@@ -7,4 +7,5 @@ let all =
     ("entity_registry", Entity_registry_source.run, Entity_registry_target.run);
     ("window_store", Window_store_source.run, Window_store_target.run);
     ("delaying_queue", Delaying_queue_source.run, Delaying_queue_target.run);
+    ("in_flight_requests", In_flight_requests_source.run, In_flight_requests_target.run);
   ]

@@ -115,6 +115,22 @@ let examples : (string * (string -> int -> int -> int -> int -> int * (string * 
               timed Generated.Delaying_queue_target.init Generated.Delaying_queue_target.step setup ops );
             ("baseline", timed Baseline.Delaying_queue.init Baseline.Delaying_queue.step setup ops);
           ] ) );
+    ( "in_flight_requests",
+      fun mix group seed n m ->
+        let module W = Workload.In_flight_requests in
+        let mix = match mix with "read" -> W.read_heavy | "write" -> W.write_heavy | _ -> failwith "mix" in
+        let per_node = if group > 0 then group else W.default.per_node in
+        let setup, ops = W.generate { W.default with seed; n; m; mix; per_node } in
+        ( per_node,
+          [
+            ( "source",
+              timed Generated.In_flight_requests_source.init Generated.In_flight_requests_source.step setup
+                ops );
+            ( "target",
+              timed Generated.In_flight_requests_target.init Generated.In_flight_requests_target.step setup
+                ops );
+            ("baseline", timed Baseline.In_flight_requests.init Baseline.In_flight_requests.step setup ops);
+          ] ) );
   ]
 
 (* A sample: the run repeated on its workload until it has taken batch seconds in all, averaged, with the
