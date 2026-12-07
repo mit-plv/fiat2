@@ -160,43 +160,36 @@ let step s_areas (v_q : query) (emit : answer -> unit) =
       begin if (match v_q with _, _, _, f -> f) = "update" then
         begin if
           (M2.compare Int.compare)
-            (M2.fold
-               (fun v_a n acc ->
+            (List.fold_left
+               (fun acc v_a ->
                  M2.union
                    (fun _ a b -> Some (a + b))
                    acc
-                   (M2.map
-                      (fun k -> k * n)
-                      (M2.fold
-                         (fun v__pk_scan n acc ->
-                           M2.union
-                             (fun _ a b -> Some (a + b))
-                             acc
-                             (M2.map
-                                (fun k -> k * n)
-                                (if
-                                   not
-                                     ((match v__pk_scan with _, f, _ -> f)
-                                     = match v_q with _, f, _, _ -> f)
-                                 then M2.update v__pk_scan Rt.incr M2.empty
-                                 else M2.empty)))
-                         (match
-                            M0.find_opt
-                              (match
-                                 ( (match v_q with f, _, _, _ -> f),
-                                   (match v_a with _, f, _ -> f),
-                                   match v_q with _, _, f, _ -> f )
-                               with
-                              | _, _, f -> f)
-                              (match !s_areas with _, f, _ -> f)
-                          with
-                         | None -> M2.empty
-                         | Some v__r -> M2.update v__r Rt.incr M2.empty)
-                         M2.empty)))
+                   (List.fold_left
+                      (fun acc v__pk_scan ->
+                        M2.union
+                          (fun _ a b -> Some (a + b))
+                          acc
+                          (if not ((match v__pk_scan with _, f, _ -> f) = match v_q with _, f, _, _ -> f)
+                           then M2.update v__pk_scan Rt.incr M2.empty
+                           else M2.empty))
+                      M2.empty
+                      (match
+                         M0.find_opt
+                           (match
+                              ( (match v_q with f, _, _, _ -> f),
+                                (match v_a with _, f, _ -> f),
+                                match v_q with _, _, f, _ -> f )
+                            with
+                           | _, _, f -> f)
+                           (match !s_areas with _, f, _ -> f)
+                       with
+                      | None -> []
+                      | Some v__r -> v__r :: [])))
+               M2.empty
                (match M0.find_opt (match v_q with _, f, _, _ -> f) (match !s_areas with f, _, _ -> f) with
-               | None -> M2.empty
-               | Some v__r -> M2.update v__r Rt.incr M2.empty)
-               M2.empty)
+               | None -> []
+               | Some v__r -> v__r :: []))
             M2.empty
           = 0
         then begin
@@ -284,16 +277,16 @@ let step s_areas (v_q : query) (emit : answer -> unit) =
                   M0.add (match v__tup with _, f, _ -> f) v__tup v__acc)
                 (match !s_areas with f, _, _ -> f)
                 (List.rev
-                   (List.concat_map
-                      (fun (v, n) -> List.init n (fun _ -> v))
-                      (M2.bindings
-                         (match
-                            M1.find_opt
-                              (match v_q with f, _, _, _ -> f)
-                              (match !s_areas with _, _, f -> f)
-                          with
-                         | None -> M2.empty
-                         | Some v__b -> v__b)))),
+                   (List.stable_sort
+                      (fun (a0, a1, a2) (b0, b1, b2) ->
+                        match (Rt.cmp_option String.compare) a0 b0 with
+                        | 0 -> ( match String.compare a1 b1 with 0 -> String.compare a2 b2 | c -> c)
+                        | c -> c)
+                      (match
+                         M1.find_opt (match v_q with f, _, _, _ -> f) (match !s_areas with _, _, f -> f)
+                       with
+                      | None -> []
+                      | Some v__b -> M2.fold (fun v n l -> Rt.repeat v n l) v__b []))),
               List.fold_left
                 (fun v__acc v__tup ->
                   let v__tup =
@@ -303,16 +296,16 @@ let step s_areas (v_q : query) (emit : answer -> unit) =
                   M0.add (match v__tup with _, _, f -> f) v__tup v__acc)
                 (match !s_areas with _, f, _ -> f)
                 (List.rev
-                   (List.concat_map
-                      (fun (v, n) -> List.init n (fun _ -> v))
-                      (M2.bindings
-                         (match
-                            M1.find_opt
-                              (match v_q with f, _, _, _ -> f)
-                              (match !s_areas with _, _, f -> f)
-                          with
-                         | None -> M2.empty
-                         | Some v__b -> v__b)))),
+                   (List.stable_sort
+                      (fun (a0, a1, a2) (b0, b1, b2) ->
+                        match (Rt.cmp_option String.compare) a0 b0 with
+                        | 0 -> ( match String.compare a1 b1 with 0 -> String.compare a2 b2 | c -> c)
+                        | c -> c)
+                      (match
+                         M1.find_opt (match v_q with f, _, _, _ -> f) (match !s_areas with _, _, f -> f)
+                       with
+                      | None -> []
+                      | Some v__b -> M2.fold (fun v n l -> Rt.repeat v n l) v__b []))),
               List.fold_left
                 (fun v__acc v__tup ->
                   let v__acc =
@@ -341,16 +334,16 @@ let step s_areas (v_q : query) (emit : answer -> unit) =
                     v__acc)
                 (match !s_areas with _, _, f -> f)
                 (List.rev
-                   (List.concat_map
-                      (fun (v, n) -> List.init n (fun _ -> v))
-                      (M2.bindings
-                         (match
-                            M1.find_opt
-                              (match v_q with f, _, _, _ -> f)
-                              (match !s_areas with _, _, f -> f)
-                          with
-                         | None -> M2.empty
-                         | Some v__b -> v__b)))) )
+                   (List.stable_sort
+                      (fun (a0, a1, a2) (b0, b1, b2) ->
+                        match (Rt.cmp_option String.compare) a0 b0 with
+                        | 0 -> ( match String.compare a1 b1 with 0 -> String.compare a2 b2 | c -> c)
+                        | c -> c)
+                      (match
+                         M1.find_opt (match v_q with f, _, _, _ -> f) (match !s_areas with _, _, f -> f)
+                       with
+                      | None -> []
+                      | Some v__b -> M2.fold (fun v n l -> Rt.repeat v n l) v__b []))) )
         end
         else
           begin if (match v_q with _, _, _, f -> f) = "by_id" then begin
@@ -370,19 +363,14 @@ let step s_areas (v_q : query) (emit : answer -> unit) =
               begin if (match v_q with _, _, _, f -> f) = "by_floor" then begin
                 emit
                   ( None,
-                    S2.fold
-                      (fun v_a acc -> S0.union acc (S0.add (match v_a with _, f, _ -> f) S0.empty))
-                      (M2.fold
-                         (fun v _ s -> S2.add v s)
-                         (match
-                            M1.find_opt
-                              (match v_q with f, _, _, _ -> f)
-                              (match !s_areas with _, _, f -> f)
-                          with
-                         | None -> M2.empty
-                         | Some v__b -> v__b)
-                         S2.empty)
-                      S0.empty,
+                    List.fold_left
+                      (fun acc v_a -> S0.union acc (S0.add (match v_a with _, f, _ -> f) S0.empty))
+                      S0.empty
+                      (match
+                         M1.find_opt (match v_q with f, _, _, _ -> f) (match !s_areas with _, _, f -> f)
+                       with
+                      | None -> []
+                      | Some v__b -> M2.fold (fun v n l -> Rt.repeat v n l) v__b []),
                     None )
               end
               else begin

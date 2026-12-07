@@ -25,19 +25,6 @@ end
 module M2 = Map.Make (K2)
 module S2 = Set.Make (K2)
 
-module K3 = struct
-  type t = int * (string * int)
-
-  let compare =
-   fun (a0, a1) (b0, b1) ->
-    match Int.compare a0 b0 with
-    | 0 -> (fun (a0, a1) (b0, b1) -> match String.compare a0 b0 with 0 -> Int.compare a1 b1 | c -> c) a1 b1
-    | c -> c
-end
-
-module M3 = Map.Make (K3)
-module S3 = Set.Make (K3)
-
 type query = string * int * int * string
 type answer = int option * (string * int) list
 
@@ -160,41 +147,42 @@ let step s_waiting (v_q : query) (emit : answer -> unit) =
       let v_ready =
         List.concat_map
           (fun v_p -> (match v_p with _, f -> f) :: [])
-          (List.concat_map
-             (fun (v, n) -> List.init n (fun _ -> v))
-             (M3.bindings
-                (M2.fold
-                   (fun v_w n acc ->
-                     M3.union
-                       (fun _ a b -> Some (a + b))
-                       acc
-                       (M3.map
-                          (fun k -> k * n)
-                          (M3.update ((match v_w with _, f -> f), v_w) Rt.incr M3.empty)))
+          (List.stable_sort
+             (fun (a0, a1) (b0, b1) ->
+               match Int.compare a0 b0 with
+               | 0 ->
+                   (fun (a0, a1) (b0, b1) ->
+                     match String.compare a0 b0 with 0 -> Int.compare a1 b1 | c -> c)
+                     a1 b1
+               | c -> c)
+             (List.concat_map
+                (fun v_w -> ((match v_w with _, f -> f), v_w) :: [])
+                (List.concat_map
+                   (fun v__b -> M2.fold (fun v n l -> Rt.repeat v n l) v__b [])
                    (M1.fold
-                      (fun _ v__b acc -> M2.union (fun _ a b -> Some (a + b)) acc v__b)
+                      (fun _ v l -> v :: l)
                       (Rt.dict_range M1.split M1.add
                          (match !s_waiting with _, f -> f)
                          None
                          (Some ((match v_q with _, _, f, _ -> f) + 1)))
-                      M2.empty)
-                   M3.empty)))
+                      []))))
       in
       s_waiting :=
         ( List.fold_left
             (fun v__acc v__tup -> M0.remove (match v__tup with f, _ -> f) v__acc)
             (match !s_waiting with f, _ -> f)
             (List.rev
-               (List.concat_map
-                  (fun (v, n) -> List.init n (fun _ -> v))
-                  (M2.bindings
+               (List.stable_sort
+                  (fun (a0, a1) (b0, b1) -> match String.compare a0 b0 with 0 -> Int.compare a1 b1 | c -> c)
+                  (List.concat_map
+                     (fun v__b -> M2.fold (fun v n l -> Rt.repeat v n l) v__b [])
                      (M1.fold
-                        (fun _ v__b acc -> M2.union (fun _ a b -> Some (a + b)) acc v__b)
+                        (fun _ v l -> v :: l)
                         (Rt.dict_range M1.split M1.add
                            (match !s_waiting with _, f -> f)
                            None
                            (Some ((match v_q with _, _, f, _ -> f) + 1)))
-                        M2.empty)))),
+                        [])))),
           Rt.dict_range M1.split M1.add
             (match !s_waiting with _, f -> f)
             (Some ((match v_q with _, _, f, _ -> f) + 1))

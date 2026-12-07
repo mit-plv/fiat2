@@ -16,15 +16,6 @@ end
 module M1 = Map.Make (K1)
 module S1 = Set.Make (K1)
 
-module K2 = struct
-  type t = string * int
-
-  let compare = fun (a0, a1) (b0, b1) -> match String.compare a0 b0 with 0 -> Int.compare a1 b1 | c -> c
-end
-
-module M2 = Map.Make (K2)
-module S2 = Set.Make (K2)
-
 type query = string * string * string * string
 type answer = S0.t
 
@@ -119,8 +110,8 @@ let step s_entries (v_q : query) (emit : answer -> unit) =
       begin if (match v_q with _, f, _, _ -> f) = "search" then begin
         emit
           (let v__qs = S1.of_list (Rt.trigrams ("  " ^ (match v_q with _, _, f, _ -> f) ^ " ")) in
-           S2.fold
-             (fun v__e acc ->
+           List.fold_left
+             (fun acc v__e ->
                S0.union acc
                  (if not ((match v__e with _, f -> f) * 10 < 3 * S1.cardinal v__qs) then
                     match M1.find_opt (match v__e with f, _ -> f) (match !s_entries with f, _ -> f) with
@@ -143,31 +134,28 @@ let step s_entries (v_q : query) (emit : answer -> unit) =
                         then S0.add v_e S0.empty
                         else S0.empty
                   else S0.empty))
-             (M2.fold
-                (fun v _ s -> S2.add v s)
-                (M1.fold
-                   (fun _ v b -> M2.update v Rt.incr b)
-                   (List.fold_left
-                      (fun v__c v__g ->
-                        match M1.find_opt v__g (match !s_entries with _, f -> f) with
-                        | None -> v__c
-                        | Some v__s ->
-                            List.fold_left
-                              (fun v__d v__k ->
-                                M1.add v__k
-                                  ( v__k,
-                                    (match M1.find_opt v__k v__d with
-                                      | None -> 0
-                                      | Some v__m -> ( match v__m with _, f -> f))
-                                    + 1 )
-                                  v__d)
-                              v__c
-                              (List.rev (S1.elements v__s)))
-                      M1.empty
-                      (List.rev (S1.elements v__qs)))
-                   M2.empty)
-                S2.empty)
-             S0.empty)
+             S0.empty
+             (M1.fold
+                (fun _ v l -> v :: l)
+                (List.fold_left
+                   (fun v__c v__g ->
+                     match M1.find_opt v__g (match !s_entries with _, f -> f) with
+                     | None -> v__c
+                     | Some v__s ->
+                         List.fold_left
+                           (fun v__d v__k ->
+                             M1.add v__k
+                               ( v__k,
+                                 (match M1.find_opt v__k v__d with
+                                   | None -> 0
+                                   | Some v__m -> ( match v__m with _, f -> f))
+                                 + 1 )
+                               v__d)
+                           v__c
+                           (List.rev (S1.elements v__s)))
+                   M1.empty
+                   (List.rev (S1.elements v__qs)))
+                []))
       end
       else begin
         ()

@@ -241,30 +241,26 @@ let step s_requests (v_q : query) (emit : answer -> unit) =
                  | Some v__n ->
                      if
                        v__n
-                       = M3.fold
-                           (fun _ n s -> s + n)
+                       = List.length
                            (match
                               M1.find_opt
                                 (match v_o with _, f, _ -> f)
                                 (match !s_requests with f, _, _, _, _ -> f)
                             with
-                           | None -> M3.empty
-                           | Some v__r -> M3.update v__r Rt.incr M3.empty)
-                           0
+                           | None -> []
+                           | Some v__r -> v__r :: [])
                      then M2.remove () v__acc
                      else
                        M2.add ()
                          (v__n
-                         - M3.fold
-                             (fun _ n s -> s + n)
+                         - List.length
                              (match
                                 M1.find_opt
                                   (match v_o with _, f, _ -> f)
                                   (match !s_requests with f, _, _, _, _ -> f)
                               with
-                             | None -> M3.empty
-                             | Some v__r -> M3.update v__r Rt.incr M3.empty)
-                             0)
+                             | None -> []
+                             | Some v__r -> v__r :: []))
                          v__acc),
                 match
                   M1.find_opt (match v_o with _, f, _ -> f) (match !s_requests with f, _, _, _, _ -> f)
@@ -376,30 +372,26 @@ let step s_requests (v_q : query) (emit : answer -> unit) =
                    | Some v__n ->
                        if
                          v__n
-                         = M3.fold
-                             (fun _ n s -> s + n)
+                         = List.length
                              (match
                                 M1.find_opt
                                   (match v_o with _, f, _ -> f)
                                   (match !s_requests with f, _, _, _, _ -> f)
                               with
-                             | None -> M3.empty
-                             | Some v__r -> M3.update v__r Rt.incr M3.empty)
-                             0
+                             | None -> []
+                             | Some v__r -> v__r :: [])
                        then M2.remove () v__acc
                        else
                          M2.add ()
                            (v__n
-                           - M3.fold
-                               (fun _ n s -> s + n)
+                           - List.length
                                (match
                                   M1.find_opt
                                     (match v_o with _, f, _ -> f)
                                     (match !s_requests with f, _, _, _, _ -> f)
                                 with
-                               | None -> M3.empty
-                               | Some v__r -> M3.update v__r Rt.incr M3.empty)
-                               0)
+                               | None -> []
+                               | Some v__r -> v__r :: []))
                            v__acc),
                   match
                     M1.find_opt (match v_o with _, f, _ -> f) (match !s_requests with f, _, _, _, _ -> f)
@@ -615,19 +607,18 @@ let step s_requests (v_q : query) (emit : answer -> unit) =
                         0,
                         None,
                         None,
-                        S3.fold
-                          (fun v_r acc -> S0.union acc (S0.add (match v_r with _, _, f -> f) S0.empty))
-                          (M3.fold
-                             (fun v _ s -> S3.add v s)
+                        List.fold_left
+                          (fun acc v_r -> S0.union acc (S0.add (match v_r with _, _, f -> f) S0.empty))
+                          S0.empty
+                          (List.concat_map
+                             (fun v__b -> M3.fold (fun v n l -> Rt.repeat v n l) v__b [])
                              (M1.fold
-                                (fun _ v__b acc -> M3.union (fun _ a b -> Some (a + b)) acc v__b)
+                                (fun _ v l -> v :: l)
                                 (Rt.dict_range M1.split M1.add
                                    (match !s_requests with _, _, _, _, f -> f)
                                    None
                                    (Some (match v_q with _, _, f, _, _ -> f)))
-                                M3.empty)
-                             S3.empty)
-                          S0.empty,
+                                [])),
                         false )
                   end
                   else begin

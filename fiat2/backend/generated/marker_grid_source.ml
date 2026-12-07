@@ -11,15 +11,6 @@ end
 module M0 = Map.Make (K0)
 module S0 = Set.Make (K0)
 
-module K1 = struct
-  type t = int
-
-  let compare = Int.compare
-end
-
-module M1 = Map.Make (K1)
-module S1 = Set.Make (K1)
-
 type query = int * string * int * int
 type answer = int M0.t
 
@@ -161,24 +152,15 @@ let step s_markers (v_q : query) (emit : answer -> unit) =
                  !s_markers)
           in
           let v_d =
-            S1.min_elt_opt
-              (M1.fold
-                 (fun v _ s -> S1.add v s)
-                 (M0.fold
-                    (fun v_m n acc ->
-                      M1.union
-                        (fun _ a b -> Some (a + b))
-                        acc
-                        (M1.map
-                           (fun k -> k * n)
-                           (M1.update
-                              (((match v_m with _, f, _ -> f) - match v_q with _, _, f, _ -> f)
-                               * ((match v_m with _, f, _ -> f) - match v_q with _, _, f, _ -> f)
-                              + ((match v_m with _, _, f -> f) - match v_q with _, _, _, f -> f)
-                                * ((match v_m with _, _, f -> f) - match v_q with _, _, _, f -> f))
-                              Rt.incr M1.empty)))
-                    v_near M1.empty)
-                 S1.empty)
+            Rt.extreme Int.compare 1
+              (List.concat_map
+                 (fun v_m ->
+                   ((match v_m with _, f, _ -> f) - match v_q with _, _, f, _ -> f)
+                   * ((match v_m with _, f, _ -> f) - match v_q with _, _, f, _ -> f)
+                   + ((match v_m with _, _, f -> f) - match v_q with _, _, _, f -> f)
+                     * ((match v_m with _, _, f -> f) - match v_q with _, _, _, f -> f)
+                   :: [])
+                 (M0.fold (fun v n l -> Rt.repeat v n l) v_near []))
           in
           emit
             (M0.fold

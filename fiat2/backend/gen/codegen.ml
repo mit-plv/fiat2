@@ -114,31 +114,36 @@ let rec expr c e =
       let b = expr { c with env = (x, t) :: c.env } e2 in
       (match tag with
        | LikeList -> sprintf "(List.concat_map (fun %s -> %s) %s)" (var x) b (expr c e1)
-       | LikeBag -> (
-           match e1, type_of c e1 with
-           (* Over a dictionary's values, a fold over its entries, each counting once *)
-           | EUnop (ODictValues, d), _ -> (
-               match type_of c d with
-               | TDict (_, k, _) ->
-                   sprintf "(%s.fold (fun _ %s acc -> %s.union (fun _ a b -> Some (a + b)) acc %s) %s %s.empty)" (map k)
-                     (var x) (map r) b (expr c d) (map r)
-               | _ -> unsupported "not a dict")
-           | _ ->
-               sprintf "(%s.fold (fun %s n acc -> %s.union (fun _ a b -> Some (a + b)) acc (%s.map (fun k -> k * n) %s)) %s %s.empty)"
-                 (map t) (var x) (map r) (map r) b (expr c e1) (map r))
-       | LikeSet -> sprintf "(%s.fold (fun %s acc -> %s.union acc %s) %s %s.empty)" (set t) (var x) (set r) b (expr c e1) (set r))
+       | LikeBag ->
+           if computed e1 then
+             sprintf "(List.fold_left (fun acc %s -> %s.union (fun _ a b -> Some (a + b)) acc %s) %s.empty %s)" (var x)
+               (map r) b (map r) (bag_list c e1)
+           else
+             sprintf "(%s.fold (fun %s n acc -> %s.union (fun _ a b -> Some (a + b)) acc (%s.map (fun k -> k * n) %s)) %s %s.empty)"
+               (map t) (var x) (map r) (map r) b (expr c e1) (map r)
+       | LikeSet ->
+           if computed e1 then
+             sprintf "(List.fold_left (fun acc %s -> %s.union acc %s) %s.empty %s)" (var x) (set r) b (set r) (set_list c e1)
+           else sprintf "(%s.fold (fun %s acc -> %s.union acc %s) %s %s.empty)" (set t) (var x) (set r) b (expr c e1) (set r))
   | EFold (e1, e2, x, y, e3) ->
       if x = y then unsupported "fold binding one name twice";
       let c' = { c with env = (y, type_of c e2) :: (x, elem (type_of c e1)) :: c.env } in
       sprintf "(List.fold_left (fun %s %s -> %s) %s (List.rev %s))" (var y) (var x) (expr c' e3) (expr c e2) (expr c e1)
   | EACFold (ag, e1) ->
       let m = map (elem (type_of c e1)) in
-      (match ag with
-       | AGSum -> sprintf "(%s.fold (fun v n s -> s + v * n) %s 0)" m (expr c e1)
-       | AGCount -> sprintf "(%s.fold (fun _ n s -> s + n) %s 0)" m (expr c e1))
+      if computed e1 then
+        match ag with
+        | AGSum -> sprintf "(List.fold_left ( + ) 0 %s)" (bag_list c e1)
+        | AGCount -> sprintf "(List.length %s)" (bag_list c e1)
+      else (
+        match ag with
+        | AGSum -> sprintf "(%s.fold (fun v n s -> s + v * n) %s 0)" m (expr c e1)
+        | AGCount -> sprintf "(%s.fold (fun _ n s -> s + n) %s 0)" m (expr c e1))
   | EACIFold (ag, e1) ->
       let t = elem (type_of c e1) in
       (match ag with
+       | (AGMin | AGMax) when computed e1 ->
+           sprintf "(Rt.extreme %s %s %s)" (cmp t) (if ag = AGMin then "1" else "-1") (set_list c e1)
        | AGMin -> sprintf "(%s.min_elt_opt %s)" (set t) (expr c e1)
        | AGMax -> sprintf "(%s.max_elt_opt %s)" (set t) (expr c e1)
        | AGUnion | AGIntersect ->
@@ -163,8 +168,62 @@ let rec expr c e =
       let t = elem (type_of c e1) in
       (match tag with
        | LikeList -> sprintf "(List.stable_sort %s %s)" (cmp t) (expr c e1)
+       | LikeBag when computed e1 -> sprintf "(List.stable_sort %s %s)" (cmp t) (bag_list c e1)
        | LikeBag -> sprintf "(List.concat_map (fun (v, n) -> List.init n (fun _ -> v)) (%s.bindings %s))" (map t) (expr c e1)
+       | LikeSet when computed e1 -> sprintf "(List.sort_uniq %s %s)" (cmp t) (set_list c e1)
        | LikeSet -> sprintf "(%s.elements %s)" (set t) (expr c e1))
+
+(* The representation rule: a bag or set computed only to be iterated, by a flatmap, a sort, an aggregate or
+   a conversion to a set, is generated as a list of its elements, a bag's each as many times as it counts, a
+   set's perhaps repeated, which a union absorbs; one stored, emitted or compared stays a tree *)
+and computed e =
+  match e with
+  | ELet (_, _, e2) -> computed e2
+  | EFlatmap _
+  | EUnop ((ODictValues | OBagOfList | OSetOfList | OSetOfBag), _)
+  | EBinop ((OBagInsert | OSetInsert), _, _)
+  | EAtom (AEmptyBag _ | AEmptySet _) ->
+      true
+  | EIf (_, a, b) | EOptMatch (_, a, _, b) -> computed a || computed b
+  | _ -> false
+
+and branches c f e2 x e3 e1 =
+  match type_of c e1 with
+  | TOption t -> sprintf "(match %s with None -> %s | Some %s -> %s)" (expr c e1) (f c e2) (var x) (f { c with env = (x, t) :: c.env } e3)
+  | _ -> unsupported "not an option"
+
+and bag_list c e =
+  match e with
+  | EAtom (AEmptyBag _) -> "[]"
+  | EBinop (OBagInsert, b, v) -> sprintf "(%s :: %s)" (expr c v) (bag_list c b)
+  | EUnop (OBagOfList, l) -> expr c l
+  | EUnop (ODictValues, d) -> (
+      match type_of c d with
+      | TDict (_, k, _) -> sprintf "(%s.fold (fun _ v l -> v :: l) %s [])" (map k) (expr c d)
+      | _ -> unsupported "not a dict")
+  | EFlatmap (LikeBag, e1, x, e2) ->
+      sprintf "(List.concat_map (fun %s -> %s) %s)" (var x)
+        (bag_list { c with env = (x, elem (type_of c e1)) :: c.env } e2)
+        (bag_list c e1)
+  | EIf (e1, e2, e3) -> sprintf "(if %s then %s else %s)" (expr c e1) (bag_list c e2) (bag_list c e3)
+  | ELet (e1, x, e2) -> sprintf "(let %s = %s in %s)" (var x) (expr c e1) (bag_list { c with env = (x, type_of c e1) :: c.env } e2)
+  | EOptMatch (e1, e2, x, e3) -> branches c bag_list e2 x e3 e1
+  | _ -> sprintf "(%s.fold (fun v n l -> Rt.repeat v n l) %s [])" (map (elem (type_of c e))) (expr c e)
+
+and set_list c e =
+  match e with
+  | EAtom (AEmptySet _) -> "[]"
+  | EBinop (OSetInsert, s, v) -> sprintf "(%s :: %s)" (expr c v) (set_list c s)
+  | EUnop (OSetOfList, l) -> expr c l
+  | EUnop (OSetOfBag, b) -> bag_list c b
+  | EFlatmap (LikeSet, e1, x, e2) ->
+      sprintf "(List.concat_map (fun %s -> %s) %s)" (var x)
+        (set_list { c with env = (x, elem (type_of c e1)) :: c.env } e2)
+        (set_list c e1)
+  | EIf (e1, e2, e3) -> sprintf "(if %s then %s else %s)" (expr c e1) (set_list c e2) (set_list c e3)
+  | ELet (e1, x, e2) -> sprintf "(let %s = %s in %s)" (var x) (expr c e1) (set_list { c with env = (x, type_of c e1) :: c.env } e2)
+  | EOptMatch (e1, e2, x, e3) -> branches c set_list e2 x e3 e1
+  | _ -> sprintf "(%s.elements %s)" (set (elem (type_of c e))) (expr c e)
 
 and unop c o e1 =
   let x = expr c e1 and t = type_of c e1 in
@@ -179,6 +238,7 @@ and unop c o e1 =
       (match t with
        | TDict (_, k, v) -> sprintf "(%s.fold (fun _ v b -> %s.update v Rt.incr b) %s %s.empty)" (map k) (map v) x (map v)
        | _ -> unsupported "not a dict")
+  | OSetOfBag when computed e1 -> sprintf "(%s.of_list %s)" (set (elem t)) (bag_list c e1)
   | OSetOfBag -> sprintf "(%s.fold (fun v _ s -> %s.add v s) %s %s.empty)" (map (elem t)) (set (elem t)) x (set (elem t))
   | OBagOfList -> sprintf "(List.fold_left (fun b v -> %s.update v Rt.incr b) %s.empty %s)" (map (elem t)) (map (elem t)) x
   | OSetOfList -> sprintf "(%s.of_list %s)" (set (elem t)) x

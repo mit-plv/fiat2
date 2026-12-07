@@ -95,42 +95,36 @@ let step s_providers (v_q : query) (emit : answer -> unit) =
     begin if (match v_q with _, _, _, f -> f) = "rename" then
       begin if
         (M1.compare Int.compare)
-          (M1.fold
-             (fun v_p n acc ->
+          (List.fold_left
+             (fun acc v_p ->
                M1.union
                  (fun _ a b -> Some (a + b))
                  acc
-                 (M1.map
-                    (fun k -> k * n)
-                    (M1.fold
-                       (fun v__pk_scan n acc ->
-                         M1.union
-                           (fun _ a b -> Some (a + b))
-                           acc
-                           (M1.map
-                              (fun k -> k * n)
-                              (if
-                                 not
-                                   ((match v__pk_scan with _, f, _ -> f) = match v_q with _, f, _, _ -> f)
-                               then M1.update v__pk_scan Rt.incr M1.empty
-                               else M1.empty)))
-                       (match
-                          M0.find_opt
-                            (match
-                               ( (match v_q with f, _, _, _ -> f),
-                                 (match v_p with _, f, _ -> f),
-                                 match v_p with _, _, f -> f )
-                             with
-                            | f, _, _ -> f)
-                            (match !s_providers with _, f -> f)
-                        with
-                       | None -> M1.empty
-                       | Some v__r -> M1.update v__r Rt.incr M1.empty)
-                       M1.empty)))
+                 (List.fold_left
+                    (fun acc v__pk_scan ->
+                      M1.union
+                        (fun _ a b -> Some (a + b))
+                        acc
+                        (if not ((match v__pk_scan with _, f, _ -> f) = match v_q with _, f, _, _ -> f)
+                         then M1.update v__pk_scan Rt.incr M1.empty
+                         else M1.empty))
+                    M1.empty
+                    (match
+                       M0.find_opt
+                         (match
+                            ( (match v_q with f, _, _, _ -> f),
+                              (match v_p with _, f, _ -> f),
+                              match v_p with _, _, f -> f )
+                          with
+                         | f, _, _ -> f)
+                         (match !s_providers with _, f -> f)
+                     with
+                    | None -> []
+                    | Some v__r -> v__r :: [])))
+             M1.empty
              (match M0.find_opt (match v_q with _, f, _, _ -> f) (match !s_providers with f, _ -> f) with
-             | None -> M1.empty
-             | Some v__r -> M1.update v__r Rt.incr M1.empty)
-             M1.empty)
+             | None -> []
+             | Some v__r -> v__r :: []))
           M1.empty
         = 0
       then begin

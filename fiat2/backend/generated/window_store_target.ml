@@ -29,24 +29,6 @@ end
 module M2 = Map.Make (K2)
 module S2 = Set.Make (K2)
 
-module K3 = struct
-  type t = int * (string * int * string)
-
-  let compare =
-   fun (a0, a1) (b0, b1) ->
-    match Int.compare a0 b0 with
-    | 0 ->
-        (fun (a0, a1, a2) (b0, b1, b2) ->
-          match String.compare a0 b0 with
-          | 0 -> ( match Int.compare a1 b1 with 0 -> String.compare a2 b2 | c -> c)
-          | c -> c)
-          a1 b1
-    | c -> c
-end
-
-module M3 = Map.Make (K3)
-module S3 = Set.Make (K3)
-
 type query = int * string * int * string * int * int * string
 type answer = (string * int * string) list
 
@@ -104,60 +86,58 @@ let step s_windows (v_q : query) (emit : answer -> unit) =
       emit
         (List.concat_map
            (fun v_p -> (match v_p with _, f -> f) :: [])
-           (List.concat_map
-              (fun (v, n) -> List.init n (fun _ -> v))
-              (M3.bindings
-                 (M1.fold
-                    (fun v_w n acc ->
-                      M3.union
-                        (fun _ a b -> Some (a + b))
-                        acc
-                        (M3.map
-                           (fun k -> k * n)
-                           (M3.update ((match v_w with _, f, _ -> f), v_w) Rt.incr M3.empty)))
+           (List.stable_sort
+              (fun (a0, a1) (b0, b1) ->
+                match Int.compare a0 b0 with
+                | 0 ->
+                    (fun (a0, a1, a2) (b0, b1, b2) ->
+                      match String.compare a0 b0 with
+                      | 0 -> ( match Int.compare a1 b1 with 0 -> String.compare a2 b2 | c -> c)
+                      | c -> c)
+                      a1 b1
+                | c -> c)
+              (List.concat_map
+                 (fun v_w -> ((match v_w with _, f, _ -> f), v_w) :: [])
+                 (List.concat_map
+                    (fun v__d ->
+                      List.concat_map
+                        (fun v__b -> M1.fold (fun v n l -> Rt.repeat v n l) v__b [])
+                        (M2.fold (fun _ v l -> v :: l) v__d []))
                     (M0.fold
-                       (fun _ v__d acc ->
-                         M1.union
-                           (fun _ a b -> Some (a + b))
-                           acc
-                           (M2.fold
-                              (fun _ v__b acc -> M1.union (fun _ a b -> Some (a + b)) acc v__b)
-                              v__d M1.empty))
+                       (fun _ v l -> v :: l)
                        (Rt.dict_range M0.split M0.add !s_windows
                           (Some (match v_q with f, _, _, _, _, _, _ -> f))
                           (Some (match v_q with _, _, _, _, _, f, _ -> f)))
-                       M1.empty)
-                    M3.empty))))
+                       [])))))
     end
     else
       begin if (match v_q with _, _, _, f, _, _, _ -> f) = "fetch" then begin
         emit
           (List.concat_map
              (fun v_p -> (match v_p with _, f -> f) :: [])
-             (List.concat_map
-                (fun (v, n) -> List.init n (fun _ -> v))
-                (M3.bindings
-                   (M1.fold
-                      (fun v_w n acc ->
-                        M3.union
-                          (fun _ a b -> Some (a + b))
-                          acc
-                          (M3.map
-                             (fun k -> k * n)
-                             (M3.update ((match v_w with _, f, _ -> f), v_w) Rt.incr M3.empty)))
+             (List.stable_sort
+                (fun (a0, a1) (b0, b1) ->
+                  match Int.compare a0 b0 with
+                  | 0 ->
+                      (fun (a0, a1, a2) (b0, b1, b2) ->
+                        match String.compare a0 b0 with
+                        | 0 -> ( match Int.compare a1 b1 with 0 -> String.compare a2 b2 | c -> c)
+                        | c -> c)
+                        a1 b1
+                  | c -> c)
+                (List.concat_map
+                   (fun v_w -> ((match v_w with _, f, _ -> f), v_w) :: [])
+                   (List.concat_map
+                      (fun v__d ->
+                        match M2.find_opt (match v_q with _, f, _, _, _, _, _ -> f) v__d with
+                        | None -> []
+                        | Some v__b -> M1.fold (fun v n l -> Rt.repeat v n l) v__b [])
                       (M0.fold
-                         (fun _ v__d acc ->
-                           M1.union
-                             (fun _ a b -> Some (a + b))
-                             acc
-                             (match M2.find_opt (match v_q with _, f, _, _, _, _, _ -> f) v__d with
-                             | None -> M1.empty
-                             | Some v__b -> v__b))
+                         (fun _ v l -> v :: l)
                          (Rt.dict_range M0.split M0.add !s_windows
                             (Some (match v_q with f, _, _, _, _, _, _ -> f))
                             (Some (match v_q with _, _, _, _, _, f, _ -> f)))
-                         M1.empty)
-                      M3.empty))))
+                         [])))))
       end
       else
         begin if (match v_q with _, _, _, f, _, _, _ -> f) = "expire" then begin

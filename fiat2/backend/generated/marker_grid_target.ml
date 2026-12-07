@@ -200,61 +200,38 @@ let step s_markers (v_q : query) (emit : answer -> unit) =
           let v_near =
             let v__gx = Rt.div ((match v_q with _, _, f, _ -> f) - 80) 160 in
             let v__gy = Rt.div ((match v_q with _, _, _, f -> f) - 80) 160 in
-            M0.fold
-              (fun v_m n acc ->
+            List.fold_left
+              (fun acc v_m ->
                 M0.union
                   (fun _ a b -> Some (a + b))
                   acc
-                  (M0.map
-                     (fun k -> k * n)
-                     (if
-                        not
-                          (80 * 80
-                          < ((match v_m with _, f, _ -> f) - match v_q with _, _, f, _ -> f)
-                            * ((match v_m with _, f, _ -> f) - match v_q with _, _, f, _ -> f)
-                            + ((match v_m with _, _, f -> f) - match v_q with _, _, _, f -> f)
-                              * ((match v_m with _, _, f -> f) - match v_q with _, _, _, f -> f))
-                      then M0.update v_m Rt.incr M0.empty
-                      else M0.empty)))
-              (M2.fold
-                 (fun v__c n acc ->
-                   M0.union
-                     (fun _ a b -> Some (a + b))
-                     acc
-                     (M0.map
-                        (fun k -> k * n)
-                        (match M2.find_opt v__c (match !s_markers with _, f -> f) with
-                        | None -> M0.empty
-                        | Some v__b -> v__b)))
-                 (M2.update
-                    (v__gx + 1, v__gy + 1)
-                    Rt.incr
-                    (M2.update
-                       (v__gx, v__gy + 1)
-                       Rt.incr
-                       (M2.update (v__gx + 1, v__gy) Rt.incr (M2.update (v__gx, v__gy) Rt.incr M2.empty))))
-                 M0.empty)
+                  (if
+                     not
+                       (80 * 80
+                       < ((match v_m with _, f, _ -> f) - match v_q with _, _, f, _ -> f)
+                         * ((match v_m with _, f, _ -> f) - match v_q with _, _, f, _ -> f)
+                         + ((match v_m with _, _, f -> f) - match v_q with _, _, _, f -> f)
+                           * ((match v_m with _, _, f -> f) - match v_q with _, _, _, f -> f))
+                   then M0.update v_m Rt.incr M0.empty
+                   else M0.empty))
               M0.empty
+              (List.concat_map
+                 (fun v__c ->
+                   match M2.find_opt v__c (match !s_markers with _, f -> f) with
+                   | None -> []
+                   | Some v__b -> M0.fold (fun v n l -> Rt.repeat v n l) v__b [])
+                 [ (v__gx + 1, v__gy + 1); (v__gx, v__gy + 1); (v__gx + 1, v__gy); (v__gx, v__gy) ])
           in
           let v_d =
-            S1.min_elt_opt
-              (M1.fold
-                 (fun v _ s -> S1.add v s)
-                 (M0.fold
-                    (fun v_m n acc ->
-                      M1.union
-                        (fun _ a b -> Some (a + b))
-                        acc
-                        (M1.map
-                           (fun k -> k * n)
-                           (M1.update
-                              (((match v_m with _, f, _ -> f) - match v_q with _, _, f, _ -> f)
-                               * ((match v_m with _, f, _ -> f) - match v_q with _, _, f, _ -> f)
-                              + ((match v_m with _, _, f -> f) - match v_q with _, _, _, f -> f)
-                                * ((match v_m with _, _, f -> f) - match v_q with _, _, _, f -> f))
-                              Rt.incr M1.empty)))
-                    v_near M1.empty)
-                 S1.empty)
+            Rt.extreme Int.compare 1
+              (List.concat_map
+                 (fun v_m ->
+                   ((match v_m with _, f, _ -> f) - match v_q with _, _, f, _ -> f)
+                   * ((match v_m with _, f, _ -> f) - match v_q with _, _, f, _ -> f)
+                   + ((match v_m with _, _, f -> f) - match v_q with _, _, _, f -> f)
+                     * ((match v_m with _, _, f -> f) - match v_q with _, _, _, f -> f)
+                   :: [])
+                 (M0.fold (fun v n l -> Rt.repeat v n l) v_near []))
           in
           emit
             (M0.fold

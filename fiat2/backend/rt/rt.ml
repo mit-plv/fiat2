@@ -56,4 +56,11 @@ let contains s p =
   let rec at i = i + k <= n && (String.sub s i k = p || at (i + 1)) in
   at 0
 
+(* A bag's element v counted n times, onto l *)
+let rec repeat v n l = if n <= 0 then l else repeat v (n - 1) (v :: l)
+
+(* The least of a list by cmp, or with sign -1 the greatest *)
+let extreme cmp sign l =
+  List.fold_left (fun m v -> match m with Some w when sign * cmp v w >= 0 -> m | _ -> Some v) None l
+
 let range lo hi = List.init (max 0 (hi - lo)) (fun i -> lo + i)

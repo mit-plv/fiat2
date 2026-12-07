@@ -3,7 +3,7 @@
 Compiles the examples' source and compiled programs to OCaml.
 
 - `extracted/`: the OCaml extracted by `src/fiat2/backend/Extract.v` (the syntax, the examples, the typechecker and the interpreter), written by `make` at the root and not committed.
-- `gen/`: the code generator, which writes each example's programs and their conversion modules from the extracted ones. It implements each operation directly on OCaml's `Map` and `Set`, fusing only a flatmap over a dictionary's values into a fold over its entries, so as not to build the bag of values, which compares them as keys.
+- `gen/`: the code generator, which writes each example's programs and their conversion modules from the extracted ones. It represents each bag, set and dictionary as an OCaml `Map` or `Set`, by one rule: a bag or set that is computed only to be iterated, by a flatmap, a sort, an aggregate or a conversion to a set, is a list of its elements instead, a bag's each as often as it counts.
 - `rt/`: the runtime helpers the generated programs call.
 - `generated/`: the generated programs, each only its types, `init` and `step` over native OCaml values.
 - `conv/`: the generated conversions between each program's queries and answers and the extracted Rocq values, used only for checking.
