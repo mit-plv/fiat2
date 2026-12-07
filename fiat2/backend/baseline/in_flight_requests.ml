@@ -2,10 +2,11 @@
    and the total kept by hand (clients/.../clients/InFlightRequests.java:34). A completion polls the node's
    oldest request, or its newest, failing at a node with none (:65, :84); clearing a node removes its deque and
    returns it oldest first (:144); the nodes with a request past its timeout are found by a scan of every
-   request (:171). The deques are lists, a node having at most five requests. The original checks nothing of
-   the correlation ids, which its counter keeps apart; here the ids in flight are kept too, as the program
-   declares them a key. Sending more is allowed below the maximum, without the original's check that the
-   last send has completed. *)
+   request (:171), which is cheap at a client's scale, at most five requests per broker, and keeps no index
+   up to date as the broker's throttling moves the deadlines (:182). The deques are lists, a node having at
+   most five requests. The original checks nothing of the correlation ids, which its counter keeps apart;
+   here the ids in flight are kept too, as the program declares them a key. Sending more is allowed below the
+   maximum, without the original's check that the last send has completed. *)
 
 open Generated.In_flight_requests_source
 module M = Map.Make (String)
