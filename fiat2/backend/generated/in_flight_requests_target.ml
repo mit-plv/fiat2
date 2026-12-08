@@ -92,14 +92,12 @@ let step s_requests (v_q : query) (emit : answer -> unit) =
           (match v_q with f, _, _, _, _ -> f),
           match v_q with _, f, _, _, _ -> f )
       in
-      (M3.compare Int.compare)
+      M3.is_empty
         (match
            M1.find_opt (match v__pk_row with _, f, _ -> f) (match !s_requests with f, _, _, _, _ -> f)
          with
         | None -> M3.empty
         | Some v__r -> M3.update v__r Rt.incr M3.empty)
-        M3.empty
-      = 0
     then begin
       s_requests :=
         ( (let v__acc = match !s_requests with f, _, _, _, _ -> f in
@@ -171,96 +169,77 @@ let step s_requests (v_q : query) (emit : answer -> unit) =
           (fun v_o ->
             emit ([], Some v_o, 0, None, None, S0.empty, false);
             s_requests :=
+              let v__found' =
+                M1.find_opt (match v_o with _, f, _ -> f) (match !s_requests with f, _, _, _, _ -> f)
+              in
               ( M1.remove (match v_o with _, f, _ -> f) (match !s_requests with f, _, _, _, _ -> f),
-                (match
-                   M1.find_opt (match v_o with _, f, _ -> f) (match !s_requests with f, _, _, _, _ -> f)
-                 with
+                (match v__found' with
                 | None -> ( match !s_requests with _, f, _, _, _ -> f)
-                | Some v__tup -> (
+                | Some v__tup ->
                     let v__acc = match !s_requests with _, f, _, _, _ -> f in
-                    match M0.find_opt (match v__tup with _, _, f -> f) v__acc with
-                    | None -> v__acc
-                    | Some v__b ->
-                        let v__b =
-                          List.concat_map
-                            (fun v__y ->
-                              if
-                                not
-                                  ((fun (a0, a1, a2) (b0, b1, b2) ->
-                                     match Int.compare a0 b0 with
-                                     | 0 -> (
-                                         match Int.compare a1 b1 with 0 -> String.compare a2 b2 | c -> c)
-                                     | c -> c)
-                                     v__y v__tup
-                                  = 0)
-                              then v__y :: []
-                              else [])
-                            v__b
-                        in
-                        if
-                          (Rt.cmp_list (fun (a0, a1, a2) (b0, b1, b2) ->
-                               match Int.compare a0 b0 with
-                               | 0 -> ( match Int.compare a1 b1 with 0 -> String.compare a2 b2 | c -> c)
-                               | c -> c))
-                            [] v__b
-                          = 0
-                        then M0.remove (match v__tup with _, _, f -> f) v__acc
-                        else M0.add (match v__tup with _, _, f -> f) v__b v__acc)),
-                (match
-                   M1.find_opt (match v_o with _, f, _ -> f) (match !s_requests with f, _, _, _, _ -> f)
-                 with
+                    M0.update
+                      (match v__tup with _, _, f -> f)
+                      (function
+                        | None -> None
+                        | Some v__b ->
+                            let v__b =
+                              List.concat_map
+                                (fun v__y ->
+                                  if
+                                    not
+                                      ((fun (a0, a1, a2) (b0, b1, b2) ->
+                                         match Int.compare a0 b0 with
+                                         | 0 -> (
+                                             match Int.compare a1 b1 with 0 -> String.compare a2 b2 | c -> c)
+                                         | c -> c)
+                                         v__y v__tup
+                                      = 0)
+                                  then v__y :: []
+                                  else [])
+                                v__b
+                            in
+                            if
+                              (Rt.cmp_list (fun (a0, a1, a2) (b0, b1, b2) ->
+                                   match Int.compare a0 b0 with
+                                   | 0 -> ( match Int.compare a1 b1 with 0 -> String.compare a2 b2 | c -> c)
+                                   | c -> c))
+                                [] v__b
+                              = 0
+                            then None
+                            else Some v__b)
+                      v__acc),
+                (match v__found' with
                 | None -> ( match !s_requests with _, _, f, _, _ -> f)
-                | Some v__r -> (
+                | Some v__r ->
                     let v__acc = match !s_requests with _, _, f, _, _ -> f in
-                    match M0.find_opt (match v__r with _, _, f -> f) v__acc with
-                    | None -> v__acc
-                    | Some v__n ->
-                        if v__n = 1 then M0.remove (match v__r with _, _, f -> f) v__acc
-                        else M0.add (match v__r with _, _, f -> f) (v__n - 1) v__acc)),
+                    M0.update
+                      (match v__r with _, _, f -> f)
+                      (function None -> None | Some v__n -> if v__n = 1 then None else Some (v__n - 1))
+                      v__acc),
                 (let v__acc = match !s_requests with _, _, _, f, _ -> f in
-                 match M2.find_opt () v__acc with
-                 | None -> v__acc
-                 | Some v__n ->
-                     if
-                       v__n
-                       = List.length
-                           (match
-                              M1.find_opt
-                                (match v_o with _, f, _ -> f)
-                                (match !s_requests with f, _, _, _, _ -> f)
-                            with
-                           | None -> []
-                           | Some v__r -> v__r :: [])
-                     then M2.remove () v__acc
-                     else
-                       M2.add ()
-                         (v__n
-                         - List.length
-                             (match
-                                M1.find_opt
-                                  (match v_o with _, f, _ -> f)
-                                  (match !s_requests with f, _, _, _, _ -> f)
-                              with
-                             | None -> []
-                             | Some v__r -> v__r :: []))
-                         v__acc),
-                match
-                  M1.find_opt (match v_o with _, f, _ -> f) (match !s_requests with f, _, _, _, _ -> f)
-                with
+                 M2.update ()
+                   (function
+                     | None -> None
+                     | Some v__n ->
+                         let v__found = v__found' in
+                         if v__n = List.length (match v__found with None -> [] | Some v__r -> v__r :: [])
+                         then None
+                         else
+                           Some
+                             (v__n - List.length (match v__found with None -> [] | Some v__r -> v__r :: [])))
+                   v__acc),
+                match v__found' with
                 | None -> ( match !s_requests with _, _, _, _, f -> f)
-                | Some v__tup -> (
+                | Some v__tup ->
                     let v__acc = match !s_requests with _, _, _, _, f -> f in
-                    match M1.find_opt (match v__tup with f, _, _ -> f) v__acc with
-                    | None -> v__acc
-                    | Some v__b ->
-                        let v__b =
-                          M3.fold
-                            (fun v k b -> M3.update v (Rt.decr k) b)
-                            (M3.update v__tup Rt.incr M3.empty) v__b
-                        in
-                        if (M3.compare Int.compare) v__b M3.empty = 0 then
-                          M1.remove (match v__tup with f, _, _ -> f) v__acc
-                        else M1.add (match v__tup with f, _, _ -> f) v__b v__acc) ))
+                    M1.update
+                      (match v__tup with f, _, _ -> f)
+                      (function
+                        | None -> None
+                        | Some v__b ->
+                            let v__b = M3.update v__tup (Rt.decr 1) v__b in
+                            if M3.is_empty v__b then None else Some v__b)
+                      v__acc ))
           (match
              List.fold_left
                (fun v_found v_r -> Some (match v_found with None -> v_r | Some v_f -> v_f))
@@ -302,96 +281,81 @@ let step s_requests (v_q : query) (emit : answer -> unit) =
             (fun v_o ->
               emit ([], Some v_o, 0, None, None, S0.empty, false);
               s_requests :=
+                let v__found' =
+                  M1.find_opt (match v_o with _, f, _ -> f) (match !s_requests with f, _, _, _, _ -> f)
+                in
                 ( M1.remove (match v_o with _, f, _ -> f) (match !s_requests with f, _, _, _, _ -> f),
-                  (match
-                     M1.find_opt (match v_o with _, f, _ -> f) (match !s_requests with f, _, _, _, _ -> f)
-                   with
+                  (match v__found' with
                   | None -> ( match !s_requests with _, f, _, _, _ -> f)
-                  | Some v__tup -> (
+                  | Some v__tup ->
                       let v__acc = match !s_requests with _, f, _, _, _ -> f in
-                      match M0.find_opt (match v__tup with _, _, f -> f) v__acc with
-                      | None -> v__acc
-                      | Some v__b ->
-                          let v__b =
-                            List.concat_map
-                              (fun v__y ->
-                                if
-                                  not
-                                    ((fun (a0, a1, a2) (b0, b1, b2) ->
-                                       match Int.compare a0 b0 with
-                                       | 0 -> (
-                                           match Int.compare a1 b1 with 0 -> String.compare a2 b2 | c -> c)
-                                       | c -> c)
-                                       v__y v__tup
-                                    = 0)
-                                then v__y :: []
-                                else [])
-                              v__b
-                          in
-                          if
-                            (Rt.cmp_list (fun (a0, a1, a2) (b0, b1, b2) ->
-                                 match Int.compare a0 b0 with
-                                 | 0 -> ( match Int.compare a1 b1 with 0 -> String.compare a2 b2 | c -> c)
-                                 | c -> c))
-                              [] v__b
-                            = 0
-                          then M0.remove (match v__tup with _, _, f -> f) v__acc
-                          else M0.add (match v__tup with _, _, f -> f) v__b v__acc)),
-                  (match
-                     M1.find_opt (match v_o with _, f, _ -> f) (match !s_requests with f, _, _, _, _ -> f)
-                   with
+                      M0.update
+                        (match v__tup with _, _, f -> f)
+                        (function
+                          | None -> None
+                          | Some v__b ->
+                              let v__b =
+                                List.concat_map
+                                  (fun v__y ->
+                                    if
+                                      not
+                                        ((fun (a0, a1, a2) (b0, b1, b2) ->
+                                           match Int.compare a0 b0 with
+                                           | 0 -> (
+                                               match Int.compare a1 b1 with
+                                               | 0 -> String.compare a2 b2
+                                               | c -> c)
+                                           | c -> c)
+                                           v__y v__tup
+                                        = 0)
+                                    then v__y :: []
+                                    else [])
+                                  v__b
+                              in
+                              if
+                                (Rt.cmp_list (fun (a0, a1, a2) (b0, b1, b2) ->
+                                     match Int.compare a0 b0 with
+                                     | 0 -> (
+                                         match Int.compare a1 b1 with 0 -> String.compare a2 b2 | c -> c)
+                                     | c -> c))
+                                  [] v__b
+                                = 0
+                              then None
+                              else Some v__b)
+                        v__acc),
+                  (match v__found' with
                   | None -> ( match !s_requests with _, _, f, _, _ -> f)
-                  | Some v__r -> (
+                  | Some v__r ->
                       let v__acc = match !s_requests with _, _, f, _, _ -> f in
-                      match M0.find_opt (match v__r with _, _, f -> f) v__acc with
-                      | None -> v__acc
-                      | Some v__n ->
-                          if v__n = 1 then M0.remove (match v__r with _, _, f -> f) v__acc
-                          else M0.add (match v__r with _, _, f -> f) (v__n - 1) v__acc)),
+                      M0.update
+                        (match v__r with _, _, f -> f)
+                        (function None -> None | Some v__n -> if v__n = 1 then None else Some (v__n - 1))
+                        v__acc),
                   (let v__acc = match !s_requests with _, _, _, f, _ -> f in
-                   match M2.find_opt () v__acc with
-                   | None -> v__acc
-                   | Some v__n ->
-                       if
-                         v__n
-                         = List.length
-                             (match
-                                M1.find_opt
-                                  (match v_o with _, f, _ -> f)
-                                  (match !s_requests with f, _, _, _, _ -> f)
-                              with
-                             | None -> []
-                             | Some v__r -> v__r :: [])
-                       then M2.remove () v__acc
-                       else
-                         M2.add ()
-                           (v__n
-                           - List.length
-                               (match
-                                  M1.find_opt
-                                    (match v_o with _, f, _ -> f)
-                                    (match !s_requests with f, _, _, _, _ -> f)
-                                with
-                               | None -> []
-                               | Some v__r -> v__r :: []))
-                           v__acc),
-                  match
-                    M1.find_opt (match v_o with _, f, _ -> f) (match !s_requests with f, _, _, _, _ -> f)
-                  with
+                   M2.update ()
+                     (function
+                       | None -> None
+                       | Some v__n ->
+                           let v__found = v__found' in
+                           if v__n = List.length (match v__found with None -> [] | Some v__r -> v__r :: [])
+                           then None
+                           else
+                             Some
+                               (v__n
+                               - List.length (match v__found with None -> [] | Some v__r -> v__r :: [])))
+                     v__acc),
+                  match v__found' with
                   | None -> ( match !s_requests with _, _, _, _, f -> f)
-                  | Some v__tup -> (
+                  | Some v__tup ->
                       let v__acc = match !s_requests with _, _, _, _, f -> f in
-                      match M1.find_opt (match v__tup with f, _, _ -> f) v__acc with
-                      | None -> v__acc
-                      | Some v__b ->
-                          let v__b =
-                            M3.fold
-                              (fun v k b -> M3.update v (Rt.decr k) b)
-                              (M3.update v__tup Rt.incr M3.empty) v__b
-                          in
-                          if (M3.compare Int.compare) v__b M3.empty = 0 then
-                            M1.remove (match v__tup with f, _, _ -> f) v__acc
-                          else M1.add (match v__tup with f, _, _ -> f) v__b v__acc) ))
+                      M1.update
+                        (match v__tup with f, _, _ -> f)
+                        (function
+                          | None -> None
+                          | Some v__b ->
+                              let v__b = M3.update v__tup (Rt.decr 1) v__b in
+                              if M3.is_empty v__b then None else Some v__b)
+                        v__acc ))
             (match
                List.fold_left
                  (fun v_found v_r -> Some v_r)
@@ -470,68 +434,42 @@ let step s_requests (v_q : query) (emit : answer -> unit) =
                 S0.empty,
                 false );
             s_requests :=
+              let v__found' =
+                M0.find_opt
+                  (match v_q with _, f, _, _, _ -> f)
+                  (match !s_requests with _, f, _, _, _ -> f)
+              in
               ( List.fold_left
                   (fun v__acc v__tup -> M1.remove (match v__tup with _, f, _ -> f) v__acc)
                   (match !s_requests with f, _, _, _, _ -> f)
-                  (List.rev
-                     (match
-                        M0.find_opt
-                          (match v_q with _, f, _, _, _ -> f)
-                          (match !s_requests with _, f, _, _, _ -> f)
-                      with
-                     | None -> []
-                     | Some v__b -> v__b)),
+                  (List.rev (match v__found' with None -> [] | Some v__b -> v__b)),
                 M0.remove (match v_q with _, f, _, _, _ -> f) (match !s_requests with _, f, _, _, _ -> f),
                 M0.remove (match v_q with _, f, _, _, _ -> f) (match !s_requests with _, _, f, _, _ -> f),
                 (let v__acc = match !s_requests with _, _, _, f, _ -> f in
-                 match M2.find_opt () v__acc with
-                 | None -> v__acc
-                 | Some v__n ->
-                     if
-                       v__n
-                       =
-                       match
-                         M0.find_opt
-                           (match v_q with _, f, _, _, _ -> f)
-                           (match !s_requests with _, _, f, _, _ -> f)
-                       with
-                       | None -> 0
-                       | Some v__n -> v__n
-                     then M2.remove () v__acc
-                     else
-                       M2.add ()
-                         (v__n
-                         -
-                         match
+                 M2.update ()
+                   (function
+                     | None -> None
+                     | Some v__n ->
+                         let v__found =
                            M0.find_opt
                              (match v_q with _, f, _, _, _ -> f)
                              (match !s_requests with _, _, f, _, _ -> f)
-                         with
-                         | None -> 0
-                         | Some v__n -> v__n)
-                         v__acc),
+                         in
+                         if v__n = match v__found with None -> 0 | Some v__n -> v__n then None
+                         else Some (v__n - match v__found with None -> 0 | Some v__n -> v__n))
+                   v__acc),
                 List.fold_left
                   (fun v__acc v__tup ->
-                    match M1.find_opt (match v__tup with f, _, _ -> f) v__acc with
-                    | None -> v__acc
-                    | Some v__b ->
-                        let v__b =
-                          M3.fold
-                            (fun v k b -> M3.update v (Rt.decr k) b)
-                            (M3.update v__tup Rt.incr M3.empty) v__b
-                        in
-                        if (M3.compare Int.compare) v__b M3.empty = 0 then
-                          M1.remove (match v__tup with f, _, _ -> f) v__acc
-                        else M1.add (match v__tup with f, _, _ -> f) v__b v__acc)
+                    M1.update
+                      (match v__tup with f, _, _ -> f)
+                      (function
+                        | None -> None
+                        | Some v__b ->
+                            let v__b = M3.update v__tup (Rt.decr 1) v__b in
+                            if M3.is_empty v__b then None else Some v__b)
+                      v__acc)
                   (match !s_requests with _, _, _, _, f -> f)
-                  (List.rev
-                     (match
-                        M0.find_opt
-                          (match v_q with _, f, _, _, _ -> f)
-                          (match !s_requests with _, f, _, _, _ -> f)
-                      with
-                     | None -> []
-                     | Some v__b -> v__b)) )
+                  (List.rev (match v__found' with None -> [] | Some v__b -> v__b)) )
           end
           else
             begin if (match v_q with _, _, _, f, _ -> f) = "count_node" then begin

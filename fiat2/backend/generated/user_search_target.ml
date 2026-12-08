@@ -58,12 +58,10 @@ let step s_users (v_q : query) (emit : answer -> unit) =
   if (match v_q with _, _, f, _ -> f) = "add" then
     begin if
       let v__pk_row = ((match v_q with f, _, _, _ -> f), match v_q with _, f, _, _ -> f) in
-      (M0.compare Int.compare)
+      M0.is_empty
         (match M1.find_opt (match v__pk_row with f, _ -> f) (match !s_users with f, _, _ -> f) with
         | None -> M0.empty
         | Some v__r -> M0.update v__r Rt.incr M0.empty)
-        M0.empty
-      = 0
     then begin
       s_users :=
         ( (let v__acc = match !s_users with f, _, _ -> f in
@@ -101,37 +99,38 @@ let step s_users (v_q : query) (emit : answer -> unit) =
   else
     begin if (match v_q with _, _, f, _ -> f) = "remove" then begin
       s_users :=
+        let v__found = M1.find_opt (match v_q with f, _, _, _ -> f) (match !s_users with f, _, _ -> f) in
         ( M1.remove (match v_q with f, _, _, _ -> f) (match !s_users with f, _, _ -> f),
-          (match M1.find_opt (match v_q with f, _, _, _ -> f) (match !s_users with f, _, _ -> f) with
+          (match v__found with
           | None -> ( match !s_users with _, f, _ -> f)
           | Some v__r ->
               List.fold_left
                 (fun v__wacc v__w ->
                   List.fold_left
                     (fun v__gacc v__g ->
-                      match M1.find_opt v__g v__gacc with
-                      | None -> v__gacc
-                      | Some v__s ->
-                          let v__s = S1.diff v__s (S1.add (match v__r with f, _ -> f) S1.empty) in
-                          if S1.compare v__s S1.empty = 0 then M1.remove v__g v__gacc
-                          else M1.add v__g v__s v__gacc)
+                      M1.update v__g
+                        (function
+                          | None -> None
+                          | Some v__s ->
+                              let v__s = S1.diff v__s (S1.add (match v__r with f, _ -> f) S1.empty) in
+                              if S1.is_empty v__s then None else Some v__s)
+                        v__gacc)
                     v__wacc
                     (List.rev (Rt.trigrams ("  " ^ v__w ^ " "))))
                 (match !s_users with _, f, _ -> f)
                 (List.rev (Rt.words "" (match v__r with _, f -> f)))),
-          match M1.find_opt (match v_q with f, _, _, _ -> f) (match !s_users with f, _, _ -> f) with
+          match v__found with
           | None -> ( match !s_users with _, _, f -> f)
-          | Some v__tup -> (
+          | Some v__tup ->
               let v__acc = match !s_users with _, _, f -> f in
-              match M1.find_opt (match v__tup with _, f -> f) v__acc with
-              | None -> v__acc
-              | Some v__b ->
-                  let v__b =
-                    M0.fold (fun v k b -> M0.update v (Rt.decr k) b) (M0.update v__tup Rt.incr M0.empty) v__b
-                  in
-                  if (M0.compare Int.compare) v__b M0.empty = 0 then
-                    M1.remove (match v__tup with _, f -> f) v__acc
-                  else M1.add (match v__tup with _, f -> f) v__b v__acc) )
+              M1.update
+                (match v__tup with _, f -> f)
+                (function
+                  | None -> None
+                  | Some v__b ->
+                      let v__b = M0.update v__tup (Rt.decr 1) v__b in
+                      if M0.is_empty v__b then None else Some v__b)
+                v__acc )
     end
     else
       begin if (match v_q with _, _, f, _ -> f) = "find" then begin

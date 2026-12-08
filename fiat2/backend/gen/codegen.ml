@@ -208,10 +208,17 @@ let rec expr c e =
       else
         sprintf "(match %s with (%s) -> f)" (expr c e1)
           (String.concat ", " (List.map (fun (g, _) -> if g = f then "f" else "_") fs))
-  | EOptMatch (e1, e2, x, e3) ->
+  | EOptMatch (e1, e2, x, e3) -> (
       let t = match type_of c e1 with TOption t -> t | _ -> unsupported "not an option" in
-      sprintf "(match %s with None -> %s | Some %s -> %s)" (expr c e1) (expr c e2) (var x)
-        (expr { c with env = (x, t) :: c.env } e3)
+      let c' = { c with env = (x, t) :: c.env } in
+      (* A match on a lookup that leaves the dictionary alone when absent, and otherwise deletes or replaces
+         that entry, walks it once, as an update *)
+      match e1 with
+      | EBinop (OLookup, d, k) when e2 = d && removal c' d k x e3 <> None ->
+          let kt = match type_of c d with TDict (_, kt, _) -> kt | _ -> unsupported "not a dict" in
+          sprintf "(%s.update %s (function None -> None | Some %s -> %s) %s)" (map kt) (expr c k) (var x)
+            (Option.get (removal c' d k x e3)) (expr c d)
+      | _ -> sprintf "(match %s with None -> %s | Some %s -> %s)" (expr c e1) (expr c e2) (var x) (expr c' e3))
   | ESort (tag, e1) ->
       let t = elem (type_of c e1) in
       (match tag with
@@ -220,6 +227,22 @@ let rec expr c e =
        | LikeBag -> sprintf "(List.concat_map (fun (v, n) -> List.init n (fun _ -> v)) (%s.bindings %s))" (map t) (expr c e1)
        | LikeSet when computed e1 -> sprintf "(List.sort_uniq %s %s)" (cmp t) (set_list c e1)
        | LikeSet -> sprintf "(%s.elements %s)" (set t) (expr c e1))
+
+(* The new entry of d at k as an option, None when e deletes it, when e is a let or a branch over deletes and inserts
+   of d at k, under no binder of a variable of d or k *)
+and removal c d k x e =
+  let vs = free d @ free k in
+  match e with
+  | EBinop (ODelete, d', k') when d' = d && k' = k -> Some "None"
+  | ETernop (OInsert, d', k', v) when d' = d && k' = k -> Some (sprintf "(Some %s)" (expr c v))
+  | EIf (b, e1, e2) -> (
+      match removal c d k x e1, removal c d k x e2 with
+      | Some a, Some b' -> Some (sprintf "(if %s then %s else %s)" (expr c b) a b')
+      | _ -> None)
+  | ELet (e1, y, e2) when not (List.mem y vs) ->
+      Option.map (sprintf "(let %s = %s in %s)" (var y) (expr c e1))
+        (removal { c with env = (y, type_of c e1) :: c.env } d k x e2)
+  | _ -> None
 
 (* The representation rule: a bag or set computed only to be iterated, by a flatmap, a sort, an aggregate or
    a conversion to a set, is generated as a list of its elements, a bag's each as many times as it counts, a
@@ -311,10 +334,20 @@ and binop c o e1 e2 =
   | OConcat -> sprintf "(%s @ %s)" x y
   | OConcatString -> sprintf "(%s ^ %s)" x y
   | OLess -> sprintf "(%s < %s)" x y
+  | OEq when (match e2 with EAtom (AEmptyBag _ | AEmptySet _ | AEmptyDict _) -> true | _ -> false) ->
+      (match type_of c e1 with
+       | TBag t | TDict (_, t, _) -> sprintf "(%s.is_empty %s)" (map t) x
+       | TSet t -> sprintf "(%s.is_empty %s)" (set t) x
+       | t -> eq t x y)
   | OEq -> eq (type_of c e1) x y
   | OCons -> sprintf "(%s :: %s)" x y
   | ORange -> sprintf "(Rt.range %s %s)" x y
   | OBagInsert -> sprintf "(%s.update %s Rt.incr %s)" (map (elem (type_of c e1))) y x
+  (* Taking one element away is a decrement *)
+  | OBagDiff when (match e2 with EBinop (OBagInsert, EAtom (AEmptyBag _), _) -> true | _ -> false) -> (
+      match e2 with
+      | EBinop (OBagInsert, _, v) -> sprintf "(%s.update %s (Rt.decr 1) %s)" (map (elem (type_of c e1))) (expr c v) x
+      | _ -> assert false)
   | OBagDiff -> sprintf "(%s.fold (fun v k b -> %s.update v (Rt.decr k) b) %s %s)" (map (elem (type_of c e1))) (map (elem (type_of c e1))) y x
   | OSetInsert -> sprintf "(%s.add %s %s)" (set (elem (type_of c e1))) y x
   | OSetUnion -> sprintf "(%s.union %s %s)" (set (elem (type_of c e1))) x y

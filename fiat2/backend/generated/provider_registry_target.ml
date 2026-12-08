@@ -43,24 +43,20 @@ let step s_providers (v_q : query) (emit : answer -> unit) =
            (match v_q with _, f, _, _ -> f),
            match v_q with _, _, f, _ -> f )
        in
-       (M1.compare Int.compare)
+       M1.is_empty
          (match M0.find_opt (match v__pk_row with _, f, _ -> f) (match !s_providers with f, _ -> f) with
          | None -> M1.empty
-         | Some v__r -> M1.update v__r Rt.incr M1.empty)
-         M1.empty
-       = 0)
+         | Some v__r -> M1.update v__r Rt.incr M1.empty))
       &&
       let v__pk_row =
         ( (match v_q with f, _, _, _ -> f),
           (match v_q with _, f, _, _ -> f),
           match v_q with _, _, f, _ -> f )
       in
-      (M1.compare Int.compare)
+      M1.is_empty
         (match M0.find_opt (match v__pk_row with f, _, _ -> f) (match !s_providers with _, f -> f) with
         | None -> M1.empty
         | Some v__r -> M1.update v__r Rt.incr M1.empty)
-        M1.empty
-      = 0
     then begin
       s_providers :=
         ( (let v__acc = match !s_providers with f, _ -> f in
@@ -94,7 +90,7 @@ let step s_providers (v_q : query) (emit : answer -> unit) =
   else
     begin if (match v_q with _, _, _, f -> f) = "rename" then
       begin if
-        (M1.compare Int.compare)
+        M1.is_empty
           (List.fold_left
              (fun acc v_p ->
                M1.union
@@ -125,11 +121,12 @@ let step s_providers (v_q : query) (emit : answer -> unit) =
              (match M0.find_opt (match v_q with _, f, _, _ -> f) (match !s_providers with f, _ -> f) with
              | None -> []
              | Some v__r -> v__r :: []))
-          M1.empty
-        = 0
       then begin
         s_providers :=
-          ( (match M0.find_opt (match v_q with _, f, _, _ -> f) (match !s_providers with f, _ -> f) with
+          let v__found =
+            M0.find_opt (match v_q with _, f, _, _ -> f) (match !s_providers with f, _ -> f)
+          in
+          ( (match v__found with
             | None -> ( match !s_providers with f, _ -> f)
             | Some v__r ->
                 let v__acc = match !s_providers with f, _ -> f in
@@ -140,7 +137,7 @@ let step s_providers (v_q : query) (emit : answer -> unit) =
                     match v_p with _, _, f -> f )
                 in
                 M0.add (match v__tup with _, f, _ -> f) v__tup v__acc),
-            match M0.find_opt (match v_q with _, f, _, _ -> f) (match !s_providers with f, _ -> f) with
+            match v__found with
             | None -> ( match !s_providers with _, f -> f)
             | Some v__r ->
                 let v__acc =

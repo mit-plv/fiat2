@@ -60,24 +60,20 @@ let step s_areas (v_q : query) (emit : answer -> unit) =
            (match v_q with _, f, _, _ -> f),
            match v_q with _, _, f, _ -> f )
        in
-       (M2.compare Int.compare)
+       M2.is_empty
          (match M0.find_opt (match v__pk_row with _, f, _ -> f) (match !s_areas with f, _, _ -> f) with
          | None -> M2.empty
-         | Some v__r -> M2.update v__r Rt.incr M2.empty)
-         M2.empty
-       = 0)
+         | Some v__r -> M2.update v__r Rt.incr M2.empty))
       &&
       let v__pk_row =
         ( (match v_q with f, _, _, _ -> f),
           (match v_q with _, f, _, _ -> f),
           match v_q with _, _, f, _ -> f )
       in
-      (M2.compare Int.compare)
+      M2.is_empty
         (match M0.find_opt (match v__pk_row with _, _, f -> f) (match !s_areas with _, f, _ -> f) with
         | None -> M2.empty
         | Some v__r -> M2.update v__r Rt.incr M2.empty)
-        M2.empty
-      = 0
     then begin
       s_areas :=
         ( (let v__acc = match !s_areas with f, _, _ -> f in
@@ -134,28 +130,28 @@ let step s_areas (v_q : query) (emit : answer -> unit) =
   else
     begin if (match v_q with _, _, _, f -> f) = "delete" then begin
       s_areas :=
+        let v__found = M0.find_opt (match v_q with _, f, _, _ -> f) (match !s_areas with f, _, _ -> f) in
         ( M0.remove (match v_q with _, f, _, _ -> f) (match !s_areas with f, _, _ -> f),
-          (match M0.find_opt (match v_q with _, f, _, _ -> f) (match !s_areas with f, _, _ -> f) with
+          (match v__found with
           | None -> ( match !s_areas with _, f, _ -> f)
           | Some v__r -> M0.remove (match v__r with _, _, f -> f) (match !s_areas with _, f, _ -> f)),
-          match M0.find_opt (match v_q with _, f, _, _ -> f) (match !s_areas with f, _, _ -> f) with
+          match v__found with
           | None -> ( match !s_areas with _, _, f -> f)
-          | Some v__tup -> (
+          | Some v__tup ->
               let v__acc = match !s_areas with _, _, f -> f in
-              match M1.find_opt (match v__tup with f, _, _ -> f) v__acc with
-              | None -> v__acc
-              | Some v__b ->
-                  let v__b =
-                    M2.fold (fun v k b -> M2.update v (Rt.decr k) b) (M2.update v__tup Rt.incr M2.empty) v__b
-                  in
-                  if (M2.compare Int.compare) v__b M2.empty = 0 then
-                    M1.remove (match v__tup with f, _, _ -> f) v__acc
-                  else M1.add (match v__tup with f, _, _ -> f) v__b v__acc) )
+              M1.update
+                (match v__tup with f, _, _ -> f)
+                (function
+                  | None -> None
+                  | Some v__b ->
+                      let v__b = M2.update v__tup (Rt.decr 1) v__b in
+                      if M2.is_empty v__b then None else Some v__b)
+                v__acc )
     end
     else
       begin if (match v_q with _, _, _, f -> f) = "update" then
         begin if
-          (M2.compare Int.compare)
+          M2.is_empty
             (List.fold_left
                (fun acc v_a ->
                  M2.union
@@ -186,11 +182,12 @@ let step s_areas (v_q : query) (emit : answer -> unit) =
                (match M0.find_opt (match v_q with _, f, _, _ -> f) (match !s_areas with f, _, _ -> f) with
                | None -> []
                | Some v__r -> v__r :: []))
-            M2.empty
-          = 0
         then begin
           s_areas :=
-            ( (match M0.find_opt (match v_q with _, f, _, _ -> f) (match !s_areas with f, _, _ -> f) with
+            let v__found =
+              M0.find_opt (match v_q with _, f, _, _ -> f) (match !s_areas with f, _, _ -> f)
+            in
+            ( (match v__found with
               | None -> ( match !s_areas with f, _, _ -> f)
               | Some v__r ->
                   let v__acc = match !s_areas with f, _, _ -> f in
@@ -201,7 +198,7 @@ let step s_areas (v_q : query) (emit : answer -> unit) =
                       match v_q with _, _, f, _ -> f )
                   in
                   M0.add (match v__tup with _, f, _ -> f) v__tup v__acc),
-              (match M0.find_opt (match v_q with _, f, _, _ -> f) (match !s_areas with f, _, _ -> f) with
+              (match v__found with
               | None -> ( match !s_areas with _, f, _ -> f)
               | Some v__r ->
                   let v__acc =
@@ -214,22 +211,19 @@ let step s_areas (v_q : query) (emit : answer -> unit) =
                       match v_q with _, _, f, _ -> f )
                   in
                   M0.add (match v__tup with _, _, f -> f) v__tup v__acc),
-              match M0.find_opt (match v_q with _, f, _, _ -> f) (match !s_areas with f, _, _ -> f) with
+              match v__found with
               | None -> ( match !s_areas with _, _, f -> f)
               | Some v__tup ->
                   let v__acc = match !s_areas with _, _, f -> f in
                   let v__acc =
-                    match M1.find_opt (match v__tup with f, _, _ -> f) v__acc with
-                    | None -> v__acc
-                    | Some v__b ->
-                        let v__b =
-                          M2.fold
-                            (fun v k b -> M2.update v (Rt.decr k) b)
-                            (M2.update v__tup Rt.incr M2.empty) v__b
-                        in
-                        if (M2.compare Int.compare) v__b M2.empty = 0 then
-                          M1.remove (match v__tup with f, _, _ -> f) v__acc
-                        else M1.add (match v__tup with f, _, _ -> f) v__b v__acc
+                    M1.update
+                      (match v__tup with f, _, _ -> f)
+                      (function
+                        | None -> None
+                        | Some v__b ->
+                            let v__b = M2.update v__tup (Rt.decr 1) v__b in
+                            if M2.is_empty v__b then None else Some v__b)
+                      v__acc
                   in
                   let v__tup =
                     let v_a = v__tup in
@@ -263,6 +257,9 @@ let step s_areas (v_q : query) (emit : answer -> unit) =
       else
         begin if (match v_q with _, _, _, f -> f) = "floor_removed" then begin
           s_areas :=
+            let v__found =
+              M1.find_opt (match v_q with f, _, _, _ -> f) (match !s_areas with _, _, f -> f)
+            in
             ( List.fold_left
                 (fun v__acc v__tup ->
                   let v__tup =
@@ -277,9 +274,7 @@ let step s_areas (v_q : query) (emit : answer -> unit) =
                         match (Rt.cmp_option String.compare) a0 b0 with
                         | 0 -> ( match String.compare a1 b1 with 0 -> String.compare a2 b2 | c -> c)
                         | c -> c)
-                      (match
-                         M1.find_opt (match v_q with f, _, _, _ -> f) (match !s_areas with _, _, f -> f)
-                       with
+                      (match v__found with
                       | None -> []
                       | Some v__b -> M2.fold (fun v n l -> Rt.repeat v n l) v__b []))),
               List.fold_left
@@ -296,25 +291,20 @@ let step s_areas (v_q : query) (emit : answer -> unit) =
                         match (Rt.cmp_option String.compare) a0 b0 with
                         | 0 -> ( match String.compare a1 b1 with 0 -> String.compare a2 b2 | c -> c)
                         | c -> c)
-                      (match
-                         M1.find_opt (match v_q with f, _, _, _ -> f) (match !s_areas with _, _, f -> f)
-                       with
+                      (match v__found with
                       | None -> []
                       | Some v__b -> M2.fold (fun v n l -> Rt.repeat v n l) v__b []))),
               List.fold_left
                 (fun v__acc v__tup ->
                   let v__acc =
-                    match M1.find_opt (match v__tup with f, _, _ -> f) v__acc with
-                    | None -> v__acc
-                    | Some v__b ->
-                        let v__b =
-                          M2.fold
-                            (fun v k b -> M2.update v (Rt.decr k) b)
-                            (M2.update v__tup Rt.incr M2.empty) v__b
-                        in
-                        if (M2.compare Int.compare) v__b M2.empty = 0 then
-                          M1.remove (match v__tup with f, _, _ -> f) v__acc
-                        else M1.add (match v__tup with f, _, _ -> f) v__b v__acc
+                    M1.update
+                      (match v__tup with f, _, _ -> f)
+                      (function
+                        | None -> None
+                        | Some v__b ->
+                            let v__b = M2.update v__tup (Rt.decr 1) v__b in
+                            if M2.is_empty v__b then None else Some v__b)
+                      v__acc
                   in
                   let v__tup =
                     let v_a = v__tup in
@@ -333,9 +323,7 @@ let step s_areas (v_q : query) (emit : answer -> unit) =
                         match (Rt.cmp_option String.compare) a0 b0 with
                         | 0 -> ( match String.compare a1 b1 with 0 -> String.compare a2 b2 | c -> c)
                         | c -> c)
-                      (match
-                         M1.find_opt (match v_q with f, _, _, _ -> f) (match !s_areas with _, _, f -> f)
-                       with
+                      (match v__found with
                       | None -> []
                       | Some v__b -> M2.fold (fun v n l -> Rt.repeat v n l) v__b []))) )
         end

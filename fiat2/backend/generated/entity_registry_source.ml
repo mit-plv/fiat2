@@ -67,7 +67,7 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
              | None -> true
              | Some v__k ->
                  not
-                   ((M2.compare Int.compare)
+                   (M2.is_empty
                       (List.fold_left
                          (fun acc v__c ->
                            M2.union
@@ -75,9 +75,7 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                              acc
                              (if (match v__c with _, f -> f) = v__k then M2.update v__c Rt.incr M2.empty
                               else M2.empty))
-                         M2.empty v__new)
-                      M2.empty
-                   = 0)
+                         M2.empty v__new))
            then v__acc
            else false)
          true (List.rev !s_entities))
@@ -195,7 +193,7 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                   | None -> true
                   | Some v__k ->
                       not
-                        ((M2.compare Int.compare)
+                        (M2.is_empty
                            (List.fold_left
                               (fun acc v__c ->
                                 M2.union
@@ -203,9 +201,7 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                                   acc
                                   (if (match v__c with _, f -> f) = v__k then M2.update v__c Rt.incr M2.empty
                                    else M2.empty))
-                              M2.empty !s_config_entries)
-                           M2.empty
-                        = 0)
+                              M2.empty !s_config_entries))
                 then v__acc
                 else false)
               true (List.rev v__new))
@@ -229,7 +225,7 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                   | None -> true
                   | Some v__k ->
                       not
-                        ((M1.compare Int.compare)
+                        (M1.is_empty
                            (List.fold_left
                               (fun acc v__c ->
                                 M1.union
@@ -237,9 +233,7 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                                   acc
                                   (if (match v__c with _, f -> f) = v__k then M1.update v__c Rt.incr M1.empty
                                    else M1.empty))
-                              M1.empty !s_devices)
-                           M1.empty
-                        = 0)
+                              M1.empty !s_devices))
                 then v__acc
                 else false)
               true (List.rev v__new))
@@ -277,7 +271,7 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                | None -> true
                | Some v__k ->
                    not
-                     ((M2.compare Int.compare)
+                     (M2.is_empty
                         (List.fold_left
                            (fun acc v__c ->
                              M2.union
@@ -285,9 +279,7 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                                acc
                                (if (match v__c with _, f -> f) = v__k then M2.update v__c Rt.incr M2.empty
                                 else M2.empty))
-                           M2.empty v__new)
-                        M2.empty
-                     = 0)
+                           M2.empty v__new))
              then v__acc
              else false)
            true (List.rev !s_entities))
@@ -341,7 +333,7 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                  | None -> true
                  | Some v__k ->
                      not
-                       ((M1.compare Int.compare)
+                       (M1.is_empty
                           (List.fold_left
                              (fun acc v__c ->
                                M1.union
@@ -349,9 +341,7 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                                  acc
                                  (if (match v__c with _, f -> f) = v__k then M1.update v__c Rt.incr M1.empty
                                   else M1.empty))
-                             M1.empty v__new)
-                          M1.empty
-                       = 0)
+                             M1.empty v__new))
                then v__acc
                else false)
              true (List.rev !s_entities))
@@ -403,7 +393,7 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                    | None -> true
                    | Some v__k ->
                        not
-                         ((M1.compare Int.compare)
+                         (M1.is_empty
                             (List.fold_left
                                (fun acc v__c ->
                                  M1.union
@@ -411,9 +401,7 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                                    acc
                                    (if (match v__c with _, f -> f) = v__k then M1.update v__c Rt.incr M1.empty
                                     else M1.empty))
-                               M1.empty v__new)
-                            M1.empty
-                         = 0)
+                               M1.empty v__new))
                  then v__acc
                  else false)
                true (List.rev !s_entities))
@@ -531,7 +519,7 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                         | None -> true
                         | Some v__k ->
                             not
-                              ((M2.compare Int.compare)
+                              (M2.is_empty
                                  (List.fold_left
                                     (fun acc v__c ->
                                       M2.union
@@ -540,9 +528,7 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                                         (if (match v__c with _, f -> f) = v__k then
                                            M2.update v__c Rt.incr M2.empty
                                          else M2.empty))
-                                    M2.empty !s_config_entries)
-                                 M2.empty
-                              = 0)
+                                    M2.empty !s_config_entries))
                       then v__acc
                       else false)
                     true (List.rev v__new))
@@ -563,7 +549,7 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                         | None -> true
                         | Some v__k ->
                             not
-                              ((M1.compare Int.compare)
+                              (M1.is_empty
                                  (List.fold_left
                                     (fun acc v__c ->
                                       M1.union
@@ -572,9 +558,7 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                                         (if (match v__c with _, f -> f) = v__k then
                                            M1.update v__c Rt.incr M1.empty
                                          else M1.empty))
-                                    M1.empty !s_devices)
-                                 M1.empty
-                              = 0)
+                                    M1.empty !s_devices))
                       then v__acc
                       else false)
                     true (List.rev v__new))
@@ -765,7 +749,7 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                           | None -> true
                           | Some v__k ->
                               not
-                                ((M2.compare Int.compare)
+                                (M2.is_empty
                                    (List.fold_left
                                       (fun acc v__c ->
                                         M2.union
@@ -774,9 +758,7 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                                           (if (match v__c with _, f -> f) = v__k then
                                              M2.update v__c Rt.incr M2.empty
                                            else M2.empty))
-                                      M2.empty !s_config_entries)
-                                   M2.empty
-                                = 0)
+                                      M2.empty !s_config_entries))
                         then v__acc
                         else false)
                       true (List.rev v__new))
@@ -805,7 +787,7 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                           | None -> true
                           | Some v__k ->
                               not
-                                ((M1.compare Int.compare)
+                                (M1.is_empty
                                    (List.fold_left
                                       (fun acc v__c ->
                                         M1.union
@@ -814,9 +796,7 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                                           (if (match v__c with _, f -> f) = v__k then
                                              M1.update v__c Rt.incr M1.empty
                                            else M1.empty))
-                                      M1.empty !s_devices)
-                                   M1.empty
-                                = 0)
+                                      M1.empty !s_devices))
                         then v__acc
                         else false)
                       true (List.rev v__new))
@@ -923,7 +903,7 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                             | None -> true
                             | Some v__k ->
                                 not
-                                  ((M2.compare Int.compare)
+                                  (M2.is_empty
                                      (List.fold_left
                                         (fun acc v__c ->
                                           M2.union
@@ -932,9 +912,7 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                                             (if (match v__c with _, f -> f) = v__k then
                                                M2.update v__c Rt.incr M2.empty
                                              else M2.empty))
-                                        M2.empty !s_config_entries)
-                                     M2.empty
-                                  = 0)
+                                        M2.empty !s_config_entries))
                           then v__acc
                           else false)
                         true (List.rev v__new))
@@ -956,7 +934,7 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                             | None -> true
                             | Some v__k ->
                                 not
-                                  ((M1.compare Int.compare)
+                                  (M1.is_empty
                                      (List.fold_left
                                         (fun acc v__c ->
                                           M1.union
@@ -965,9 +943,7 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                                             (if (match v__c with _, f -> f) = v__k then
                                                M1.update v__c Rt.incr M1.empty
                                              else M1.empty))
-                                        M1.empty !s_devices)
-                                     M1.empty
-                                  = 0)
+                                        M1.empty !s_devices))
                           then v__acc
                           else false)
                         true (List.rev v__new))
@@ -1011,7 +987,7 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                            | None -> true
                            | Some v__k ->
                                not
-                                 ((M1.compare Int.compare)
+                                 (M1.is_empty
                                     (List.fold_left
                                        (fun acc v__c ->
                                          M1.union
@@ -1020,9 +996,7 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                                            (if (match v__c with _, f -> f) = v__k then
                                               M1.update v__c Rt.incr M1.empty
                                             else M1.empty))
-                                       M1.empty v__new)
-                                    M1.empty
-                                 = 0)
+                                       M1.empty v__new))
                          then v__acc
                          else false)
                        true (List.rev !s_entities))
@@ -1175,7 +1149,7 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                               | None -> true
                               | Some v__k ->
                                   not
-                                    ((M2.compare Int.compare)
+                                    (M2.is_empty
                                        (List.fold_left
                                           (fun acc v__c ->
                                             M2.union
@@ -1184,9 +1158,7 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                                               (if (match v__c with _, f -> f) = v__k then
                                                  M2.update v__c Rt.incr M2.empty
                                                else M2.empty))
-                                          M2.empty !s_config_entries)
-                                       M2.empty
-                                    = 0)
+                                          M2.empty !s_config_entries))
                             then v__acc
                             else false)
                           true (List.rev v__new))
@@ -1217,7 +1189,7 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                               | None -> true
                               | Some v__k ->
                                   not
-                                    ((M1.compare Int.compare)
+                                    (M1.is_empty
                                        (List.fold_left
                                           (fun acc v__c ->
                                             M1.union
@@ -1226,9 +1198,7 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                                               (if (match v__c with _, f -> f) = v__k then
                                                  M1.update v__c Rt.incr M1.empty
                                                else M1.empty))
-                                          M1.empty !s_devices)
-                                       M1.empty
-                                    = 0)
+                                          M1.empty !s_devices))
                             then v__acc
                             else false)
                           true (List.rev v__new))
@@ -1355,7 +1325,7 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                                 | None -> true
                                 | Some v__k ->
                                     not
-                                      ((M2.compare Int.compare)
+                                      (M2.is_empty
                                          (List.fold_left
                                             (fun acc v__c ->
                                               M2.union
@@ -1364,9 +1334,7 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                                                 (if (match v__c with _, f -> f) = v__k then
                                                    M2.update v__c Rt.incr M2.empty
                                                  else M2.empty))
-                                            M2.empty !s_config_entries)
-                                         M2.empty
-                                      = 0)
+                                            M2.empty !s_config_entries))
                               then v__acc
                               else false)
                             true (List.rev v__new))
@@ -1394,7 +1362,7 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                                 | None -> true
                                 | Some v__k ->
                                     not
-                                      ((M1.compare Int.compare)
+                                      (M1.is_empty
                                          (List.fold_left
                                             (fun acc v__c ->
                                               M1.union
@@ -1403,9 +1371,7 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                                                 (if (match v__c with _, f -> f) = v__k then
                                                    M1.update v__c Rt.incr M1.empty
                                                  else M1.empty))
-                                            M1.empty !s_devices)
-                                         M1.empty
-                                      = 0)
+                                            M1.empty !s_devices))
                               then v__acc
                               else false)
                             true (List.rev v__new))
@@ -1535,7 +1501,7 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                                 | None -> true
                                 | Some v__k ->
                                     not
-                                      ((M2.compare Int.compare)
+                                      (M2.is_empty
                                          (List.fold_left
                                             (fun acc v__c ->
                                               M2.union
@@ -1544,9 +1510,7 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                                                 (if (match v__c with _, f -> f) = v__k then
                                                    M2.update v__c Rt.incr M2.empty
                                                  else M2.empty))
-                                            M2.empty !s_config_entries)
-                                         M2.empty
-                                      = 0)
+                                            M2.empty !s_config_entries))
                               then v__acc
                               else false)
                             true (List.rev v__new))
@@ -1577,7 +1541,7 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                                 | None -> true
                                 | Some v__k ->
                                     not
-                                      ((M1.compare Int.compare)
+                                      (M1.is_empty
                                          (List.fold_left
                                             (fun acc v__c ->
                                               M1.union
@@ -1586,9 +1550,7 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                                                 (if (match v__c with _, f -> f) = v__k then
                                                    M1.update v__c Rt.incr M1.empty
                                                  else M1.empty))
-                                            M1.empty !s_devices)
-                                         M1.empty
-                                      = 0)
+                                            M1.empty !s_devices))
                               then v__acc
                               else false)
                             true (List.rev v__new))
@@ -1636,7 +1598,7 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                              | None -> true
                              | Some v__k ->
                                  not
-                                   ((M1.compare Int.compare)
+                                   (M1.is_empty
                                       (List.fold_left
                                          (fun acc v__c ->
                                            M1.union
@@ -1645,9 +1607,7 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                                              (if (match v__c with _, f -> f) = v__k then
                                                 M1.update v__c Rt.incr M1.empty
                                               else M1.empty))
-                                         M1.empty v__new)
-                                      M1.empty
-                                   = 0)
+                                         M1.empty v__new))
                            then v__acc
                            else false)
                          true (List.rev !s_entities))

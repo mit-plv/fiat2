@@ -60,12 +60,13 @@ let step s_entries (v_q : query) (emit : answer -> unit) =
                 (fun v__wacc v__w ->
                   List.fold_left
                     (fun v__gacc v__g ->
-                      match M1.find_opt v__g v__gacc with
-                      | None -> v__gacc
-                      | Some v__s ->
-                          let v__s = S1.diff v__s (S1.add (match v__r with f, _ -> f) S1.empty) in
-                          if S1.compare v__s S1.empty = 0 then M1.remove v__g v__gacc
-                          else M1.add v__g v__s v__gacc)
+                      M1.update v__g
+                        (function
+                          | None -> None
+                          | Some v__s ->
+                              let v__s = S1.diff v__s (S1.add (match v__r with f, _ -> f) S1.empty) in
+                              if S1.is_empty v__s then None else Some v__s)
+                        v__gacc)
                     v__wacc
                     (List.rev (Rt.trigrams ("  " ^ v__w ^ " "))))
                 (match !s_entries with _, f -> f)
@@ -99,12 +100,13 @@ let step s_entries (v_q : query) (emit : answer -> unit) =
                 (fun v__wacc v__w ->
                   List.fold_left
                     (fun v__gacc v__g ->
-                      match M1.find_opt v__g v__gacc with
-                      | None -> v__gacc
-                      | Some v__s ->
-                          let v__s = S1.diff v__s (S1.add (match v__r with f, _ -> f) S1.empty) in
-                          if S1.compare v__s S1.empty = 0 then M1.remove v__g v__gacc
-                          else M1.add v__g v__s v__gacc)
+                      M1.update v__g
+                        (function
+                          | None -> None
+                          | Some v__s ->
+                              let v__s = S1.diff v__s (S1.add (match v__r with f, _ -> f) S1.empty) in
+                              if S1.is_empty v__s then None else Some v__s)
+                        v__gacc)
                     v__wacc
                     (List.rev (Rt.trigrams ("  " ^ v__w ^ " "))))
                 (match !s_entries with _, f -> f)

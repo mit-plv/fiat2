@@ -50,6 +50,7 @@ let init () =
 let step s_items (v_q : query) (emit : answer -> unit) =
   if (match v_q with _, _, _, f -> f) = "update" then begin
     s_items :=
+      let v__found = M1.find_opt (match v_q with f, _, _, _ -> f) (match !s_items with f, _, _ -> f) in
       ( (let v__acc = match !s_items with f, _, _ -> f in
          let v__tup =
            ( (match v_q with f, _, _, _ -> f),
@@ -58,19 +59,18 @@ let step s_items (v_q : query) (emit : answer -> unit) =
          in
          M1.add (match v__tup with f, _, _ -> f) v__tup v__acc),
         (let v__acc =
-           match M1.find_opt (match v_q with f, _, _, _ -> f) (match !s_items with f, _, _ -> f) with
+           match v__found with
            | None -> ( match !s_items with _, f, _ -> f)
-           | Some v__tup -> (
+           | Some v__tup ->
                let v__acc = match !s_items with _, f, _ -> f in
-               match M1.find_opt (match v__tup with _, f, _ -> f) v__acc with
-               | None -> v__acc
-               | Some v__b ->
-                   let v__b =
-                     M0.fold (fun v k b -> M0.update v (Rt.decr k) b) (M0.update v__tup Rt.incr M0.empty) v__b
-                   in
-                   if (M0.compare Int.compare) v__b M0.empty = 0 then
-                     M1.remove (match v__tup with _, f, _ -> f) v__acc
-                   else M1.add (match v__tup with _, f, _ -> f) v__b v__acc)
+               M1.update
+                 (match v__tup with _, f, _ -> f)
+                 (function
+                   | None -> None
+                   | Some v__b ->
+                       let v__b = M0.update v__tup (Rt.decr 1) v__b in
+                       if M0.is_empty v__b then None else Some v__b)
+                 v__acc
          in
          let v__tup =
            ( (match v_q with f, _, _, _ -> f),
@@ -83,15 +83,14 @@ let step s_items (v_q : query) (emit : answer -> unit) =
              Some (M0.update v__tup Rt.incr (match v__old with None -> M0.empty | Some v__b -> v__b)))
            v__acc),
         let v__acc =
-          match M1.find_opt (match v_q with f, _, _, _ -> f) (match !s_items with f, _, _ -> f) with
+          match v__found with
           | None -> ( match !s_items with _, _, f -> f)
-          | Some v__r -> (
+          | Some v__r ->
               let v__acc = match !s_items with _, _, f -> f in
-              match M1.find_opt (match v__r with _, f, _ -> f) v__acc with
-              | None -> v__acc
-              | Some v__n ->
-                  if v__n = 1 then M1.remove (match v__r with _, f, _ -> f) v__acc
-                  else M1.add (match v__r with _, f, _ -> f) (v__n - 1) v__acc)
+              M1.update
+                (match v__r with _, f, _ -> f)
+                (function None -> None | Some v__n -> if v__n = 1 then None else Some (v__n - 1))
+                v__acc
         in
         let v__tup =
           ( (match v_q with f, _, _, _ -> f),
@@ -106,29 +105,28 @@ let step s_items (v_q : query) (emit : answer -> unit) =
   else
     begin if (match v_q with _, _, _, f -> f) = "delete" then begin
       s_items :=
+        let v__found = M1.find_opt (match v_q with f, _, _, _ -> f) (match !s_items with f, _, _ -> f) in
         ( M1.remove (match v_q with f, _, _, _ -> f) (match !s_items with f, _, _ -> f),
-          (match M1.find_opt (match v_q with f, _, _, _ -> f) (match !s_items with f, _, _ -> f) with
+          (match v__found with
           | None -> ( match !s_items with _, f, _ -> f)
-          | Some v__tup -> (
+          | Some v__tup ->
               let v__acc = match !s_items with _, f, _ -> f in
-              match M1.find_opt (match v__tup with _, f, _ -> f) v__acc with
-              | None -> v__acc
-              | Some v__b ->
-                  let v__b =
-                    M0.fold (fun v k b -> M0.update v (Rt.decr k) b) (M0.update v__tup Rt.incr M0.empty) v__b
-                  in
-                  if (M0.compare Int.compare) v__b M0.empty = 0 then
-                    M1.remove (match v__tup with _, f, _ -> f) v__acc
-                  else M1.add (match v__tup with _, f, _ -> f) v__b v__acc)),
-          match M1.find_opt (match v_q with f, _, _, _ -> f) (match !s_items with f, _, _ -> f) with
+              M1.update
+                (match v__tup with _, f, _ -> f)
+                (function
+                  | None -> None
+                  | Some v__b ->
+                      let v__b = M0.update v__tup (Rt.decr 1) v__b in
+                      if M0.is_empty v__b then None else Some v__b)
+                v__acc),
+          match v__found with
           | None -> ( match !s_items with _, _, f -> f)
-          | Some v__r -> (
+          | Some v__r ->
               let v__acc = match !s_items with _, _, f -> f in
-              match M1.find_opt (match v__r with _, f, _ -> f) v__acc with
-              | None -> v__acc
-              | Some v__n ->
-                  if v__n = 1 then M1.remove (match v__r with _, f, _ -> f) v__acc
-                  else M1.add (match v__r with _, f, _ -> f) (v__n - 1) v__acc) )
+              M1.update
+                (match v__r with _, f, _ -> f)
+                (function None -> None | Some v__n -> if v__n = 1 then None else Some (v__n - 1))
+                v__acc )
     end
     else
       begin if (match v_q with _, _, _, f -> f) = "get" then begin

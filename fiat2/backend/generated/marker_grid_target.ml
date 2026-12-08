@@ -57,12 +57,10 @@ let step s_markers (v_q : query) (emit : answer -> unit) =
           (match v_q with _, _, f, _ -> f),
           match v_q with _, _, _, f -> f )
       in
-      (M0.compare Int.compare)
+      M0.is_empty
         (match M1.find_opt (match v__pk_row with f, _, _ -> f) (match !s_markers with f, _ -> f) with
         | None -> M0.empty
         | Some v__r -> M0.update v__r Rt.incr M0.empty)
-        M0.empty
-      = 0
     then begin
       s_markers :=
         ( (let v__acc = match !s_markers with f, _ -> f in
@@ -94,34 +92,22 @@ let step s_markers (v_q : query) (emit : answer -> unit) =
         ( M1.remove (match v_q with f, _, _, _ -> f) (match !s_markers with f, _ -> f),
           match M1.find_opt (match v_q with f, _, _, _ -> f) (match !s_markers with f, _ -> f) with
           | None -> ( match !s_markers with _, f -> f)
-          | Some v__tup -> (
+          | Some v__tup ->
               let v__acc = match !s_markers with _, f -> f in
-              match
-                M2.find_opt
-                  ( Rt.div (match v__tup with _, f, _ -> f) 160,
-                    Rt.div (match v__tup with _, _, f -> f) 160 )
-                  v__acc
-              with
-              | None -> v__acc
-              | Some v__b ->
-                  let v__b =
-                    M0.fold (fun v k b -> M0.update v (Rt.decr k) b) (M0.update v__tup Rt.incr M0.empty) v__b
-                  in
-                  if (M0.compare Int.compare) v__b M0.empty = 0 then
-                    M2.remove
-                      ( Rt.div (match v__tup with _, f, _ -> f) 160,
-                        Rt.div (match v__tup with _, _, f -> f) 160 )
-                      v__acc
-                  else
-                    M2.add
-                      ( Rt.div (match v__tup with _, f, _ -> f) 160,
-                        Rt.div (match v__tup with _, _, f -> f) 160 )
-                      v__b v__acc) )
+              M2.update
+                (Rt.div (match v__tup with _, f, _ -> f) 160, Rt.div (match v__tup with _, _, f -> f) 160)
+                (function
+                  | None -> None
+                  | Some v__b ->
+                      let v__b = M0.update v__tup (Rt.decr 1) v__b in
+                      if M0.is_empty v__b then None else Some v__b)
+                v__acc )
     end
     else
       begin if (match v_q with _, f, _, _ -> f) = "move" then begin
         s_markers :=
-          ( (match M1.find_opt (match v_q with f, _, _, _ -> f) (match !s_markers with f, _ -> f) with
+          let v__found = M1.find_opt (match v_q with f, _, _, _ -> f) (match !s_markers with f, _ -> f) in
+          ( (match v__found with
             | None -> ( match !s_markers with f, _ -> f)
             | Some v__r ->
                 let v__acc = match !s_markers with f, _ -> f in
@@ -132,34 +118,20 @@ let step s_markers (v_q : query) (emit : answer -> unit) =
                     match v_q with _, _, _, f -> f )
                 in
                 M1.add (match v__tup with f, _, _ -> f) v__tup v__acc),
-            match M1.find_opt (match v_q with f, _, _, _ -> f) (match !s_markers with f, _ -> f) with
+            match v__found with
             | None -> ( match !s_markers with _, f -> f)
             | Some v__tup ->
                 let v__acc = match !s_markers with _, f -> f in
                 let v__acc =
-                  match
-                    M2.find_opt
-                      ( Rt.div (match v__tup with _, f, _ -> f) 160,
-                        Rt.div (match v__tup with _, _, f -> f) 160 )
-                      v__acc
-                  with
-                  | None -> v__acc
-                  | Some v__b ->
-                      let v__b =
-                        M0.fold
-                          (fun v k b -> M0.update v (Rt.decr k) b)
-                          (M0.update v__tup Rt.incr M0.empty) v__b
-                      in
-                      if (M0.compare Int.compare) v__b M0.empty = 0 then
-                        M2.remove
-                          ( Rt.div (match v__tup with _, f, _ -> f) 160,
-                            Rt.div (match v__tup with _, _, f -> f) 160 )
-                          v__acc
-                      else
-                        M2.add
-                          ( Rt.div (match v__tup with _, f, _ -> f) 160,
-                            Rt.div (match v__tup with _, _, f -> f) 160 )
-                          v__b v__acc
+                  M2.update
+                    ( Rt.div (match v__tup with _, f, _ -> f) 160,
+                      Rt.div (match v__tup with _, _, f -> f) 160 )
+                    (function
+                      | None -> None
+                      | Some v__b ->
+                          let v__b = M0.update v__tup (Rt.decr 1) v__b in
+                          if M0.is_empty v__b then None else Some v__b)
+                    v__acc
                 in
                 let v__tup =
                   let v_m = v__tup in

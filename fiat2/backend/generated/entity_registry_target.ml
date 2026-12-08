@@ -161,12 +161,10 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
         ( (match v_q with _, _, _, _, _, _, f, _, _, _, _ -> f),
           match v_q with _, _, _, _, _, _, _, f, _, _, _ -> f )
       in
-      (M5.compare Int.compare)
+      M5.is_empty
         (match M0.find_opt (match v__pk_row with _, f -> f) !s_config_entries with
         | None -> M5.empty
         | Some v__r -> M5.update v__r Rt.incr M5.empty)
-        M5.empty
-      = 0
     then begin
       s_config_entries :=
         let v__acc = !s_config_entries in
@@ -182,151 +180,138 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
     end
   else
     begin if (match v_q with _, _, _, _, _, _, _, _, f, _, _ -> f) = "remove_config_entry" then begin
-      s_entities :=
-        ( List.fold_left
-            (fun v__acc v__tup -> M0.remove (match v__tup with _, _, _, _, f, _, _ -> f) v__acc)
-            (match !s_entities with f, _, _, _, _ -> f)
-            (List.rev
-               (List.stable_sort
-                  (fun (a0, a1, a2, a3, a4, a5, a6) (b0, b1, b2, b3, b4, b5, b6) ->
-                    match (Rt.cmp_option String.compare) a0 b0 with
-                    | 0 -> (
-                        match (Rt.cmp_option String.compare) a1 b1 with
-                        | 0 -> (
-                            match (Rt.cmp_option String.compare) a2 b2 with
-                            | 0 -> (
-                                match String.compare a3 b3 with
-                                | 0 -> (
-                                    match String.compare a4 b4 with
-                                    | 0 -> (
-                                        match String.compare a5 b5 with 0 -> String.compare a6 b6 | c -> c)
-                                    | c -> c)
-                                | c -> c)
-                            | c -> c)
-                        | c -> c)
-                    | c -> c)
-                  (match
-                     M2.find_opt
-                       (Some (match v_q with _, _, _, _, _, _, _, f, _, _, _ -> f))
-                       (match !s_entities with _, _, f, _, _ -> f)
-                   with
-                  | None -> []
-                  | Some v__b -> M3.fold (fun v n l -> Rt.repeat v n l) v__b []))),
-          List.fold_left
-            (fun v__acc v__tup ->
-              M1.remove
-                ( (match v__tup with _, _, _, f, _, _, _ -> f),
-                  (match v__tup with _, _, _, _, _, f, _ -> f),
-                  match v__tup with _, _, _, _, _, _, f -> f )
-                v__acc)
-            (match !s_entities with _, f, _, _, _ -> f)
-            (List.rev
-               (List.stable_sort
-                  (fun (a0, a1, a2, a3, a4, a5, a6) (b0, b1, b2, b3, b4, b5, b6) ->
-                    match (Rt.cmp_option String.compare) a0 b0 with
-                    | 0 -> (
-                        match (Rt.cmp_option String.compare) a1 b1 with
-                        | 0 -> (
-                            match (Rt.cmp_option String.compare) a2 b2 with
-                            | 0 -> (
-                                match String.compare a3 b3 with
-                                | 0 -> (
-                                    match String.compare a4 b4 with
-                                    | 0 -> (
-                                        match String.compare a5 b5 with 0 -> String.compare a6 b6 | c -> c)
-                                    | c -> c)
-                                | c -> c)
-                            | c -> c)
-                        | c -> c)
-                    | c -> c)
-                  (match
-                     M2.find_opt
-                       (Some (match v_q with _, _, _, _, _, _, _, f, _, _, _ -> f))
-                       (match !s_entities with _, _, f, _, _ -> f)
-                   with
-                  | None -> []
-                  | Some v__b -> M3.fold (fun v n l -> Rt.repeat v n l) v__b []))),
-          M2.remove
-            (Some (match v_q with _, _, _, _, _, _, _, f, _, _, _ -> f))
-            (match !s_entities with _, _, f, _, _ -> f),
-          List.fold_left
-            (fun v__acc v__tup ->
-              match M2.find_opt (match v__tup with _, _, f, _, _, _, _ -> f) v__acc with
-              | None -> v__acc
-              | Some v__b ->
-                  let v__b =
-                    M3.fold (fun v k b -> M3.update v (Rt.decr k) b) (M3.update v__tup Rt.incr M3.empty) v__b
-                  in
-                  if (M3.compare Int.compare) v__b M3.empty = 0 then
-                    M2.remove (match v__tup with _, _, f, _, _, _, _ -> f) v__acc
-                  else M2.add (match v__tup with _, _, f, _, _, _, _ -> f) v__b v__acc)
-            (match !s_entities with _, _, _, f, _ -> f)
-            (List.rev
-               (List.stable_sort
-                  (fun (a0, a1, a2, a3, a4, a5, a6) (b0, b1, b2, b3, b4, b5, b6) ->
-                    match (Rt.cmp_option String.compare) a0 b0 with
-                    | 0 -> (
-                        match (Rt.cmp_option String.compare) a1 b1 with
-                        | 0 -> (
-                            match (Rt.cmp_option String.compare) a2 b2 with
-                            | 0 -> (
-                                match String.compare a3 b3 with
-                                | 0 -> (
-                                    match String.compare a4 b4 with
-                                    | 0 -> (
-                                        match String.compare a5 b5 with 0 -> String.compare a6 b6 | c -> c)
-                                    | c -> c)
-                                | c -> c)
-                            | c -> c)
-                        | c -> c)
-                    | c -> c)
-                  (match
-                     M2.find_opt
-                       (Some (match v_q with _, _, _, _, _, _, _, f, _, _, _ -> f))
-                       (match !s_entities with _, _, f, _, _ -> f)
-                   with
-                  | None -> []
-                  | Some v__b -> M3.fold (fun v n l -> Rt.repeat v n l) v__b []))),
-          List.fold_left
-            (fun v__acc v__tup ->
-              match M2.find_opt (match v__tup with f, _, _, _, _, _, _ -> f) v__acc with
-              | None -> v__acc
-              | Some v__b ->
-                  let v__b =
-                    M3.fold (fun v k b -> M3.update v (Rt.decr k) b) (M3.update v__tup Rt.incr M3.empty) v__b
-                  in
-                  if (M3.compare Int.compare) v__b M3.empty = 0 then
-                    M2.remove (match v__tup with f, _, _, _, _, _, _ -> f) v__acc
-                  else M2.add (match v__tup with f, _, _, _, _, _, _ -> f) v__b v__acc)
-            (match !s_entities with _, _, _, _, f -> f)
-            (List.rev
-               (List.stable_sort
-                  (fun (a0, a1, a2, a3, a4, a5, a6) (b0, b1, b2, b3, b4, b5, b6) ->
-                    match (Rt.cmp_option String.compare) a0 b0 with
-                    | 0 -> (
-                        match (Rt.cmp_option String.compare) a1 b1 with
-                        | 0 -> (
-                            match (Rt.cmp_option String.compare) a2 b2 with
-                            | 0 -> (
-                                match String.compare a3 b3 with
-                                | 0 -> (
-                                    match String.compare a4 b4 with
-                                    | 0 -> (
-                                        match String.compare a5 b5 with 0 -> String.compare a6 b6 | c -> c)
-                                    | c -> c)
-                                | c -> c)
-                            | c -> c)
-                        | c -> c)
-                    | c -> c)
-                  (match
-                     M2.find_opt
-                       (Some (match v_q with _, _, _, _, _, _, _, f, _, _, _ -> f))
-                       (match !s_entities with _, _, f, _, _ -> f)
-                   with
-                  | None -> []
-                  | Some v__b -> M3.fold (fun v n l -> Rt.repeat v n l) v__b []))) );
+      (s_entities :=
+         let v__found =
+           M2.find_opt
+             (Some (match v_q with _, _, _, _, _, _, _, f, _, _, _ -> f))
+             (match !s_entities with _, _, f, _, _ -> f)
+         in
+         ( List.fold_left
+             (fun v__acc v__tup -> M0.remove (match v__tup with _, _, _, _, f, _, _ -> f) v__acc)
+             (match !s_entities with f, _, _, _, _ -> f)
+             (List.rev
+                (List.stable_sort
+                   (fun (a0, a1, a2, a3, a4, a5, a6) (b0, b1, b2, b3, b4, b5, b6) ->
+                     match (Rt.cmp_option String.compare) a0 b0 with
+                     | 0 -> (
+                         match (Rt.cmp_option String.compare) a1 b1 with
+                         | 0 -> (
+                             match (Rt.cmp_option String.compare) a2 b2 with
+                             | 0 -> (
+                                 match String.compare a3 b3 with
+                                 | 0 -> (
+                                     match String.compare a4 b4 with
+                                     | 0 -> (
+                                         match String.compare a5 b5 with 0 -> String.compare a6 b6 | c -> c)
+                                     | c -> c)
+                                 | c -> c)
+                             | c -> c)
+                         | c -> c)
+                     | c -> c)
+                   (match v__found with
+                   | None -> []
+                   | Some v__b -> M3.fold (fun v n l -> Rt.repeat v n l) v__b []))),
+           List.fold_left
+             (fun v__acc v__tup ->
+               M1.remove
+                 ( (match v__tup with _, _, _, f, _, _, _ -> f),
+                   (match v__tup with _, _, _, _, _, f, _ -> f),
+                   match v__tup with _, _, _, _, _, _, f -> f )
+                 v__acc)
+             (match !s_entities with _, f, _, _, _ -> f)
+             (List.rev
+                (List.stable_sort
+                   (fun (a0, a1, a2, a3, a4, a5, a6) (b0, b1, b2, b3, b4, b5, b6) ->
+                     match (Rt.cmp_option String.compare) a0 b0 with
+                     | 0 -> (
+                         match (Rt.cmp_option String.compare) a1 b1 with
+                         | 0 -> (
+                             match (Rt.cmp_option String.compare) a2 b2 with
+                             | 0 -> (
+                                 match String.compare a3 b3 with
+                                 | 0 -> (
+                                     match String.compare a4 b4 with
+                                     | 0 -> (
+                                         match String.compare a5 b5 with 0 -> String.compare a6 b6 | c -> c)
+                                     | c -> c)
+                                 | c -> c)
+                             | c -> c)
+                         | c -> c)
+                     | c -> c)
+                   (match v__found with
+                   | None -> []
+                   | Some v__b -> M3.fold (fun v n l -> Rt.repeat v n l) v__b []))),
+           M2.remove
+             (Some (match v_q with _, _, _, _, _, _, _, f, _, _, _ -> f))
+             (match !s_entities with _, _, f, _, _ -> f),
+           List.fold_left
+             (fun v__acc v__tup ->
+               M2.update
+                 (match v__tup with _, _, f, _, _, _, _ -> f)
+                 (function
+                   | None -> None
+                   | Some v__b ->
+                       let v__b = M3.update v__tup (Rt.decr 1) v__b in
+                       if M3.is_empty v__b then None else Some v__b)
+                 v__acc)
+             (match !s_entities with _, _, _, f, _ -> f)
+             (List.rev
+                (List.stable_sort
+                   (fun (a0, a1, a2, a3, a4, a5, a6) (b0, b1, b2, b3, b4, b5, b6) ->
+                     match (Rt.cmp_option String.compare) a0 b0 with
+                     | 0 -> (
+                         match (Rt.cmp_option String.compare) a1 b1 with
+                         | 0 -> (
+                             match (Rt.cmp_option String.compare) a2 b2 with
+                             | 0 -> (
+                                 match String.compare a3 b3 with
+                                 | 0 -> (
+                                     match String.compare a4 b4 with
+                                     | 0 -> (
+                                         match String.compare a5 b5 with 0 -> String.compare a6 b6 | c -> c)
+                                     | c -> c)
+                                 | c -> c)
+                             | c -> c)
+                         | c -> c)
+                     | c -> c)
+                   (match v__found with
+                   | None -> []
+                   | Some v__b -> M3.fold (fun v n l -> Rt.repeat v n l) v__b []))),
+           List.fold_left
+             (fun v__acc v__tup ->
+               M2.update
+                 (match v__tup with f, _, _, _, _, _, _ -> f)
+                 (function
+                   | None -> None
+                   | Some v__b ->
+                       let v__b = M3.update v__tup (Rt.decr 1) v__b in
+                       if M3.is_empty v__b then None else Some v__b)
+                 v__acc)
+             (match !s_entities with _, _, _, _, f -> f)
+             (List.rev
+                (List.stable_sort
+                   (fun (a0, a1, a2, a3, a4, a5, a6) (b0, b1, b2, b3, b4, b5, b6) ->
+                     match (Rt.cmp_option String.compare) a0 b0 with
+                     | 0 -> (
+                         match (Rt.cmp_option String.compare) a1 b1 with
+                         | 0 -> (
+                             match (Rt.cmp_option String.compare) a2 b2 with
+                             | 0 -> (
+                                 match String.compare a3 b3 with
+                                 | 0 -> (
+                                     match String.compare a4 b4 with
+                                     | 0 -> (
+                                         match String.compare a5 b5 with 0 -> String.compare a6 b6 | c -> c)
+                                     | c -> c)
+                                 | c -> c)
+                             | c -> c)
+                         | c -> c)
+                     | c -> c)
+                   (match v__found with
+                   | None -> []
+                   | Some v__b -> M3.fold (fun v n l -> Rt.repeat v n l) v__b []))) ));
       if
-        (M3.compare Int.compare)
+        M3.is_empty
           (match
              M2.find_opt
                (Some (match v_q with _, _, _, _, _, _, _, f, _, _, _ -> f))
@@ -334,8 +319,6 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
            with
           | None -> M3.empty
           | Some v__b -> v__b)
-          M3.empty
-        = 0
       then begin
         s_config_entries :=
           M0.remove (match v_q with _, _, _, _, _, _, _, f, _, _, _ -> f) !s_config_entries
@@ -351,12 +334,10 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
             ( (match v_q with f, _, _, _, _, _, _, _, _, _, _ -> f),
               match v_q with _, _, f, _, _, _, _, _, _, _, _ -> f )
           in
-          (M4.compare Int.compare)
+          M4.is_empty
             (match M0.find_opt (match v__pk_row with _, f -> f) (match !s_devices with f, _ -> f) with
             | None -> M4.empty
             | Some v__r -> M4.update v__r Rt.incr M4.empty)
-            M4.empty
-          = 0
         then begin
           s_devices :=
             ( (let v__acc = match !s_devices with f, _ -> f in
@@ -383,11 +364,12 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
       else
         begin if (match v_q with _, _, _, _, _, _, _, _, f, _, _ -> f) = "move_device" then begin
           s_devices :=
-            ( (match
-                 M0.find_opt
-                   (match v_q with _, _, f, _, _, _, _, _, _, _, _ -> f)
-                   (match !s_devices with f, _ -> f)
-               with
+            let v__found =
+              M0.find_opt
+                (match v_q with _, _, f, _, _, _, _, _, _, _, _ -> f)
+                (match !s_devices with f, _ -> f)
+            in
+            ( (match v__found with
               | None -> ( match !s_devices with f, _ -> f)
               | Some v__r ->
                   let v__acc = match !s_devices with f, _ -> f in
@@ -396,26 +378,19 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                     ((match v_q with f, _, _, _, _, _, _, _, _, _, _ -> f), match v_d with _, f -> f)
                   in
                   M0.add (match v__tup with _, f -> f) v__tup v__acc),
-              match
-                M0.find_opt
-                  (match v_q with _, _, f, _, _, _, _, _, _, _, _ -> f)
-                  (match !s_devices with f, _ -> f)
-              with
+              match v__found with
               | None -> ( match !s_devices with _, f -> f)
               | Some v__tup ->
                   let v__acc = match !s_devices with _, f -> f in
                   let v__acc =
-                    match M2.find_opt (match v__tup with f, _ -> f) v__acc with
-                    | None -> v__acc
-                    | Some v__b ->
-                        let v__b =
-                          M4.fold
-                            (fun v k b -> M4.update v (Rt.decr k) b)
-                            (M4.update v__tup Rt.incr M4.empty) v__b
-                        in
-                        if (M4.compare Int.compare) v__b M4.empty = 0 then
-                          M2.remove (match v__tup with f, _ -> f) v__acc
-                        else M2.add (match v__tup with f, _ -> f) v__b v__acc
+                    M2.update
+                      (match v__tup with f, _ -> f)
+                      (function
+                        | None -> None
+                        | Some v__b ->
+                            let v__b = M4.update v__tup (Rt.decr 1) v__b in
+                            if M4.is_empty v__b then None else Some v__b)
+                      v__acc
                   in
                   let v__tup =
                     let v_d = v__tup in
@@ -440,16 +415,14 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                    (match v_q with _, _, _, _, _, _, _, _, _, f, _ -> f),
                    match v_q with _, _, _, _, _, _, _, _, _, _, f -> f )
                in
-               (M3.compare Int.compare)
+               M3.is_empty
                  (match
                     M0.find_opt
                       (match v__pk_row with _, _, _, _, f, _, _ -> f)
                       (match !s_entities with f, _, _, _, _ -> f)
                   with
                  | None -> M3.empty
-                 | Some v__r -> M3.update v__r Rt.incr M3.empty)
-                 M3.empty
-               = 0)
+                 | Some v__r -> M3.update v__r Rt.incr M3.empty))
               && (let v__pk_row =
                     ( (match v_q with f, _, _, _, _, _, _, _, _, _, _ -> f),
                       (match v_q with _, f, _, _, _, _, _, _, _, _, _ -> f),
@@ -459,7 +432,7 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                       (match v_q with _, _, _, _, _, _, _, _, _, f, _ -> f),
                       match v_q with _, _, _, _, _, _, _, _, _, _, f -> f )
                   in
-                  (M3.compare Int.compare)
+                  M3.is_empty
                     (match
                        M1.find_opt
                          ( (match v__pk_row with _, _, _, f, _, _, _ -> f),
@@ -468,9 +441,7 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                          (match !s_entities with _, f, _, _, _ -> f)
                      with
                     | None -> M3.empty
-                    | Some v__r -> M3.update v__r Rt.incr M3.empty)
-                    M3.empty
-                  = 0)
+                    | Some v__r -> M3.update v__r Rt.incr M3.empty))
               && (let v__r =
                     ( (match v_q with f, _, _, _, _, _, _, _, _, _, _ -> f),
                       (match v_q with _, f, _, _, _, _, _, _, _, _, _ -> f),
@@ -484,12 +455,10 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                   | None -> true
                   | Some v__k ->
                       not
-                        ((M5.compare Int.compare)
+                        (M5.is_empty
                            (match M0.find_opt v__k !s_config_entries with
                            | None -> M5.empty
-                           | Some v__r -> M5.update v__r Rt.incr M5.empty)
-                           M5.empty
-                        = 0))
+                           | Some v__r -> M5.update v__r Rt.incr M5.empty)))
               &&
               let v__r =
                 ( (match v_q with f, _, _, _, _, _, _, _, _, _, _ -> f),
@@ -504,12 +473,10 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
               | None -> true
               | Some v__k ->
                   not
-                    ((M4.compare Int.compare)
+                    (M4.is_empty
                        (match M0.find_opt v__k (match !s_devices with f, _ -> f) with
                        | None -> M4.empty
-                       | Some v__r -> M4.update v__r Rt.incr M4.empty)
-                       M4.empty
-                    = 0)
+                       | Some v__r -> M4.update v__r Rt.incr M4.empty))
             then begin
               s_entities :=
                 ( (let v__acc = match !s_entities with f, _, _, _, _ -> f in
@@ -640,11 +607,12 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
           else
             begin if (match v_q with _, _, _, _, _, _, _, _, f, _, _ -> f) = "update" then begin
               s_entities :=
-                ( (match
-                     M0.find_opt
-                       (match v_q with _, _, _, _, _, f, _, _, _, _, _ -> f)
-                       (match !s_entities with f, _, _, _, _ -> f)
-                   with
+                let v__found =
+                  M0.find_opt
+                    (match v_q with _, _, _, _, _, f, _, _, _, _, _ -> f)
+                    (match !s_entities with f, _, _, _, _ -> f)
+                in
+                ( (match v__found with
                   | None -> ( match !s_entities with f, _, _, _, _ -> f)
                   | Some v__r ->
                       let v__acc = match !s_entities with f, _, _, _, _ -> f in
@@ -659,11 +627,7 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                           match v_e with _, _, _, _, _, _, f -> f )
                       in
                       M0.add (match v__tup with _, _, _, _, f, _, _ -> f) v__tup v__acc),
-                  (match
-                     M0.find_opt
-                       (match v_q with _, _, _, _, _, f, _, _, _, _, _ -> f)
-                       (match !s_entities with f, _, _, _, _ -> f)
-                   with
+                  (match v__found with
                   | None -> ( match !s_entities with _, f, _, _, _ -> f)
                   | Some v__r ->
                       let v__acc = match !s_entities with _, f, _, _, _ -> f in
@@ -682,11 +646,7 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                           (match v__tup with _, _, _, _, _, f, _ -> f),
                           match v__tup with _, _, _, _, _, _, f -> f )
                         v__tup v__acc),
-                  (match
-                     M0.find_opt
-                       (match v_q with _, _, _, _, _, f, _, _, _, _, _ -> f)
-                       (match !s_entities with f, _, _, _, _ -> f)
-                   with
+                  (match v__found with
                   | None -> ( match !s_entities with _, _, f, _, _ -> f)
                   | Some v__tup ->
                       let v__acc = match !s_entities with _, _, f, _, _ -> f in
@@ -706,16 +666,9 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                                Rt.incr
                                (match v__old with
                                | None -> M3.empty
-                               | Some v__b ->
-                                   M3.fold
-                                     (fun v k b -> M3.update v (Rt.decr k) b)
-                                     (M3.update v__tup Rt.incr M3.empty) v__b)))
+                               | Some v__b -> M3.update v__tup (Rt.decr 1) v__b)))
                         v__acc),
-                  (match
-                     M0.find_opt
-                       (match v_q with _, _, _, _, _, f, _, _, _, _, _ -> f)
-                       (match !s_entities with f, _, _, _, _ -> f)
-                   with
+                  (match v__found with
                   | None -> ( match !s_entities with _, _, _, f, _ -> f)
                   | Some v__tup ->
                       let v__acc = match !s_entities with _, _, _, f, _ -> f in
@@ -735,31 +688,21 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                                Rt.incr
                                (match v__old with
                                | None -> M3.empty
-                               | Some v__b ->
-                                   M3.fold
-                                     (fun v k b -> M3.update v (Rt.decr k) b)
-                                     (M3.update v__tup Rt.incr M3.empty) v__b)))
+                               | Some v__b -> M3.update v__tup (Rt.decr 1) v__b)))
                         v__acc),
-                  match
-                    M0.find_opt
-                      (match v_q with _, _, _, _, _, f, _, _, _, _, _ -> f)
-                      (match !s_entities with f, _, _, _, _ -> f)
-                  with
+                  match v__found with
                   | None -> ( match !s_entities with _, _, _, _, f -> f)
                   | Some v__tup ->
                       let v__acc = match !s_entities with _, _, _, _, f -> f in
                       let v__acc =
-                        match M2.find_opt (match v__tup with f, _, _, _, _, _, _ -> f) v__acc with
-                        | None -> v__acc
-                        | Some v__b ->
-                            let v__b =
-                              M3.fold
-                                (fun v k b -> M3.update v (Rt.decr k) b)
-                                (M3.update v__tup Rt.incr M3.empty) v__b
-                            in
-                            if (M3.compare Int.compare) v__b M3.empty = 0 then
-                              M2.remove (match v__tup with f, _, _, _, _, _, _ -> f) v__acc
-                            else M2.add (match v__tup with f, _, _, _, _, _, _ -> f) v__b v__acc
+                        M2.update
+                          (match v__tup with f, _, _, _, _, _, _ -> f)
+                          (function
+                            | None -> None
+                            | Some v__b ->
+                                let v__b = M3.update v__tup (Rt.decr 1) v__b in
+                                if M3.is_empty v__b then None else Some v__b)
+                          v__acc
                       in
                       let v__tup =
                         let v_e = v__tup in
@@ -782,14 +725,15 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
             else
               begin if (match v_q with _, _, _, _, _, _, _, _, f, _, _ -> f) = "remove" then begin
                 s_entities :=
+                  let v__found =
+                    M0.find_opt
+                      (match v_q with _, _, _, _, _, f, _, _, _, _, _ -> f)
+                      (match !s_entities with f, _, _, _, _ -> f)
+                  in
                   ( M0.remove
                       (match v_q with _, _, _, _, _, f, _, _, _, _, _ -> f)
                       (match !s_entities with f, _, _, _, _ -> f),
-                    (match
-                       M0.find_opt
-                         (match v_q with _, _, _, _, _, f, _, _, _, _, _ -> f)
-                         (match !s_entities with f, _, _, _, _ -> f)
-                     with
+                    (match v__found with
                     | None -> ( match !s_entities with _, f, _, _, _ -> f)
                     | Some v__r ->
                         M1.remove
@@ -797,129 +741,107 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                             (match v__r with _, _, _, _, _, f, _ -> f),
                             match v__r with _, _, _, _, _, _, f -> f )
                           (match !s_entities with _, f, _, _, _ -> f)),
-                    (match
-                       M0.find_opt
-                         (match v_q with _, _, _, _, _, f, _, _, _, _, _ -> f)
-                         (match !s_entities with f, _, _, _, _ -> f)
-                     with
+                    (match v__found with
                     | None -> ( match !s_entities with _, _, f, _, _ -> f)
-                    | Some v__tup -> (
+                    | Some v__tup ->
                         let v__acc = match !s_entities with _, _, f, _, _ -> f in
-                        match M2.find_opt (match v__tup with _, f, _, _, _, _, _ -> f) v__acc with
-                        | None -> v__acc
-                        | Some v__b ->
-                            let v__b =
-                              M3.fold
-                                (fun v k b -> M3.update v (Rt.decr k) b)
-                                (M3.update v__tup Rt.incr M3.empty) v__b
-                            in
-                            if (M3.compare Int.compare) v__b M3.empty = 0 then
-                              M2.remove (match v__tup with _, f, _, _, _, _, _ -> f) v__acc
-                            else M2.add (match v__tup with _, f, _, _, _, _, _ -> f) v__b v__acc)),
-                    (match
-                       M0.find_opt
-                         (match v_q with _, _, _, _, _, f, _, _, _, _, _ -> f)
-                         (match !s_entities with f, _, _, _, _ -> f)
-                     with
+                        M2.update
+                          (match v__tup with _, f, _, _, _, _, _ -> f)
+                          (function
+                            | None -> None
+                            | Some v__b ->
+                                let v__b = M3.update v__tup (Rt.decr 1) v__b in
+                                if M3.is_empty v__b then None else Some v__b)
+                          v__acc),
+                    (match v__found with
                     | None -> ( match !s_entities with _, _, _, f, _ -> f)
-                    | Some v__tup -> (
+                    | Some v__tup ->
                         let v__acc = match !s_entities with _, _, _, f, _ -> f in
-                        match M2.find_opt (match v__tup with _, _, f, _, _, _, _ -> f) v__acc with
-                        | None -> v__acc
-                        | Some v__b ->
-                            let v__b =
-                              M3.fold
-                                (fun v k b -> M3.update v (Rt.decr k) b)
-                                (M3.update v__tup Rt.incr M3.empty) v__b
-                            in
-                            if (M3.compare Int.compare) v__b M3.empty = 0 then
-                              M2.remove (match v__tup with _, _, f, _, _, _, _ -> f) v__acc
-                            else M2.add (match v__tup with _, _, f, _, _, _, _ -> f) v__b v__acc)),
-                    match
-                      M0.find_opt
-                        (match v_q with _, _, _, _, _, f, _, _, _, _, _ -> f)
-                        (match !s_entities with f, _, _, _, _ -> f)
-                    with
+                        M2.update
+                          (match v__tup with _, _, f, _, _, _, _ -> f)
+                          (function
+                            | None -> None
+                            | Some v__b ->
+                                let v__b = M3.update v__tup (Rt.decr 1) v__b in
+                                if M3.is_empty v__b then None else Some v__b)
+                          v__acc),
+                    match v__found with
                     | None -> ( match !s_entities with _, _, _, _, f -> f)
-                    | Some v__tup -> (
+                    | Some v__tup ->
                         let v__acc = match !s_entities with _, _, _, _, f -> f in
-                        match M2.find_opt (match v__tup with f, _, _, _, _, _, _ -> f) v__acc with
-                        | None -> v__acc
-                        | Some v__b ->
-                            let v__b =
-                              M3.fold
-                                (fun v k b -> M3.update v (Rt.decr k) b)
-                                (M3.update v__tup Rt.incr M3.empty) v__b
-                            in
-                            if (M3.compare Int.compare) v__b M3.empty = 0 then
-                              M2.remove (match v__tup with f, _, _, _, _, _, _ -> f) v__acc
-                            else M2.add (match v__tup with f, _, _, _, _, _, _ -> f) v__b v__acc) )
+                        M2.update
+                          (match v__tup with f, _, _, _, _, _, _ -> f)
+                          (function
+                            | None -> None
+                            | Some v__b ->
+                                let v__b = M3.update v__tup (Rt.decr 1) v__b in
+                                if M3.is_empty v__b then None else Some v__b)
+                          v__acc )
               end
               else
                 begin if (match v_q with _, _, _, _, _, _, _, _, f, _, _ -> f) = "area_removed" then begin
-                  s_devices :=
-                    ( List.fold_left
-                        (fun v__acc v__tup ->
-                          let v__tup =
-                            let v_d = v__tup in
-                            (None, match v_d with _, f -> f)
-                          in
-                          M0.add (match v__tup with _, f -> f) v__tup v__acc)
-                        (match !s_devices with f, _ -> f)
-                        (List.rev
-                           (List.stable_sort
-                              (fun (a0, a1) (b0, b1) ->
-                                match (Rt.cmp_option String.compare) a0 b0 with
-                                | 0 -> String.compare a1 b1
-                                | c -> c)
-                              (match
-                                 M2.find_opt
-                                   (match v_q with f, _, _, _, _, _, _, _, _, _, _ -> f)
-                                   (match !s_devices with _, f -> f)
-                               with
-                              | None -> []
-                              | Some v__b -> M4.fold (fun v n l -> Rt.repeat v n l) v__b []))),
-                      List.fold_left
-                        (fun v__acc v__tup ->
-                          let v__acc =
-                            match M2.find_opt (match v__tup with f, _ -> f) v__acc with
-                            | None -> v__acc
-                            | Some v__b ->
-                                let v__b =
-                                  M4.fold
-                                    (fun v k b -> M4.update v (Rt.decr k) b)
-                                    (M4.update v__tup Rt.incr M4.empty) v__b
-                                in
-                                if (M4.compare Int.compare) v__b M4.empty = 0 then
-                                  M2.remove (match v__tup with f, _ -> f) v__acc
-                                else M2.add (match v__tup with f, _ -> f) v__b v__acc
-                          in
-                          let v__tup =
-                            let v_d = v__tup in
-                            (None, match v_d with _, f -> f)
-                          in
-                          M2.update
-                            (match v__tup with f, _ -> f)
-                            (fun v__old ->
-                              Some
-                                (M4.update v__tup Rt.incr
-                                   (match v__old with None -> M4.empty | Some v__b -> v__b)))
-                            v__acc)
-                        (match !s_devices with _, f -> f)
-                        (List.rev
-                           (List.stable_sort
-                              (fun (a0, a1) (b0, b1) ->
-                                match (Rt.cmp_option String.compare) a0 b0 with
-                                | 0 -> String.compare a1 b1
-                                | c -> c)
-                              (match
-                                 M2.find_opt
-                                   (match v_q with f, _, _, _, _, _, _, _, _, _, _ -> f)
-                                   (match !s_devices with _, f -> f)
-                               with
-                              | None -> []
-                              | Some v__b -> M4.fold (fun v n l -> Rt.repeat v n l) v__b []))) );
+                  (s_devices :=
+                     let v__found =
+                       M2.find_opt
+                         (match v_q with f, _, _, _, _, _, _, _, _, _, _ -> f)
+                         (match !s_devices with _, f -> f)
+                     in
+                     ( List.fold_left
+                         (fun v__acc v__tup ->
+                           let v__tup =
+                             let v_d = v__tup in
+                             (None, match v_d with _, f -> f)
+                           in
+                           M0.add (match v__tup with _, f -> f) v__tup v__acc)
+                         (match !s_devices with f, _ -> f)
+                         (List.rev
+                            (List.stable_sort
+                               (fun (a0, a1) (b0, b1) ->
+                                 match (Rt.cmp_option String.compare) a0 b0 with
+                                 | 0 -> String.compare a1 b1
+                                 | c -> c)
+                               (match v__found with
+                               | None -> []
+                               | Some v__b -> M4.fold (fun v n l -> Rt.repeat v n l) v__b []))),
+                       List.fold_left
+                         (fun v__acc v__tup ->
+                           let v__acc =
+                             M2.update
+                               (match v__tup with f, _ -> f)
+                               (function
+                                 | None -> None
+                                 | Some v__b ->
+                                     let v__b = M4.update v__tup (Rt.decr 1) v__b in
+                                     if M4.is_empty v__b then None else Some v__b)
+                               v__acc
+                           in
+                           let v__tup =
+                             let v_d = v__tup in
+                             (None, match v_d with _, f -> f)
+                           in
+                           M2.update
+                             (match v__tup with f, _ -> f)
+                             (fun v__old ->
+                               Some
+                                 (M4.update v__tup Rt.incr
+                                    (match v__old with None -> M4.empty | Some v__b -> v__b)))
+                             v__acc)
+                         (match !s_devices with _, f -> f)
+                         (List.rev
+                            (List.stable_sort
+                               (fun (a0, a1) (b0, b1) ->
+                                 match (Rt.cmp_option String.compare) a0 b0 with
+                                 | 0 -> String.compare a1 b1
+                                 | c -> c)
+                               (match v__found with
+                               | None -> []
+                               | Some v__b -> M4.fold (fun v n l -> Rt.repeat v n l) v__b []))) ));
                   s_entities :=
+                    let v__found =
+                      M2.find_opt
+                        (match v_q with f, _, _, _, _, _, _, _, _, _, _ -> f)
+                        (match !s_entities with _, _, _, _, f -> f)
+                    in
                     ( List.fold_left
                         (fun v__acc v__tup ->
                           let v__tup =
@@ -955,11 +877,7 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                                         | c -> c)
                                     | c -> c)
                                 | c -> c)
-                              (match
-                                 M2.find_opt
-                                   (match v_q with f, _, _, _, _, _, _, _, _, _, _ -> f)
-                                   (match !s_entities with _, _, _, _, f -> f)
-                               with
+                              (match v__found with
                               | None -> []
                               | Some v__b -> M3.fold (fun v n l -> Rt.repeat v n l) v__b []))),
                       List.fold_left
@@ -1001,11 +919,7 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                                         | c -> c)
                                     | c -> c)
                                 | c -> c)
-                              (match
-                                 M2.find_opt
-                                   (match v_q with f, _, _, _, _, _, _, _, _, _, _ -> f)
-                                   (match !s_entities with _, _, _, _, f -> f)
-                               with
+                              (match v__found with
                               | None -> []
                               | Some v__b -> M3.fold (fun v n l -> Rt.repeat v n l) v__b []))),
                       List.fold_left
@@ -1026,10 +940,7 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                                    Rt.incr
                                    (match v__old with
                                    | None -> M3.empty
-                                   | Some v__b ->
-                                       M3.fold
-                                         (fun v k b -> M3.update v (Rt.decr k) b)
-                                         (M3.update v__tup Rt.incr M3.empty) v__b)))
+                                   | Some v__b -> M3.update v__tup (Rt.decr 1) v__b)))
                             v__acc)
                         (match !s_entities with _, _, f, _, _ -> f)
                         (List.rev
@@ -1053,11 +964,7 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                                         | c -> c)
                                     | c -> c)
                                 | c -> c)
-                              (match
-                                 M2.find_opt
-                                   (match v_q with f, _, _, _, _, _, _, _, _, _, _ -> f)
-                                   (match !s_entities with _, _, _, _, f -> f)
-                               with
+                              (match v__found with
                               | None -> []
                               | Some v__b -> M3.fold (fun v n l -> Rt.repeat v n l) v__b []))),
                       List.fold_left
@@ -1078,10 +985,7 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                                    Rt.incr
                                    (match v__old with
                                    | None -> M3.empty
-                                   | Some v__b ->
-                                       M3.fold
-                                         (fun v k b -> M3.update v (Rt.decr k) b)
-                                         (M3.update v__tup Rt.incr M3.empty) v__b)))
+                                   | Some v__b -> M3.update v__tup (Rt.decr 1) v__b)))
                             v__acc)
                         (match !s_entities with _, _, _, f, _ -> f)
                         (List.rev
@@ -1105,27 +1009,20 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                                         | c -> c)
                                     | c -> c)
                                 | c -> c)
-                              (match
-                                 M2.find_opt
-                                   (match v_q with f, _, _, _, _, _, _, _, _, _, _ -> f)
-                                   (match !s_entities with _, _, _, _, f -> f)
-                               with
+                              (match v__found with
                               | None -> []
                               | Some v__b -> M3.fold (fun v n l -> Rt.repeat v n l) v__b []))),
                       List.fold_left
                         (fun v__acc v__tup ->
                           let v__acc =
-                            match M2.find_opt (match v__tup with f, _, _, _, _, _, _ -> f) v__acc with
-                            | None -> v__acc
-                            | Some v__b ->
-                                let v__b =
-                                  M3.fold
-                                    (fun v k b -> M3.update v (Rt.decr k) b)
-                                    (M3.update v__tup Rt.incr M3.empty) v__b
-                                in
-                                if (M3.compare Int.compare) v__b M3.empty = 0 then
-                                  M2.remove (match v__tup with f, _, _, _, _, _, _ -> f) v__acc
-                                else M2.add (match v__tup with f, _, _, _, _, _, _ -> f) v__b v__acc
+                            M2.update
+                              (match v__tup with f, _, _, _, _, _, _ -> f)
+                              (function
+                                | None -> None
+                                | Some v__b ->
+                                    let v__b = M3.update v__tup (Rt.decr 1) v__b in
+                                    if M3.is_empty v__b then None else Some v__b)
+                              v__acc
                           in
                           let v__tup =
                             let v_e = v__tup in
@@ -1166,512 +1063,460 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                                         | c -> c)
                                     | c -> c)
                                 | c -> c)
-                              (match
-                                 M2.find_opt
-                                   (match v_q with f, _, _, _, _, _, _, _, _, _, _ -> f)
-                                   (match !s_entities with _, _, _, _, f -> f)
-                               with
+                              (match v__found with
                               | None -> []
                               | Some v__b -> M3.fold (fun v n l -> Rt.repeat v n l) v__b []))) )
                 end
                 else
                   begin if (match v_q with _, _, _, _, _, _, _, _, f, _, _ -> f) = "device_removed" then begin
-                    s_entities :=
-                      ( List.fold_left
-                          (fun v__acc v__tup ->
-                            M0.remove (match v__tup with _, _, _, _, f, _, _ -> f) v__acc)
-                          (match !s_entities with f, _, _, _, _ -> f)
-                          (List.rev
-                             (List.stable_sort
-                                (fun (a0, a1, a2, a3, a4, a5, a6) (b0, b1, b2, b3, b4, b5, b6) ->
-                                  match (Rt.cmp_option String.compare) a0 b0 with
-                                  | 0 -> (
-                                      match (Rt.cmp_option String.compare) a1 b1 with
-                                      | 0 -> (
-                                          match (Rt.cmp_option String.compare) a2 b2 with
-                                          | 0 -> (
-                                              match String.compare a3 b3 with
-                                              | 0 -> (
-                                                  match String.compare a4 b4 with
-                                                  | 0 -> (
-                                                      match String.compare a5 b5 with
-                                                      | 0 -> String.compare a6 b6
-                                                      | c -> c)
-                                                  | c -> c)
-                                              | c -> c)
-                                          | c -> c)
-                                      | c -> c)
-                                  | c -> c)
-                                (List.concat_map
-                                   (fun v_e ->
-                                     if
-                                       (Rt.cmp_option String.compare)
-                                         (match v_e with _, f, _, _, _, _, _ -> f)
-                                         (match v_q with _, f, _, _, _, _, _, _, _, _, _ -> f)
-                                       = 0
-                                     then v_e :: []
-                                     else [])
-                                   (match
-                                      M2.find_opt
-                                        (Some (match v_q with _, _, f, _, _, _, _, _, _, _, _ -> f))
-                                        (match !s_entities with _, _, _, f, _ -> f)
-                                    with
-                                   | None -> []
-                                   | Some v__b -> M3.fold (fun v n l -> Rt.repeat v n l) v__b [])))),
-                        List.fold_left
-                          (fun v__acc v__tup ->
-                            M1.remove
-                              ( (match v__tup with _, _, _, f, _, _, _ -> f),
-                                (match v__tup with _, _, _, _, _, f, _ -> f),
-                                match v__tup with _, _, _, _, _, _, f -> f )
-                              v__acc)
-                          (match !s_entities with _, f, _, _, _ -> f)
-                          (List.rev
-                             (List.stable_sort
-                                (fun (a0, a1, a2, a3, a4, a5, a6) (b0, b1, b2, b3, b4, b5, b6) ->
-                                  match (Rt.cmp_option String.compare) a0 b0 with
-                                  | 0 -> (
-                                      match (Rt.cmp_option String.compare) a1 b1 with
-                                      | 0 -> (
-                                          match (Rt.cmp_option String.compare) a2 b2 with
-                                          | 0 -> (
-                                              match String.compare a3 b3 with
-                                              | 0 -> (
-                                                  match String.compare a4 b4 with
-                                                  | 0 -> (
-                                                      match String.compare a5 b5 with
-                                                      | 0 -> String.compare a6 b6
-                                                      | c -> c)
-                                                  | c -> c)
-                                              | c -> c)
-                                          | c -> c)
-                                      | c -> c)
-                                  | c -> c)
-                                (List.concat_map
-                                   (fun v_e ->
-                                     if
-                                       (Rt.cmp_option String.compare)
-                                         (match v_e with _, f, _, _, _, _, _ -> f)
-                                         (match v_q with _, f, _, _, _, _, _, _, _, _, _ -> f)
-                                       = 0
-                                     then v_e :: []
-                                     else [])
-                                   (match
-                                      M2.find_opt
-                                        (Some (match v_q with _, _, f, _, _, _, _, _, _, _, _ -> f))
-                                        (match !s_entities with _, _, _, f, _ -> f)
-                                    with
-                                   | None -> []
-                                   | Some v__b -> M3.fold (fun v n l -> Rt.repeat v n l) v__b [])))),
-                        List.fold_left
-                          (fun v__acc v__tup ->
-                            match M2.find_opt (match v__tup with _, f, _, _, _, _, _ -> f) v__acc with
-                            | None -> v__acc
-                            | Some v__b ->
-                                let v__b =
-                                  M3.fold
-                                    (fun v k b -> M3.update v (Rt.decr k) b)
-                                    (M3.update v__tup Rt.incr M3.empty) v__b
-                                in
-                                if (M3.compare Int.compare) v__b M3.empty = 0 then
-                                  M2.remove (match v__tup with _, f, _, _, _, _, _ -> f) v__acc
-                                else M2.add (match v__tup with _, f, _, _, _, _, _ -> f) v__b v__acc)
-                          (match !s_entities with _, _, f, _, _ -> f)
-                          (List.rev
-                             (List.stable_sort
-                                (fun (a0, a1, a2, a3, a4, a5, a6) (b0, b1, b2, b3, b4, b5, b6) ->
-                                  match (Rt.cmp_option String.compare) a0 b0 with
-                                  | 0 -> (
-                                      match (Rt.cmp_option String.compare) a1 b1 with
-                                      | 0 -> (
-                                          match (Rt.cmp_option String.compare) a2 b2 with
-                                          | 0 -> (
-                                              match String.compare a3 b3 with
-                                              | 0 -> (
-                                                  match String.compare a4 b4 with
-                                                  | 0 -> (
-                                                      match String.compare a5 b5 with
-                                                      | 0 -> String.compare a6 b6
-                                                      | c -> c)
-                                                  | c -> c)
-                                              | c -> c)
-                                          | c -> c)
-                                      | c -> c)
-                                  | c -> c)
-                                (List.concat_map
-                                   (fun v_e ->
-                                     if
-                                       (Rt.cmp_option String.compare)
-                                         (match v_e with _, f, _, _, _, _, _ -> f)
-                                         (match v_q with _, f, _, _, _, _, _, _, _, _, _ -> f)
-                                       = 0
-                                     then v_e :: []
-                                     else [])
-                                   (match
-                                      M2.find_opt
-                                        (Some (match v_q with _, _, f, _, _, _, _, _, _, _, _ -> f))
-                                        (match !s_entities with _, _, _, f, _ -> f)
-                                    with
-                                   | None -> []
-                                   | Some v__b -> M3.fold (fun v n l -> Rt.repeat v n l) v__b [])))),
-                        List.fold_left
-                          (fun v__acc v__tup ->
-                            match M2.find_opt (match v__tup with _, _, f, _, _, _, _ -> f) v__acc with
-                            | None -> v__acc
-                            | Some v__b ->
-                                let v__b =
-                                  M3.fold
-                                    (fun v k b -> M3.update v (Rt.decr k) b)
-                                    (M3.update v__tup Rt.incr M3.empty) v__b
-                                in
-                                if (M3.compare Int.compare) v__b M3.empty = 0 then
-                                  M2.remove (match v__tup with _, _, f, _, _, _, _ -> f) v__acc
-                                else M2.add (match v__tup with _, _, f, _, _, _, _ -> f) v__b v__acc)
-                          (match !s_entities with _, _, _, f, _ -> f)
-                          (List.rev
-                             (List.stable_sort
-                                (fun (a0, a1, a2, a3, a4, a5, a6) (b0, b1, b2, b3, b4, b5, b6) ->
-                                  match (Rt.cmp_option String.compare) a0 b0 with
-                                  | 0 -> (
-                                      match (Rt.cmp_option String.compare) a1 b1 with
-                                      | 0 -> (
-                                          match (Rt.cmp_option String.compare) a2 b2 with
-                                          | 0 -> (
-                                              match String.compare a3 b3 with
-                                              | 0 -> (
-                                                  match String.compare a4 b4 with
-                                                  | 0 -> (
-                                                      match String.compare a5 b5 with
-                                                      | 0 -> String.compare a6 b6
-                                                      | c -> c)
-                                                  | c -> c)
-                                              | c -> c)
-                                          | c -> c)
-                                      | c -> c)
-                                  | c -> c)
-                                (List.concat_map
-                                   (fun v_e ->
-                                     if
-                                       (Rt.cmp_option String.compare)
-                                         (match v_e with _, f, _, _, _, _, _ -> f)
-                                         (match v_q with _, f, _, _, _, _, _, _, _, _, _ -> f)
-                                       = 0
-                                     then v_e :: []
-                                     else [])
-                                   (match
-                                      M2.find_opt
-                                        (Some (match v_q with _, _, f, _, _, _, _, _, _, _, _ -> f))
-                                        (match !s_entities with _, _, _, f, _ -> f)
-                                    with
-                                   | None -> []
-                                   | Some v__b -> M3.fold (fun v n l -> Rt.repeat v n l) v__b [])))),
-                        List.fold_left
-                          (fun v__acc v__tup ->
-                            match M2.find_opt (match v__tup with f, _, _, _, _, _, _ -> f) v__acc with
-                            | None -> v__acc
-                            | Some v__b ->
-                                let v__b =
-                                  M3.fold
-                                    (fun v k b -> M3.update v (Rt.decr k) b)
-                                    (M3.update v__tup Rt.incr M3.empty) v__b
-                                in
-                                if (M3.compare Int.compare) v__b M3.empty = 0 then
-                                  M2.remove (match v__tup with f, _, _, _, _, _, _ -> f) v__acc
-                                else M2.add (match v__tup with f, _, _, _, _, _, _ -> f) v__b v__acc)
-                          (match !s_entities with _, _, _, _, f -> f)
-                          (List.rev
-                             (List.stable_sort
-                                (fun (a0, a1, a2, a3, a4, a5, a6) (b0, b1, b2, b3, b4, b5, b6) ->
-                                  match (Rt.cmp_option String.compare) a0 b0 with
-                                  | 0 -> (
-                                      match (Rt.cmp_option String.compare) a1 b1 with
-                                      | 0 -> (
-                                          match (Rt.cmp_option String.compare) a2 b2 with
-                                          | 0 -> (
-                                              match String.compare a3 b3 with
-                                              | 0 -> (
-                                                  match String.compare a4 b4 with
-                                                  | 0 -> (
-                                                      match String.compare a5 b5 with
-                                                      | 0 -> String.compare a6 b6
-                                                      | c -> c)
-                                                  | c -> c)
-                                              | c -> c)
-                                          | c -> c)
-                                      | c -> c)
-                                  | c -> c)
-                                (List.concat_map
-                                   (fun v_e ->
-                                     if
-                                       (Rt.cmp_option String.compare)
-                                         (match v_e with _, f, _, _, _, _, _ -> f)
-                                         (match v_q with _, f, _, _, _, _, _, _, _, _, _ -> f)
-                                       = 0
-                                     then v_e :: []
-                                     else [])
-                                   (match
-                                      M2.find_opt
-                                        (Some (match v_q with _, _, f, _, _, _, _, _, _, _, _ -> f))
-                                        (match !s_entities with _, _, _, f, _ -> f)
-                                    with
-                                   | None -> []
-                                   | Some v__b -> M3.fold (fun v n l -> Rt.repeat v n l) v__b [])))) );
-                    s_entities :=
-                      ( List.fold_left
-                          (fun v__acc v__tup ->
-                            let v__tup =
-                              let v_e = v__tup in
-                              ( (match v_e with f, _, _, _, _, _, _ -> f),
-                                (match v_e with _, f, _, _, _, _, _ -> f),
-                                None,
-                                (match v_e with _, _, _, f, _, _, _ -> f),
-                                (match v_e with _, _, _, _, f, _, _ -> f),
-                                (match v_e with _, _, _, _, _, f, _ -> f),
-                                match v_e with _, _, _, _, _, _, f -> f )
-                            in
-                            M0.add (match v__tup with _, _, _, _, f, _, _ -> f) v__tup v__acc)
-                          (match !s_entities with f, _, _, _, _ -> f)
-                          (List.rev
-                             (List.stable_sort
-                                (fun (a0, a1, a2, a3, a4, a5, a6) (b0, b1, b2, b3, b4, b5, b6) ->
-                                  match (Rt.cmp_option String.compare) a0 b0 with
-                                  | 0 -> (
-                                      match (Rt.cmp_option String.compare) a1 b1 with
-                                      | 0 -> (
-                                          match (Rt.cmp_option String.compare) a2 b2 with
-                                          | 0 -> (
-                                              match String.compare a3 b3 with
-                                              | 0 -> (
-                                                  match String.compare a4 b4 with
-                                                  | 0 -> (
-                                                      match String.compare a5 b5 with
-                                                      | 0 -> String.compare a6 b6
-                                                      | c -> c)
-                                                  | c -> c)
-                                              | c -> c)
-                                          | c -> c)
-                                      | c -> c)
-                                  | c -> c)
-                                (match
-                                   M2.find_opt
-                                     (Some (match v_q with _, _, f, _, _, _, _, _, _, _, _ -> f))
-                                     (match !s_entities with _, _, _, f, _ -> f)
-                                 with
-                                | None -> []
-                                | Some v__b -> M3.fold (fun v n l -> Rt.repeat v n l) v__b []))),
-                        List.fold_left
-                          (fun v__acc v__tup ->
-                            let v__tup =
-                              let v_e = v__tup in
-                              ( (match v_e with f, _, _, _, _, _, _ -> f),
-                                (match v_e with _, f, _, _, _, _, _ -> f),
-                                None,
-                                (match v_e with _, _, _, f, _, _, _ -> f),
-                                (match v_e with _, _, _, _, f, _, _ -> f),
-                                (match v_e with _, _, _, _, _, f, _ -> f),
-                                match v_e with _, _, _, _, _, _, f -> f )
-                            in
-                            M1.add
-                              ( (match v__tup with _, _, _, f, _, _, _ -> f),
-                                (match v__tup with _, _, _, _, _, f, _ -> f),
-                                match v__tup with _, _, _, _, _, _, f -> f )
-                              v__tup v__acc)
-                          (match !s_entities with _, f, _, _, _ -> f)
-                          (List.rev
-                             (List.stable_sort
-                                (fun (a0, a1, a2, a3, a4, a5, a6) (b0, b1, b2, b3, b4, b5, b6) ->
-                                  match (Rt.cmp_option String.compare) a0 b0 with
-                                  | 0 -> (
-                                      match (Rt.cmp_option String.compare) a1 b1 with
-                                      | 0 -> (
-                                          match (Rt.cmp_option String.compare) a2 b2 with
-                                          | 0 -> (
-                                              match String.compare a3 b3 with
-                                              | 0 -> (
-                                                  match String.compare a4 b4 with
-                                                  | 0 -> (
-                                                      match String.compare a5 b5 with
-                                                      | 0 -> String.compare a6 b6
-                                                      | c -> c)
-                                                  | c -> c)
-                                              | c -> c)
-                                          | c -> c)
-                                      | c -> c)
-                                  | c -> c)
-                                (match
-                                   M2.find_opt
-                                     (Some (match v_q with _, _, f, _, _, _, _, _, _, _, _ -> f))
-                                     (match !s_entities with _, _, _, f, _ -> f)
-                                 with
-                                | None -> []
-                                | Some v__b -> M3.fold (fun v n l -> Rt.repeat v n l) v__b []))),
-                        List.fold_left
-                          (fun v__acc v__tup ->
-                            M2.update
-                              (match v__tup with _, f, _, _, _, _, _ -> f)
-                              (fun v__old ->
-                                Some
-                                  (M3.update
-                                     (let v_e = v__tup in
-                                      ( (match v_e with f, _, _, _, _, _, _ -> f),
-                                        (match v_e with _, f, _, _, _, _, _ -> f),
-                                        None,
-                                        (match v_e with _, _, _, f, _, _, _ -> f),
-                                        (match v_e with _, _, _, _, f, _, _ -> f),
-                                        (match v_e with _, _, _, _, _, f, _ -> f),
-                                        match v_e with _, _, _, _, _, _, f -> f ))
-                                     Rt.incr
-                                     (match v__old with
-                                     | None -> M3.empty
-                                     | Some v__b ->
-                                         M3.fold
-                                           (fun v k b -> M3.update v (Rt.decr k) b)
-                                           (M3.update v__tup Rt.incr M3.empty) v__b)))
-                              v__acc)
-                          (match !s_entities with _, _, f, _, _ -> f)
-                          (List.rev
-                             (List.stable_sort
-                                (fun (a0, a1, a2, a3, a4, a5, a6) (b0, b1, b2, b3, b4, b5, b6) ->
-                                  match (Rt.cmp_option String.compare) a0 b0 with
-                                  | 0 -> (
-                                      match (Rt.cmp_option String.compare) a1 b1 with
-                                      | 0 -> (
-                                          match (Rt.cmp_option String.compare) a2 b2 with
-                                          | 0 -> (
-                                              match String.compare a3 b3 with
-                                              | 0 -> (
-                                                  match String.compare a4 b4 with
-                                                  | 0 -> (
-                                                      match String.compare a5 b5 with
-                                                      | 0 -> String.compare a6 b6
-                                                      | c -> c)
-                                                  | c -> c)
-                                              | c -> c)
-                                          | c -> c)
-                                      | c -> c)
-                                  | c -> c)
-                                (match
-                                   M2.find_opt
-                                     (Some (match v_q with _, _, f, _, _, _, _, _, _, _, _ -> f))
-                                     (match !s_entities with _, _, _, f, _ -> f)
-                                 with
-                                | None -> []
-                                | Some v__b -> M3.fold (fun v n l -> Rt.repeat v n l) v__b []))),
-                        List.fold_left
-                          (fun v__acc v__tup ->
-                            let v__acc =
-                              match M2.find_opt (match v__tup with _, _, f, _, _, _, _ -> f) v__acc with
-                              | None -> v__acc
-                              | Some v__b ->
-                                  let v__b =
-                                    M3.fold
-                                      (fun v k b -> M3.update v (Rt.decr k) b)
-                                      (M3.update v__tup Rt.incr M3.empty) v__b
-                                  in
-                                  if (M3.compare Int.compare) v__b M3.empty = 0 then
-                                    M2.remove (match v__tup with _, _, f, _, _, _, _ -> f) v__acc
-                                  else M2.add (match v__tup with _, _, f, _, _, _, _ -> f) v__b v__acc
-                            in
-                            let v__tup =
-                              let v_e = v__tup in
-                              ( (match v_e with f, _, _, _, _, _, _ -> f),
-                                (match v_e with _, f, _, _, _, _, _ -> f),
-                                None,
-                                (match v_e with _, _, _, f, _, _, _ -> f),
-                                (match v_e with _, _, _, _, f, _, _ -> f),
-                                (match v_e with _, _, _, _, _, f, _ -> f),
-                                match v_e with _, _, _, _, _, _, f -> f )
-                            in
-                            M2.update
-                              (match v__tup with _, _, f, _, _, _, _ -> f)
-                              (fun v__old ->
-                                Some
-                                  (M3.update v__tup Rt.incr
-                                     (match v__old with None -> M3.empty | Some v__b -> v__b)))
-                              v__acc)
-                          (match !s_entities with _, _, _, f, _ -> f)
-                          (List.rev
-                             (List.stable_sort
-                                (fun (a0, a1, a2, a3, a4, a5, a6) (b0, b1, b2, b3, b4, b5, b6) ->
-                                  match (Rt.cmp_option String.compare) a0 b0 with
-                                  | 0 -> (
-                                      match (Rt.cmp_option String.compare) a1 b1 with
-                                      | 0 -> (
-                                          match (Rt.cmp_option String.compare) a2 b2 with
-                                          | 0 -> (
-                                              match String.compare a3 b3 with
-                                              | 0 -> (
-                                                  match String.compare a4 b4 with
-                                                  | 0 -> (
-                                                      match String.compare a5 b5 with
-                                                      | 0 -> String.compare a6 b6
-                                                      | c -> c)
-                                                  | c -> c)
-                                              | c -> c)
-                                          | c -> c)
-                                      | c -> c)
-                                  | c -> c)
-                                (match
-                                   M2.find_opt
-                                     (Some (match v_q with _, _, f, _, _, _, _, _, _, _, _ -> f))
-                                     (match !s_entities with _, _, _, f, _ -> f)
-                                 with
-                                | None -> []
-                                | Some v__b -> M3.fold (fun v n l -> Rt.repeat v n l) v__b []))),
-                        List.fold_left
-                          (fun v__acc v__tup ->
-                            M2.update
-                              (match v__tup with f, _, _, _, _, _, _ -> f)
-                              (fun v__old ->
-                                Some
-                                  (M3.update
-                                     (let v_e = v__tup in
-                                      ( (match v_e with f, _, _, _, _, _, _ -> f),
-                                        (match v_e with _, f, _, _, _, _, _ -> f),
-                                        None,
-                                        (match v_e with _, _, _, f, _, _, _ -> f),
-                                        (match v_e with _, _, _, _, f, _, _ -> f),
-                                        (match v_e with _, _, _, _, _, f, _ -> f),
-                                        match v_e with _, _, _, _, _, _, f -> f ))
-                                     Rt.incr
-                                     (match v__old with
-                                     | None -> M3.empty
-                                     | Some v__b ->
-                                         M3.fold
-                                           (fun v k b -> M3.update v (Rt.decr k) b)
-                                           (M3.update v__tup Rt.incr M3.empty) v__b)))
-                              v__acc)
-                          (match !s_entities with _, _, _, _, f -> f)
-                          (List.rev
-                             (List.stable_sort
-                                (fun (a0, a1, a2, a3, a4, a5, a6) (b0, b1, b2, b3, b4, b5, b6) ->
-                                  match (Rt.cmp_option String.compare) a0 b0 with
-                                  | 0 -> (
-                                      match (Rt.cmp_option String.compare) a1 b1 with
-                                      | 0 -> (
-                                          match (Rt.cmp_option String.compare) a2 b2 with
-                                          | 0 -> (
-                                              match String.compare a3 b3 with
-                                              | 0 -> (
-                                                  match String.compare a4 b4 with
-                                                  | 0 -> (
-                                                      match String.compare a5 b5 with
-                                                      | 0 -> String.compare a6 b6
-                                                      | c -> c)
-                                                  | c -> c)
-                                              | c -> c)
-                                          | c -> c)
-                                      | c -> c)
-                                  | c -> c)
-                                (match
-                                   M2.find_opt
-                                     (Some (match v_q with _, _, f, _, _, _, _, _, _, _, _ -> f))
-                                     (match !s_entities with _, _, _, f, _ -> f)
-                                 with
-                                | None -> []
-                                | Some v__b -> M3.fold (fun v n l -> Rt.repeat v n l) v__b []))) );
+                    (s_entities :=
+                       let v__found =
+                         M2.find_opt
+                           (Some (match v_q with _, _, f, _, _, _, _, _, _, _, _ -> f))
+                           (match !s_entities with _, _, _, f, _ -> f)
+                       in
+                       ( List.fold_left
+                           (fun v__acc v__tup ->
+                             M0.remove (match v__tup with _, _, _, _, f, _, _ -> f) v__acc)
+                           (match !s_entities with f, _, _, _, _ -> f)
+                           (List.rev
+                              (List.stable_sort
+                                 (fun (a0, a1, a2, a3, a4, a5, a6) (b0, b1, b2, b3, b4, b5, b6) ->
+                                   match (Rt.cmp_option String.compare) a0 b0 with
+                                   | 0 -> (
+                                       match (Rt.cmp_option String.compare) a1 b1 with
+                                       | 0 -> (
+                                           match (Rt.cmp_option String.compare) a2 b2 with
+                                           | 0 -> (
+                                               match String.compare a3 b3 with
+                                               | 0 -> (
+                                                   match String.compare a4 b4 with
+                                                   | 0 -> (
+                                                       match String.compare a5 b5 with
+                                                       | 0 -> String.compare a6 b6
+                                                       | c -> c)
+                                                   | c -> c)
+                                               | c -> c)
+                                           | c -> c)
+                                       | c -> c)
+                                   | c -> c)
+                                 (List.concat_map
+                                    (fun v_e ->
+                                      if
+                                        (Rt.cmp_option String.compare)
+                                          (match v_e with _, f, _, _, _, _, _ -> f)
+                                          (match v_q with _, f, _, _, _, _, _, _, _, _, _ -> f)
+                                        = 0
+                                      then v_e :: []
+                                      else [])
+                                    (match v__found with
+                                    | None -> []
+                                    | Some v__b -> M3.fold (fun v n l -> Rt.repeat v n l) v__b [])))),
+                         List.fold_left
+                           (fun v__acc v__tup ->
+                             M1.remove
+                               ( (match v__tup with _, _, _, f, _, _, _ -> f),
+                                 (match v__tup with _, _, _, _, _, f, _ -> f),
+                                 match v__tup with _, _, _, _, _, _, f -> f )
+                               v__acc)
+                           (match !s_entities with _, f, _, _, _ -> f)
+                           (List.rev
+                              (List.stable_sort
+                                 (fun (a0, a1, a2, a3, a4, a5, a6) (b0, b1, b2, b3, b4, b5, b6) ->
+                                   match (Rt.cmp_option String.compare) a0 b0 with
+                                   | 0 -> (
+                                       match (Rt.cmp_option String.compare) a1 b1 with
+                                       | 0 -> (
+                                           match (Rt.cmp_option String.compare) a2 b2 with
+                                           | 0 -> (
+                                               match String.compare a3 b3 with
+                                               | 0 -> (
+                                                   match String.compare a4 b4 with
+                                                   | 0 -> (
+                                                       match String.compare a5 b5 with
+                                                       | 0 -> String.compare a6 b6
+                                                       | c -> c)
+                                                   | c -> c)
+                                               | c -> c)
+                                           | c -> c)
+                                       | c -> c)
+                                   | c -> c)
+                                 (List.concat_map
+                                    (fun v_e ->
+                                      if
+                                        (Rt.cmp_option String.compare)
+                                          (match v_e with _, f, _, _, _, _, _ -> f)
+                                          (match v_q with _, f, _, _, _, _, _, _, _, _, _ -> f)
+                                        = 0
+                                      then v_e :: []
+                                      else [])
+                                    (match v__found with
+                                    | None -> []
+                                    | Some v__b -> M3.fold (fun v n l -> Rt.repeat v n l) v__b [])))),
+                         List.fold_left
+                           (fun v__acc v__tup ->
+                             M2.update
+                               (match v__tup with _, f, _, _, _, _, _ -> f)
+                               (function
+                                 | None -> None
+                                 | Some v__b ->
+                                     let v__b = M3.update v__tup (Rt.decr 1) v__b in
+                                     if M3.is_empty v__b then None else Some v__b)
+                               v__acc)
+                           (match !s_entities with _, _, f, _, _ -> f)
+                           (List.rev
+                              (List.stable_sort
+                                 (fun (a0, a1, a2, a3, a4, a5, a6) (b0, b1, b2, b3, b4, b5, b6) ->
+                                   match (Rt.cmp_option String.compare) a0 b0 with
+                                   | 0 -> (
+                                       match (Rt.cmp_option String.compare) a1 b1 with
+                                       | 0 -> (
+                                           match (Rt.cmp_option String.compare) a2 b2 with
+                                           | 0 -> (
+                                               match String.compare a3 b3 with
+                                               | 0 -> (
+                                                   match String.compare a4 b4 with
+                                                   | 0 -> (
+                                                       match String.compare a5 b5 with
+                                                       | 0 -> String.compare a6 b6
+                                                       | c -> c)
+                                                   | c -> c)
+                                               | c -> c)
+                                           | c -> c)
+                                       | c -> c)
+                                   | c -> c)
+                                 (List.concat_map
+                                    (fun v_e ->
+                                      if
+                                        (Rt.cmp_option String.compare)
+                                          (match v_e with _, f, _, _, _, _, _ -> f)
+                                          (match v_q with _, f, _, _, _, _, _, _, _, _, _ -> f)
+                                        = 0
+                                      then v_e :: []
+                                      else [])
+                                    (match v__found with
+                                    | None -> []
+                                    | Some v__b -> M3.fold (fun v n l -> Rt.repeat v n l) v__b [])))),
+                         List.fold_left
+                           (fun v__acc v__tup ->
+                             M2.update
+                               (match v__tup with _, _, f, _, _, _, _ -> f)
+                               (function
+                                 | None -> None
+                                 | Some v__b ->
+                                     let v__b = M3.update v__tup (Rt.decr 1) v__b in
+                                     if M3.is_empty v__b then None else Some v__b)
+                               v__acc)
+                           (match !s_entities with _, _, _, f, _ -> f)
+                           (List.rev
+                              (List.stable_sort
+                                 (fun (a0, a1, a2, a3, a4, a5, a6) (b0, b1, b2, b3, b4, b5, b6) ->
+                                   match (Rt.cmp_option String.compare) a0 b0 with
+                                   | 0 -> (
+                                       match (Rt.cmp_option String.compare) a1 b1 with
+                                       | 0 -> (
+                                           match (Rt.cmp_option String.compare) a2 b2 with
+                                           | 0 -> (
+                                               match String.compare a3 b3 with
+                                               | 0 -> (
+                                                   match String.compare a4 b4 with
+                                                   | 0 -> (
+                                                       match String.compare a5 b5 with
+                                                       | 0 -> String.compare a6 b6
+                                                       | c -> c)
+                                                   | c -> c)
+                                               | c -> c)
+                                           | c -> c)
+                                       | c -> c)
+                                   | c -> c)
+                                 (List.concat_map
+                                    (fun v_e ->
+                                      if
+                                        (Rt.cmp_option String.compare)
+                                          (match v_e with _, f, _, _, _, _, _ -> f)
+                                          (match v_q with _, f, _, _, _, _, _, _, _, _, _ -> f)
+                                        = 0
+                                      then v_e :: []
+                                      else [])
+                                    (match v__found with
+                                    | None -> []
+                                    | Some v__b -> M3.fold (fun v n l -> Rt.repeat v n l) v__b [])))),
+                         List.fold_left
+                           (fun v__acc v__tup ->
+                             M2.update
+                               (match v__tup with f, _, _, _, _, _, _ -> f)
+                               (function
+                                 | None -> None
+                                 | Some v__b ->
+                                     let v__b = M3.update v__tup (Rt.decr 1) v__b in
+                                     if M3.is_empty v__b then None else Some v__b)
+                               v__acc)
+                           (match !s_entities with _, _, _, _, f -> f)
+                           (List.rev
+                              (List.stable_sort
+                                 (fun (a0, a1, a2, a3, a4, a5, a6) (b0, b1, b2, b3, b4, b5, b6) ->
+                                   match (Rt.cmp_option String.compare) a0 b0 with
+                                   | 0 -> (
+                                       match (Rt.cmp_option String.compare) a1 b1 with
+                                       | 0 -> (
+                                           match (Rt.cmp_option String.compare) a2 b2 with
+                                           | 0 -> (
+                                               match String.compare a3 b3 with
+                                               | 0 -> (
+                                                   match String.compare a4 b4 with
+                                                   | 0 -> (
+                                                       match String.compare a5 b5 with
+                                                       | 0 -> String.compare a6 b6
+                                                       | c -> c)
+                                                   | c -> c)
+                                               | c -> c)
+                                           | c -> c)
+                                       | c -> c)
+                                   | c -> c)
+                                 (List.concat_map
+                                    (fun v_e ->
+                                      if
+                                        (Rt.cmp_option String.compare)
+                                          (match v_e with _, f, _, _, _, _, _ -> f)
+                                          (match v_q with _, f, _, _, _, _, _, _, _, _, _ -> f)
+                                        = 0
+                                      then v_e :: []
+                                      else [])
+                                    (match v__found with
+                                    | None -> []
+                                    | Some v__b -> M3.fold (fun v n l -> Rt.repeat v n l) v__b [])))) ));
+                    (s_entities :=
+                       let v__found =
+                         M2.find_opt
+                           (Some (match v_q with _, _, f, _, _, _, _, _, _, _, _ -> f))
+                           (match !s_entities with _, _, _, f, _ -> f)
+                       in
+                       ( List.fold_left
+                           (fun v__acc v__tup ->
+                             let v__tup =
+                               let v_e = v__tup in
+                               ( (match v_e with f, _, _, _, _, _, _ -> f),
+                                 (match v_e with _, f, _, _, _, _, _ -> f),
+                                 None,
+                                 (match v_e with _, _, _, f, _, _, _ -> f),
+                                 (match v_e with _, _, _, _, f, _, _ -> f),
+                                 (match v_e with _, _, _, _, _, f, _ -> f),
+                                 match v_e with _, _, _, _, _, _, f -> f )
+                             in
+                             M0.add (match v__tup with _, _, _, _, f, _, _ -> f) v__tup v__acc)
+                           (match !s_entities with f, _, _, _, _ -> f)
+                           (List.rev
+                              (List.stable_sort
+                                 (fun (a0, a1, a2, a3, a4, a5, a6) (b0, b1, b2, b3, b4, b5, b6) ->
+                                   match (Rt.cmp_option String.compare) a0 b0 with
+                                   | 0 -> (
+                                       match (Rt.cmp_option String.compare) a1 b1 with
+                                       | 0 -> (
+                                           match (Rt.cmp_option String.compare) a2 b2 with
+                                           | 0 -> (
+                                               match String.compare a3 b3 with
+                                               | 0 -> (
+                                                   match String.compare a4 b4 with
+                                                   | 0 -> (
+                                                       match String.compare a5 b5 with
+                                                       | 0 -> String.compare a6 b6
+                                                       | c -> c)
+                                                   | c -> c)
+                                               | c -> c)
+                                           | c -> c)
+                                       | c -> c)
+                                   | c -> c)
+                                 (match v__found with
+                                 | None -> []
+                                 | Some v__b -> M3.fold (fun v n l -> Rt.repeat v n l) v__b []))),
+                         List.fold_left
+                           (fun v__acc v__tup ->
+                             let v__tup =
+                               let v_e = v__tup in
+                               ( (match v_e with f, _, _, _, _, _, _ -> f),
+                                 (match v_e with _, f, _, _, _, _, _ -> f),
+                                 None,
+                                 (match v_e with _, _, _, f, _, _, _ -> f),
+                                 (match v_e with _, _, _, _, f, _, _ -> f),
+                                 (match v_e with _, _, _, _, _, f, _ -> f),
+                                 match v_e with _, _, _, _, _, _, f -> f )
+                             in
+                             M1.add
+                               ( (match v__tup with _, _, _, f, _, _, _ -> f),
+                                 (match v__tup with _, _, _, _, _, f, _ -> f),
+                                 match v__tup with _, _, _, _, _, _, f -> f )
+                               v__tup v__acc)
+                           (match !s_entities with _, f, _, _, _ -> f)
+                           (List.rev
+                              (List.stable_sort
+                                 (fun (a0, a1, a2, a3, a4, a5, a6) (b0, b1, b2, b3, b4, b5, b6) ->
+                                   match (Rt.cmp_option String.compare) a0 b0 with
+                                   | 0 -> (
+                                       match (Rt.cmp_option String.compare) a1 b1 with
+                                       | 0 -> (
+                                           match (Rt.cmp_option String.compare) a2 b2 with
+                                           | 0 -> (
+                                               match String.compare a3 b3 with
+                                               | 0 -> (
+                                                   match String.compare a4 b4 with
+                                                   | 0 -> (
+                                                       match String.compare a5 b5 with
+                                                       | 0 -> String.compare a6 b6
+                                                       | c -> c)
+                                                   | c -> c)
+                                               | c -> c)
+                                           | c -> c)
+                                       | c -> c)
+                                   | c -> c)
+                                 (match v__found with
+                                 | None -> []
+                                 | Some v__b -> M3.fold (fun v n l -> Rt.repeat v n l) v__b []))),
+                         List.fold_left
+                           (fun v__acc v__tup ->
+                             M2.update
+                               (match v__tup with _, f, _, _, _, _, _ -> f)
+                               (fun v__old ->
+                                 Some
+                                   (M3.update
+                                      (let v_e = v__tup in
+                                       ( (match v_e with f, _, _, _, _, _, _ -> f),
+                                         (match v_e with _, f, _, _, _, _, _ -> f),
+                                         None,
+                                         (match v_e with _, _, _, f, _, _, _ -> f),
+                                         (match v_e with _, _, _, _, f, _, _ -> f),
+                                         (match v_e with _, _, _, _, _, f, _ -> f),
+                                         match v_e with _, _, _, _, _, _, f -> f ))
+                                      Rt.incr
+                                      (match v__old with
+                                      | None -> M3.empty
+                                      | Some v__b -> M3.update v__tup (Rt.decr 1) v__b)))
+                               v__acc)
+                           (match !s_entities with _, _, f, _, _ -> f)
+                           (List.rev
+                              (List.stable_sort
+                                 (fun (a0, a1, a2, a3, a4, a5, a6) (b0, b1, b2, b3, b4, b5, b6) ->
+                                   match (Rt.cmp_option String.compare) a0 b0 with
+                                   | 0 -> (
+                                       match (Rt.cmp_option String.compare) a1 b1 with
+                                       | 0 -> (
+                                           match (Rt.cmp_option String.compare) a2 b2 with
+                                           | 0 -> (
+                                               match String.compare a3 b3 with
+                                               | 0 -> (
+                                                   match String.compare a4 b4 with
+                                                   | 0 -> (
+                                                       match String.compare a5 b5 with
+                                                       | 0 -> String.compare a6 b6
+                                                       | c -> c)
+                                                   | c -> c)
+                                               | c -> c)
+                                           | c -> c)
+                                       | c -> c)
+                                   | c -> c)
+                                 (match v__found with
+                                 | None -> []
+                                 | Some v__b -> M3.fold (fun v n l -> Rt.repeat v n l) v__b []))),
+                         List.fold_left
+                           (fun v__acc v__tup ->
+                             let v__acc =
+                               M2.update
+                                 (match v__tup with _, _, f, _, _, _, _ -> f)
+                                 (function
+                                   | None -> None
+                                   | Some v__b ->
+                                       let v__b = M3.update v__tup (Rt.decr 1) v__b in
+                                       if M3.is_empty v__b then None else Some v__b)
+                                 v__acc
+                             in
+                             let v__tup =
+                               let v_e = v__tup in
+                               ( (match v_e with f, _, _, _, _, _, _ -> f),
+                                 (match v_e with _, f, _, _, _, _, _ -> f),
+                                 None,
+                                 (match v_e with _, _, _, f, _, _, _ -> f),
+                                 (match v_e with _, _, _, _, f, _, _ -> f),
+                                 (match v_e with _, _, _, _, _, f, _ -> f),
+                                 match v_e with _, _, _, _, _, _, f -> f )
+                             in
+                             M2.update
+                               (match v__tup with _, _, f, _, _, _, _ -> f)
+                               (fun v__old ->
+                                 Some
+                                   (M3.update v__tup Rt.incr
+                                      (match v__old with None -> M3.empty | Some v__b -> v__b)))
+                               v__acc)
+                           (match !s_entities with _, _, _, f, _ -> f)
+                           (List.rev
+                              (List.stable_sort
+                                 (fun (a0, a1, a2, a3, a4, a5, a6) (b0, b1, b2, b3, b4, b5, b6) ->
+                                   match (Rt.cmp_option String.compare) a0 b0 with
+                                   | 0 -> (
+                                       match (Rt.cmp_option String.compare) a1 b1 with
+                                       | 0 -> (
+                                           match (Rt.cmp_option String.compare) a2 b2 with
+                                           | 0 -> (
+                                               match String.compare a3 b3 with
+                                               | 0 -> (
+                                                   match String.compare a4 b4 with
+                                                   | 0 -> (
+                                                       match String.compare a5 b5 with
+                                                       | 0 -> String.compare a6 b6
+                                                       | c -> c)
+                                                   | c -> c)
+                                               | c -> c)
+                                           | c -> c)
+                                       | c -> c)
+                                   | c -> c)
+                                 (match v__found with
+                                 | None -> []
+                                 | Some v__b -> M3.fold (fun v n l -> Rt.repeat v n l) v__b []))),
+                         List.fold_left
+                           (fun v__acc v__tup ->
+                             M2.update
+                               (match v__tup with f, _, _, _, _, _, _ -> f)
+                               (fun v__old ->
+                                 Some
+                                   (M3.update
+                                      (let v_e = v__tup in
+                                       ( (match v_e with f, _, _, _, _, _, _ -> f),
+                                         (match v_e with _, f, _, _, _, _, _ -> f),
+                                         None,
+                                         (match v_e with _, _, _, f, _, _, _ -> f),
+                                         (match v_e with _, _, _, _, f, _, _ -> f),
+                                         (match v_e with _, _, _, _, _, f, _ -> f),
+                                         match v_e with _, _, _, _, _, _, f -> f ))
+                                      Rt.incr
+                                      (match v__old with
+                                      | None -> M3.empty
+                                      | Some v__b -> M3.update v__tup (Rt.decr 1) v__b)))
+                               v__acc)
+                           (match !s_entities with _, _, _, _, f -> f)
+                           (List.rev
+                              (List.stable_sort
+                                 (fun (a0, a1, a2, a3, a4, a5, a6) (b0, b1, b2, b3, b4, b5, b6) ->
+                                   match (Rt.cmp_option String.compare) a0 b0 with
+                                   | 0 -> (
+                                       match (Rt.cmp_option String.compare) a1 b1 with
+                                       | 0 -> (
+                                           match (Rt.cmp_option String.compare) a2 b2 with
+                                           | 0 -> (
+                                               match String.compare a3 b3 with
+                                               | 0 -> (
+                                                   match String.compare a4 b4 with
+                                                   | 0 -> (
+                                                       match String.compare a5 b5 with
+                                                       | 0 -> String.compare a6 b6
+                                                       | c -> c)
+                                                   | c -> c)
+                                               | c -> c)
+                                           | c -> c)
+                                       | c -> c)
+                                   | c -> c)
+                                 (match v__found with
+                                 | None -> []
+                                 | Some v__b -> M3.fold (fun v n l -> Rt.repeat v n l) v__b []))) ));
                     if
-                      (M3.compare Int.compare)
+                      M3.is_empty
                         (match
                            M2.find_opt
                              (Some (match v_q with _, _, f, _, _, _, _, _, _, _, _ -> f))
@@ -1679,8 +1524,6 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                          with
                         | None -> M3.empty
                         | Some v__b -> v__b)
-                        M3.empty
-                      = 0
                     then begin
                       s_devices :=
                         ( M0.remove
@@ -1692,19 +1535,16 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                               (match !s_devices with f, _ -> f)
                           with
                           | None -> ( match !s_devices with _, f -> f)
-                          | Some v__tup -> (
+                          | Some v__tup ->
                               let v__acc = match !s_devices with _, f -> f in
-                              match M2.find_opt (match v__tup with f, _ -> f) v__acc with
-                              | None -> v__acc
-                              | Some v__b ->
-                                  let v__b =
-                                    M4.fold
-                                      (fun v k b -> M4.update v (Rt.decr k) b)
-                                      (M4.update v__tup Rt.incr M4.empty) v__b
-                                  in
-                                  if (M4.compare Int.compare) v__b M4.empty = 0 then
-                                    M2.remove (match v__tup with f, _ -> f) v__acc
-                                  else M2.add (match v__tup with f, _ -> f) v__b v__acc) )
+                              M2.update
+                                (match v__tup with f, _ -> f)
+                                (function
+                                  | None -> None
+                                  | Some v__b ->
+                                      let v__b = M4.update v__tup (Rt.decr 1) v__b in
+                                      if M4.is_empty v__b then None else Some v__b)
+                                v__acc )
                     end
                     else begin
                       ()
