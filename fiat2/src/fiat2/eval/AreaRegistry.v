@@ -12,7 +12,7 @@
      maintains all three indexes incrementally, and the list is erased. *)
 
 Require Import fiat2.Language fiat2.Value fiat2.Interpret fiat2.TypeSystem fiat2.TypeSound fiat2.Utils fiat2.Invariant fiat2.constraint.Surface fiat2.constraint.KeyCheck
-  fiat2.index.UniqueIndex fiat2.index.DictIndex fiat2.FlatmapForms fiat2.pipeline.Pipeline fiat2.pipeline.Selector fiat2.eval.Run.
+  fiat2.index.UniqueIndex fiat2.index.DictIndex fiat2.FlatmapForms fiat2.index.ShareLookup fiat2.pipeline.Pipeline fiat2.pipeline.Selector fiat2.eval.Run.
 Require Import coqutil.Map.Interface coqutil.Map.SortedListString coqutil.Datatypes.Result.
 From Stdlib Require Import String List ZArith.
 Import ListNotations.
@@ -171,6 +171,10 @@ Definition holder_t := EBinop OLookup (idx_at "idx1") (field "name").
 Definition write (i0 i1 i2 : expr) :=
   CAssign "areas" (ERecord [("idx", ERecord [("idx0", i0); ("idx1", i1); ("idx2", i2)])]).
 
+
+(* A write whose lookup s the cleanup makes once, as _found *)
+Definition shared_write (s : expr) (i0 i1 i2 : expr) := CAssign "areas" (shared_idxs s "_found" [("idx0", i0); ("idx1", i1); ("idx2", i2)]).
+
 (* let mut areas = {idx0 = unique_index(id), idx1 = unique_index(name), idx2 = bag_index(floor)} in
    for q in queries:
      switch q.op:
@@ -180,22 +184,25 @@ Definition write (i0 i1 i2 : expr) :=
            idx0, idx1, idx2 := idx0[r.id := r], idx1[r.name := r], idx2[r.floor += {|r|}]
          else if name_taken then out <- {error: some(name_in_use)}
        'delete':
+         let found = idx0[q.id] in
          idx0, idx1, idx2 :=
            idx0 - q.id,
-           match idx0[q.id] with none -> idx1 | some a -> idx1 - a.name,
-           match idx0[q.id] with none -> idx2 | some a -> idx2[a.floor -= {|a|}]
+           match found with none -> idx1 | some a -> idx1 - a.name,
+           match found with none -> idx2 | some a -> idx2[a.floor -= {|a|}]
        'update':
          if {| s | a <- bag(idx0[q.id]), s <- bag(idx1[q.name]), s.id != q.id |} == {||} then
+           let found = idx0[q.id] in
            idx0, idx1, idx2 :=
-             match idx0[q.id] with none -> idx0 | some a -> idx0[a.id := renamed(a)],
-             match idx0[q.id] with none -> idx1 | some a -> (idx1 - a.name)[q.name := renamed(a)],
-             match idx0[q.id] with none -> idx2 | some a -> idx2[a.floor -= {|a|}][q.floor += {|renamed(a)|}]
+             match found with none -> idx0 | some a -> idx0[a.id := renamed(a)],
+             match found with none -> idx1 | some a -> (idx1 - a.name)[q.name := renamed(a)],
+             match found with none -> idx2 | some a -> idx2[a.floor -= {|a|}][q.floor += {|renamed(a)|}]
          else out <- {error: some(name_in_use)}
        'floor_removed':
+         let found = idx2[q.floor] in
          idx0, idx1, idx2 :=
-           fold(on_floor, idx0, (d, a) -> d[a.id := cleared(a)]),
-           fold(on_floor, idx1, (d, a) -> d[a.name := cleared(a)]),
-           fold(on_floor, idx2, (d, a) -> d[a.floor -= {|a|}][none += {|cleared(a)|}])
+           fold(list(found ?? {||}), idx0, (d, a) -> d[a.id := cleared(a)]),
+           fold(list(found ?? {||}), idx1, (d, a) -> d[a.name := cleared(a)]),
+           fold(list(found ?? {||}), idx2, (d, a) -> d[a.floor -= {|a|}][none += {|cleared(a)|}])
        'by_id':    out <- {row: idx0[q.id]}
        'by_name':  out <- {row: idx1[q.name]}
        'by_floor': out <- {ids: { a.id | a <- set(idx2[q.floor] ?? {||}) }}
@@ -218,15 +225,15 @@ Definition target : command :=
                 (insert_into "idx2" (dict_body "floor" "_tup" "_acc" "_b" None)))
              (CIf (name_taken holder_t) (emitted "error" (EUnop OSome (name_in_use holder_t))) CSkip))
        (dispatch "delete"
-          (write delete_id delete_name (by_id_row (dict_remove_body "floor" "_tup" "_acc" "_b")))
+          (shared_write (EBinop OLookup (idx_at "idx0") (field "id")) delete_id delete_name (by_id_row (dict_remove_body "floor" "_tup" "_acc" "_b")))
        (dispatch "update"
           (CIf name_free
-             (write (update_into "idx0" "id" (idx_at "idx0"))
+             (shared_write (EBinop OLookup (idx_at "idx0") (field "id")) (update_into "idx0" "id" (idx_at "idx0"))
                 (update_into "idx1" "name" (EBinop ODelete (idx_at "idx1") (EAccess (EVar "_r") "name")))
                 (by_id_row (dict_update_body "floor" "a" renamed)))
              (emitted "error" (EUnop OSome (name_in_use holder_t))))
        (dispatch "floor_removed"
-          (write (clear_floor "idx0" "id") (clear_floor "idx1" "name")
+          (shared_write (EBinop OLookup (idx_at "idx2") (field "floor")) (clear_floor "idx0" "id") (clear_floor "idx1" "name")
              (EFold (ESort LikeBag on_floor) (idx_at "idx2") "_tup" "_acc" (dict_update_body "floor" "a" cleared)))
        (dispatch "by_id" (emitted "row" (EBinop OLookup (idx_at "idx0") (field "id")))
        (dispatch "by_name" (emitted "row" (EBinop OLookup (idx_at "idx1") (field "name")))

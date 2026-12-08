@@ -14,7 +14,7 @@
 
 Require Import fiat2.Language fiat2.Value fiat2.Interpret fiat2.TypeSystem fiat2.TypeSound fiat2.Utils fiat2.Invariant
   fiat2.constraint.Surface fiat2.constraint.KeyCheck fiat2.index.UniqueIndex fiat2.index.DictIndex fiat2.index.GridIndex
-  fiat2.FlatmapForms fiat2.pipeline.Pipeline fiat2.pipeline.Selector fiat2.eval.Run.
+  fiat2.FlatmapForms fiat2.index.ShareLookup fiat2.pipeline.Pipeline fiat2.pipeline.Selector fiat2.eval.Run.
 Require Import coqutil.Map.Interface coqutil.Map.SortedListString coqutil.Datatypes.Result.
 From Stdlib Require Import String List ZArith.
 Import ListNotations.
@@ -116,6 +116,10 @@ Definition probe :=
        (flatmap_filter_bag (EFlatmap LikeBag near_cells "_c" (cell_bucket (idx_at "idx1")))
           "m" (near_cond "m" "x" "y" (field "x") (field "y") radius) "m" row_t row_t)).
 
+
+(* A write whose lookup s the cleanup makes once, as _found *)
+Definition shared_write (s : expr) (i0 i1 : expr) := CAssign "markers" (shared_idxs s "_found" [("idx0", i0); ("idx1", i1)]).
+
 (* let mut markers = {idx0 = unique_index(id), idx1 = grid_index(x, y, 160)} in
    for q in queries:
      switch q.op:
@@ -124,9 +128,10 @@ Definition probe :=
            let r = q{id, x, y} in idx0, idx1 := idx0[r.id := r], idx1[cell(r) += {|r|}]
        'remove': idx0, idx1 := idx0 - q.id, match idx0[q.id] with none -> idx1 | some m -> idx1[cell(m) -= {|m|}]
        'move':
+         let found = idx0[q.id] in
          idx0, idx1 :=
-           match idx0[q.id] with none -> idx0 | some m -> idx0[m.id := moved(m)],
-           match idx0[q.id] with none -> idx1 | some m -> idx1[cell(m) -= {|m|}][cell(moved(m)) += {|moved(m)|}]
+           match found with none -> idx0 | some m -> idx0[m.id := moved(m)],
+           match found with none -> idx1 | some m -> idx1[cell(m) -= {|m|}][cell(moved(m)) += {|moved(m)|}]
        'near':
          let gx = (q.x - 80) / 160 in
          let gy = (q.y - 80) / 160 in
@@ -149,7 +154,7 @@ Definition target : command :=
        (dispatch "remove"
           (write (EBinop ODelete (idx_at "idx0") (field "id")) (by_id "idx1" "_tup" (key_remove_body cell_key "_tup" "_acc" "_b")))
        (dispatch "move"
-          (write (by_id "idx0" "_r" (ELet (ELet (EVar "_r") "m" moved) "_tup" (uniq_body ["id"] "_tup" "_acc")))
+          (shared_write (EBinop OLookup (idx_at "idx0") (field "id")) (by_id "idx0" "_r" (ELet (ELet (EVar "_r") "m" moved) "_tup" (uniq_body ["id"] "_tup" "_acc")))
              (by_id "idx1" "_tup" (key_update_body cell_key "m" moved)))
        (dispatch "near"
           (CLet probe "near"

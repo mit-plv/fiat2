@@ -13,7 +13,7 @@
      erased. *)
 
 Require Import fiat2.Language fiat2.Value fiat2.Interpret fiat2.TypeSystem fiat2.TypeSound fiat2.Utils fiat2.Invariant fiat2.constraint.Surface fiat2.constraint.KeyCheck
-  fiat2.index.UniqueIndex fiat2.index.DictIndex fiat2.index.CountIndex fiat2.FlatmapForms fiat2.pipeline.Pipeline fiat2.pipeline.Selector fiat2.eval.Run.
+  fiat2.index.UniqueIndex fiat2.index.DictIndex fiat2.index.CountIndex fiat2.FlatmapForms fiat2.index.ShareLookup fiat2.pipeline.Pipeline fiat2.pipeline.Selector fiat2.eval.Run.
 Require Import coqutil.Map.Interface coqutil.Map.SortedListString coqutil.Datatypes.Result.
 From Stdlib Require Import String List ZArith.
 Import ListNotations.
@@ -99,18 +99,23 @@ Definition removed_ns :=
 Definition removed_count :=
   EOptMatch (EBinop OLookup (idx_at "idx0") (field "key")) (idx_at "idx2") "_r" (count_dec ["namespace"] (idx_at "idx2") (EVar "_r")).
 
+
+(* A write whose lookup s the cleanup makes once, as _found *)
+Definition shared_write (s : expr) (i0 i1 i2 : expr) := CAssign "items" (shared_idxs s "_found" [("idx0", i0); ("idx1", i1); ("idx2", i2)]).
+
 (* let mut items = {idx0 = unique_index(key), idx1 = bag_index(namespace), idx2 = count_index(namespace)} in
    for q in queries:
      switch q.op:
        'update':
          let r = q{key, namespace, object} in
+         let found = idx0[q.key] in
          idx0, idx1, idx2 := idx0[r.key := r], removed[r.namespace += {|r|}], uncounted[r.namespace += 1]
-       'delete':       idx0, idx1, idx2 := idx0 - q.key, removed, uncounted
+       'delete':       let found = idx0[q.key] in idx0, idx1, idx2 := idx0 - q.key, removed, uncounted
        'get':          out <- {row: idx0[q.key]}
        'by_namespace': out <- {listed: idx1[q.namespace] ?? {||}}
        'count':        out <- {count: idx2[q.namespace] ?? 0}
-   where removed = match idx0[q.key] with none -> idx1 | some o -> idx1[o.namespace -= {|o|}],
-         uncounted = match idx0[q.key] with none -> idx2 | some o -> idx2[o.namespace -= 1] *)
+   where removed = match found with none -> idx1 | some o -> idx1[o.namespace -= {|o|}],
+         uncounted = match found with none -> idx2 | some o -> idx2[o.namespace -= 1] *)
 Definition target : command :=
   CLetMut
     (ERecord [("idx", ERecord [("idx0", uniq_fold ["key"] (EAtom (ANil row_t)));
@@ -122,10 +127,10 @@ Definition target : command :=
     nil
     (CForeach (EVar "queries") "q"
        (dispatch "update"
-          (write (insert_into "idx0" (uniq_body ["key"] "_tup" "_acc"))
+          (shared_write (EBinop OLookup (idx_at "idx0") (field "key")) (insert_into "idx0" (uniq_body ["key"] "_tup" "_acc"))
              (ELet removed_ns "_acc" (ELet row_of_query "_tup" (dict_body "namespace" "_tup" "_acc" "_b" None)))
              (ELet removed_count "_acc" (ELet row_of_query "_tup" (count_body ["namespace"]))))
-       (dispatch "delete" (write (EBinop ODelete (idx_at "idx0") (field "key")) removed_ns removed_count)
+       (dispatch "delete" (shared_write (EBinop OLookup (idx_at "idx0") (field "key")) (EBinop ODelete (idx_at "idx0") (field "key")) removed_ns removed_count)
        (dispatch "get" (emitted "row" (EBinop OLookup (idx_at "idx0") (field "key")))
        (dispatch "by_namespace"
           (emitted "listed" (EOptMatch (EBinop OLookup (idx_at "idx1") (field "namespace")) (EAtom (AEmptyBag None)) "_b"

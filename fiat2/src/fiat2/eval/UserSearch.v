@@ -18,7 +18,7 @@
 
 Require Import fiat2.Language fiat2.Value fiat2.Interpret fiat2.TypeSystem fiat2.TypeSound fiat2.Utils fiat2.Invariant
   fiat2.constraint.Surface fiat2.constraint.KeyCheck fiat2.index.UniqueIndex fiat2.index.DictIndex fiat2.index.TrigramIndex fiat2.FlatmapForms
-  fiat2.pipeline.Pipeline fiat2.pipeline.Selector fiat2.eval.Run.
+  fiat2.index.ShareLookup fiat2.pipeline.Pipeline fiat2.pipeline.Selector fiat2.eval.Run.
 Require Import coqutil.Map.Interface coqutil.Map.SortedListString coqutil.Datatypes.Result.
 From Stdlib Require Import String List ZArith.
 Import ListNotations.
@@ -135,6 +135,10 @@ Definition named := EOptMatch (EBinop OLookup (idx_at "idx2") (field "token")) (
 Definition scan :=
   EUnop OSetOfBag (flatmap_filter_bag (EUnop ODictValues (idx_at "idx0")) "u" contains_token "u" row_t row_t).
 
+
+(* A write whose lookup s the cleanup makes once, as _found *)
+Definition shared_write (s : expr) (i0 i1 i2 : expr) := CAssign "users" (shared_idxs s "_found" [("idx0", i0); ("idx1", i1); ("idx2", i2)]).
+
 (* let mut users = {idx0 = unique_index(id), idx1 = tri_index(name, id, ''), idx2 = bag_index(name)} in
    for q in queries:
      switch q.op:
@@ -146,12 +150,13 @@ Definition scan :=
              fold(words('', r.name), idx1, (d, w) -> fold(trigrams(pad(w)), d, (d, g) -> d[g += {r.id}])),
              idx2[r.name += {|r|}]
        'remove':
+         let found = idx0[q.id] in
          idx0, idx1, idx2 :=
            idx0 - q.id,
-           match idx0[q.id] with
+           match found with
            | none -> idx1
            | some r -> fold(words('', r.name), idx1, (d, w) -> fold(trigrams(pad(w)), d, (d, g) -> d[g -= {r.id}])),
-           match idx0[q.id] with none -> idx2 | some r -> idx2[r.name -= {|r|}]
+           match found with none -> idx2 | some r -> idx2[r.name -= {|r|}]
        'find':
          out <- {row: match idx0[q.token] with
                       | none -> the([p.v | p <- list({| {k: u.id, v: u} | u <- idx2[q.token] ?? {||} |})])
@@ -179,7 +184,7 @@ Definition target : command :=
                 (insert_into "idx2" (dict_body "name" "_tup" "_acc" "_b" None)))
              CSkip)
        (dispatch "remove"
-          (write (EBinop ODelete (idx_at "idx0") (field "id"))
+          (shared_write (EBinop OLookup (idx_at "idx0") (field "id")) (EBinop ODelete (idx_at "idx0") (field "id"))
              (EOptMatch (EBinop OLookup (idx_at "idx0") (field "id")) (idx_at "idx1") "_r"
                 (tri_remove "name" "id" "" (idx_at "idx1")))
              (EOptMatch (EBinop OLookup (idx_at "idx0") (field "id")) (idx_at "idx2") "_tup"

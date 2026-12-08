@@ -22,7 +22,7 @@
 
 Require Import fiat2.Language fiat2.Value fiat2.Interpret fiat2.TypeSystem fiat2.TypeSound fiat2.Utils fiat2.Invariant
   fiat2.constraint.Surface fiat2.constraint.KeyCheck fiat2.index.UniqueIndex fiat2.index.DictIndex fiat2.index.ListIndex fiat2.index.CountIndex
-  fiat2.FlatmapForms fiat2.pipeline.Pipeline fiat2.pipeline.Selector fiat2.eval.Run.
+  fiat2.FlatmapForms fiat2.index.ShareLookup fiat2.pipeline.Pipeline fiat2.pipeline.Selector fiat2.eval.Run.
 Require Import coqutil.Map.Interface coqutil.Map.SortedListString coqutil.Datatypes.Result.
 From Stdlib Require Import String List ZArith.
 Import ListNotations.
@@ -172,15 +172,28 @@ Definition expired :=
 
 Definition by_id (tag x : string) (body : expr) := EOptMatch (EBinop OLookup (idx_at "idx0") (attr "o" "id")) (idx_at tag) x body.
 
+(* A write whose lookup s the cleanup makes once, as x *)
+Definition shared_write (s : expr) (x : string) (i0 i1 i2 i3 i4 : expr) := CAssign "requests" (shared_idxs s x [("idx0", i0); ("idx1", i1); ("idx2", i2); ("idx3", i3); ("idx4", i4)]).
+
+(* A count taken off once, the count's lookup l made once as _found *)
+Definition count_sub_once (l c : expr) : expr :=
+  EOptMatch (EBinop OLookup (EVar "_acc") (ERecord nil)) (EVar "_acc") "_n"
+    (ELet l "_found"
+       (share l "_found"
+          (EIf (EBinop OEq (EVar "_n") c) (EBinop ODelete (EVar "_acc") (ERecord nil))
+             (ETernop OInsert (EVar "_acc") (ERecord nil) (EBinop OMinus (EVar "_n") c))))).
+
 Definition complete_t (o : expr) :=
   CIf (none_in_flight of_node) (emitted "error" no_requests)
     (CForeach (EOptMatch o (EAtom (ANil row_t)) "o" (EBinop OCons (EVar "o") (EAtom (ANil row_t)))) "o"
        (CSeq (emitted "completed" (EUnop OSome (EVar "o")))
-          (write (EBinop ODelete (idx_at "idx0") (attr "o" "id"))
+          (shared_write (EBinop OLookup (idx_at "idx0") (attr "o" "id")) "_found'" (EBinop ODelete (idx_at "idx0") (attr "o" "id"))
              (by_id "idx1" "_tup" (ELet (idx_at "idx1") "_acc" (list_remove_body "node" "_tup" "_acc" "_b")))
              (by_id "idx2" "_r" (count_dec ["node"] (idx_at "idx2") (EVar "_r")))
-             (ELet (idx_at "idx3") "_acc" (count_sub (EACFold AGCount (probe (attr "o" "id")))))
+             (ELet (idx_at "idx3") "_acc"
+                (count_sub_once (EBinop OLookup (idx_at "idx0") (attr "o" "id")) (EACFold AGCount (probe (attr "o" "id")))))
              (by_id "idx4" "_tup" (ELet (idx_at "idx4") "_acc" (dict_remove_body "deadline" "_tup" "_acc" "_b")))))).
+
 
 (* let mut requests =
      {idx0 = unique_index(id), idx1 = list_index(node), idx2 = count_index(node), idx3 = count_index(),
@@ -199,9 +212,10 @@ Definition complete_t (o : expr) :=
          else out <- {last: fold(bucket, none, (found, r) -> some(r))}
        'clear_all':
          out <- {cleared: fold(bucket, [], (acc, r) -> acc ++ [r])};
+         let found = idx1[q.node] in
          idx0, idx1, idx2, idx3, idx4 :=
-           fold(bucket, idx0, (d, r) -> d - r.id), idx1 - q.node, idx2 - q.node, idx3[{} -= of_node],
-           fold(bucket, idx4, (d, r) -> d[r.deadline -= {|r|}])
+           fold(found ?? [], idx0, (d, r) -> d - r.id), idx1 - q.node, idx2 - q.node, idx3[{} -= of_node],
+           fold(found ?? [], idx4, (d, r) -> d[r.deadline -= {|r|}])
        'count_node':         out <- {count: of_node}
        'count':              out <- {count: idx3[{}] ?? 0}
        'can_send_more':      out <- {sendable: of_node < 5}
@@ -210,12 +224,13 @@ Definition complete_t (o : expr) :=
          complete(e) = if of_node == 0 then out <- {error: no_requests}
                        else for o in list(e):
                               out <- {completed: some(o)};
+                              let found = idx0[o.id] in
                               idx0, idx1, idx2, idx3, idx4 :=
                                 idx0 - o.id,
-                                match idx0[o.id] with none -> idx1 | some r -> idx1[r.node -= [r]],
-                                match idx0[o.id] with none -> idx2 | some r -> idx2[r.node -= 1],
-                                idx3[{} -= count(bag(idx0[o.id]))],
-                                match idx0[o.id] with none -> idx4 | some r -> idx4[r.deadline -= {|r|}] *)
+                                match found with none -> idx1 | some r -> idx1[r.node -= [r]],
+                                match found with none -> idx2 | some r -> idx2[r.node -= 1],
+                                idx3[{} -= count(bag(found))],
+                                match found with none -> idx4 | some r -> idx4[r.deadline -= {|r|}] *)
 Definition target : command :=
   CLetMut
     (ERecord [("idx", ERecord [("idx0", uniq_fold ["id"] (EAtom (ANil row_t)));
@@ -242,9 +257,9 @@ Definition target : command :=
           (CSeq
              (emitted "cleared"
                 (EFold bucket (EAtom (ANil row_t)) "r" "acc" (EBinop OConcat (EVar "acc") (EBinop OCons (EVar "r") (EAtom (ANil row_t))))))
-             (write (EFold bucket (idx_at "idx0") "_tup" "_acc" (uniq_remove_body ["id"]))
+             (shared_write (EBinop OLookup (idx_at "idx1") (field "node")) "_found'" (EFold bucket (idx_at "idx0") "_tup" "_acc" (uniq_remove_body ["id"]))
                 (EBinop ODelete (idx_at "idx1") (field "node")) (EBinop ODelete (idx_at "idx2") (field "node"))
-                (ELet (idx_at "idx3") "_acc" (count_sub of_node))
+                (ELet (idx_at "idx3") "_acc" (count_sub_once (EBinop OLookup (idx_at "idx2") (field "node")) of_node))
                 (EFold bucket (idx_at "idx4") "_tup" "_acc" (dict_remove_body "deadline" "_tup" "_acc" "_b"))))
        (dispatch "count_node" (emitted "count" of_node)
        (dispatch "count" (emitted "count" (count_at "idx3" (ERecord nil)))

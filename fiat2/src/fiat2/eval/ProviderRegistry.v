@@ -14,7 +14,7 @@
      maintains both indexes incrementally, and the list is erased. *)
 
 Require Import fiat2.Language fiat2.Value fiat2.Interpret fiat2.TypeSystem fiat2.TypeSound fiat2.Utils fiat2.Invariant fiat2.constraint.Surface fiat2.constraint.KeyCheck
-  fiat2.index.UniqueIndex fiat2.FlatmapForms fiat2.pipeline.Pipeline fiat2.pipeline.Selector fiat2.eval.Run.
+  fiat2.index.UniqueIndex fiat2.FlatmapForms fiat2.index.ShareLookup fiat2.pipeline.Pipeline fiat2.pipeline.Selector fiat2.eval.Run.
 Require Import coqutil.Map.Interface coqutil.Map.SortedListString coqutil.Datatypes.Result.
 From Stdlib Require Import String List ZArith.
 Import ListNotations.
@@ -141,6 +141,10 @@ Definition emitted (f : string) (e : expr) := CAssign "out" (EBinop OCons (answe
 
 Definition alias_taken_t := EOptMatch (EBinop OLookup (idx_at "idx1") (field "alias")) (EAtom (ABool false)) "_" (EAtom (ABool true)).
 
+
+(* A write whose lookup s the cleanup makes once, as _found *)
+Definition shared_write (s : expr) (i0 i1 : expr) := CAssign "providers" (shared_idxs s "_found" [("idx0", i0); ("idx1", i1)]).
+
 (* let mut providers = {idx0 = unique_index(id), idx1 = unique_index(alias)} in
    for q in queries:
      switch q.op:
@@ -151,9 +155,10 @@ Definition alias_taken_t := EOptMatch (EBinop OLookup (idx_at "idx1") (field "al
          else out <- {error: some('Duplicate resource error')}
        'rename':
          if {| s | p <- bag(idx0[q.id]), s <- bag(idx1[q.alias]), s.id != q.id |} == {||} then
+           let found = idx0[q.id] in
            idx0, idx1 :=
-             match idx0[q.id] with none -> idx0 | some p -> idx0[p.id := renamed(p)],
-             match idx0[q.id] with none -> idx1 | some p -> (idx1 - p.alias)[q.alias := renamed(p)]
+             match found with none -> idx0 | some p -> idx0[p.id := renamed(p)],
+             match found with none -> idx1 | some p -> (idx1 - p.alias)[q.alias := renamed(p)]
        'remove':   idx0, idx1 := idx0 - q.id, match idx0[q.id] with none -> idx1 | some p -> idx1 - p.alias
        'by_id':    out <- {row: idx0[q.id]}
        'by_alias': out <- {row: idx1[q.alias]}
@@ -176,9 +181,9 @@ Definition target : command :=
        (dispatch "rename"
           (CIf alias_free
              (CAssign "providers"
-                (ERecord [("idx", ERecord [("idx0", update_into "idx0" "id" (idx_at "idx0"));
+                (shared_idxs (EBinop OLookup (idx_at "idx0") (field "id")) "_found" [("idx0", update_into "idx0" "id" (idx_at "idx0"));
                                            ("idx1", update_into "idx1" "alias"
-                                                      (EBinop ODelete (idx_at "idx1") (EAccess (EVar "_r") "alias")))])]))
+                                                      (EBinop ODelete (idx_at "idx1") (EAccess (EVar "_r") "alias")))]))
              CSkip)
        (dispatch "remove"
           (CAssign "providers" (ERecord [("idx", ERecord [("idx0", delete_id); ("idx1", delete_alias)])]))

@@ -27,7 +27,7 @@
      check, every write maintains all eight indexes incrementally, and the three lists are erased. *)
 
 Require Import fiat2.Language fiat2.Value fiat2.Interpret fiat2.TypeSystem fiat2.TypeSound fiat2.Utils fiat2.Invariant fiat2.constraint.Surface fiat2.constraint.KeyCheck
-  fiat2.index.UniqueIndex fiat2.index.DictIndex fiat2.index.Cleanup fiat2.FlatmapForms fiat2.KeyForms fiat2.pipeline.Pipeline fiat2.pipeline.Selector fiat2.eval.Run.
+  fiat2.index.UniqueIndex fiat2.index.DictIndex fiat2.index.Cleanup fiat2.FlatmapForms fiat2.KeyForms fiat2.index.ShareLookup fiat2.pipeline.Pipeline fiat2.pipeline.Selector fiat2.eval.Run.
 Require Import coqutil.Map.Interface coqutil.Map.SortedListString coqutil.Datatypes.Result.
 From Stdlib Require Import String List ZArith.
 Import ListNotations.
@@ -395,6 +395,12 @@ Definition targets_t :=
 Definition write (i0 i1 i2 i3 i4 : expr) :=
   CAssign "entities" (ERecord [("idx", ERecord [("idx0", i0); ("idx1", i1); ("idx2", i2); ("idx3", i3); ("idx4", i4)])]).
 
+
+(* A write whose lookup s the cleanup makes once, as _found *)
+Definition shared_write (s : expr) (i0 i1 i2 i3 i4 : expr) := CAssign "entities" (shared_idxs s "_found" [("idx0", i0); ("idx1", i1); ("idx2", i2); ("idx3", i3); ("idx4", i4)]).
+
+Definition shared_write_devices (s : expr) (i0 i1 : expr) := CAssign "devices" (shared_idxs s "_found" [("idx0", i0); ("idx1", i1)]).
+
 (* let mut config_entries = {idx0 = unique_index(id)} in
    let mut devices = {idx0 = unique_index(id), idx1 = bag_index(area_id)} in
    let mut entities = {idx0 = unique_index(entity_id), idx1 = unique_index(domain, platform, unique_id),
@@ -404,6 +410,7 @@ Definition write (i0 i1 i2 i3 i4 : expr) :=
        'add_config_entry':
          if bag(cf0[q.entry_id]) == {||} then let c = {domain: q.entry_domain, id: q.entry_id} in cf0 := cf0[c.id := c]
        'remove_config_entry':
+         let found = en2[some(q.entry_id)] in
          en0, en1, en2, en3, en4 :=
            fold(of_entry, en0, (d, e) -> d - e.entity_id),
            fold(of_entry, en1, (d, e) -> d - key(e)),
@@ -415,9 +422,10 @@ Definition write (i0 i1 i2 i3 i4 : expr) :=
          if bag(dv0[q.device]) == {||} then
            let d = {area_id: q.area_id, id: q.device} in dv0, dv1 := dv0[d.id := d], dv1[d.area_id += {|d|}]
        'move_device':
+         let found = dv0[q.device] in
          dv0, dv1 :=
-           match dv0[q.device] with none -> dv0 | some d -> dv0[d.id := {d with area_id: q.area_id}],
-           match dv0[q.device] with none -> dv1 | some d -> dv1[d.area_id -= {|d|}][q.area_id += {|{d with area_id: q.area_id}|}]
+           match found with none -> dv0 | some d -> dv0[d.id := {d with area_id: q.area_id}],
+           match found with none -> dv1 | some d -> dv1[d.area_id -= {|d|}][q.area_id += {|{d with area_id: q.area_id}|}]
        'create':
          if bag(en0[q.entity_id]) == {||} && bag(en1[key(q)]) == {||}
             && (match q.config_entry_id with none -> true | some k -> bag(cf0[k]) != {||})
@@ -430,23 +438,27 @@ Definition write (i0 i1 i2 i3 i4 : expr) :=
                      | none -> {error: some(rejection)}
                      | some i -> {id: some(i)}
        'update':
+         let found = en0[q.entity_id] in
          en0, en1, en2, en3, en4 :=
-           match en0[q.entity_id] with none -> en0 | some e -> en0[e.entity_id := moved(e)],
-           match en0[q.entity_id] with none -> en1 | some e -> en1[key(e) := moved(e)],
-           match en0[q.entity_id] with none -> en2 | some e -> en2[e.config_entry_id: {|e|} ~> {|moved(e)|}],
-           match en0[q.entity_id] with none -> en3 | some e -> en3[e.device_id: {|e|} ~> {|moved(e)|}],
-           match en0[q.entity_id] with none -> en4 | some e -> en4[e.area_id -= {|e|}][q.area_id += {|moved(e)|}]
+           match found with none -> en0 | some e -> en0[e.entity_id := moved(e)],
+           match found with none -> en1 | some e -> en1[key(e) := moved(e)],
+           match found with none -> en2 | some e -> en2[e.config_entry_id: {|e|} ~> {|moved(e)|}],
+           match found with none -> en3 | some e -> en3[e.device_id: {|e|} ~> {|moved(e)|}],
+           match found with none -> en4 | some e -> en4[e.area_id -= {|e|}][q.area_id += {|moved(e)|}]
        'remove':
+         let found = en0[q.entity_id] in
          en0, en1, en2, en3, en4 :=
            en0 - q.entity_id,
-           match en0[q.entity_id] with none -> en1 | some e -> en1 - key(e),
-           match en0[q.entity_id] with none -> en2 | some e -> en2[e.config_entry_id -= {|e|}],
-           match en0[q.entity_id] with none -> en3 | some e -> en3[e.device_id -= {|e|}],
-           match en0[q.entity_id] with none -> en4 | some e -> en4[e.area_id -= {|e|}]
+           match found with none -> en1 | some e -> en1 - key(e),
+           match found with none -> en2 | some e -> en2[e.config_entry_id -= {|e|}],
+           match found with none -> en3 | some e -> en3[e.device_id -= {|e|}],
+           match found with none -> en4 | some e -> en4[e.area_id -= {|e|}]
        'area_removed':
+         let found = dv1[q.area_id] in
          dv0, dv1 :=
            fold(devices_in_area, dv0, (d, x) -> d[x.id := {area_id: none, id: x.id}]),
            fold(devices_in_area, dv1, (d, x) -> d[x.area_id -= {|x|}][none += {|{area_id: none, id: x.id}|}]);
+         let found = en4[q.area_id] in
          en0, en1, en2, en3, en4 :=
            fold(in_area, en0, (d, e) -> d[e.entity_id := cleared(e)]),
            fold(in_area, en1, (d, e) -> d[key(e) := cleared(e)]),
@@ -454,12 +466,14 @@ Definition write (i0 i1 i2 i3 i4 : expr) :=
            fold(in_area, en3, (d, e) -> d[e.device_id: {|e|} ~> {|cleared(e)|}]),
            fold(in_area, en4, (d, e) -> d[e.area_id -= {|e|}][none += {|cleared(e)|}])
        'device_removed':
+         let found = en3[some(q.device)] in
          en0, en1, en2, en3, en4 :=
            fold(of_device_entry, en0, (d, e) -> d - e.entity_id),
            fold(of_device_entry, en1, (d, e) -> d - key(e)),
            fold(of_device_entry, en2, (d, e) -> d[e.config_entry_id -= {|e|}]),
            fold(of_device_entry, en3, (d, e) -> d[e.device_id -= {|e|}]),
            fold(of_device_entry, en4, (d, e) -> d[e.area_id -= {|e|}]);
+         let found = en3[some(q.device)] in
          en0, en1, en2, en3, en4 :=
            fold(on_device, en0, (d, e) -> d[e.entity_id := unplugged(e)]),
            fold(on_device, en1, (d, e) -> d[key(e) := unplugged(e)]),
@@ -478,9 +492,9 @@ Definition write (i0 i1 i2 i3 i4 : expr) :=
                       ∪ { e.entity_id | d <- set(dv1[q.area_id] ?? {||}), e <- set(en3[some(d.id)] ?? {||}), e.area_id == none }}
    where cf0 = config_entries.idx0, dvi = devices.idxi, eni = entities.idxi, key(e) = {domain: e.domain, platform: e.platform, unique_id: e.unique_id},
          moved(e) = {e with area_id: q.area_id}, cleared(e) = {e with area_id: none},
-         unplugged(e) = {e with device_id: none}, of_entry = list(en2[some(q.entry_id)] ?? {||}),
-         in_area = list(en4[q.area_id] ?? {||}), devices_in_area = list(dv1[q.area_id] ?? {||}), on_device = list(en3[some(q.device)] ?? {||}),
-         of_device_entry = list({| e | e <- en3[some(q.device)] ?? {||}, e.config_entry_id == q.config_entry_id |}),
+         unplugged(e) = {e with device_id: none}, of_entry = list(found ?? {||}),
+         in_area = devices_in_area = on_device = list(found ?? {||}),
+         of_device_entry = list({| e | e <- found ?? {||}, e.config_entry_id == q.config_entry_id |}),
          registered = match en1[key(q)] with none -> none | some e -> some(e.entity_id),
          rejection = as in the source, with
          taken = match en0[q.entity_id] with none -> false | some _ -> true,
@@ -513,7 +527,7 @@ Definition target : command :=
              (write_entries (ELet entry_idx "_acc" (ELet entry_of_query "_tup" (uniq_body ["id"] "_tup" "_acc")))) CSkip)
        (dispatch "remove_config_entry"
           (CSeq
-             (write (EFold of_entry (idx_at "idx0") "_tup" "_acc" (uniq_remove_body ["entity_id"]))
+             (shared_write (EBinop OLookup (idx_at "idx2") (EUnop OSome (field "entry_id"))) (EFold of_entry (idx_at "idx0") "_tup" "_acc" (uniq_remove_body ["entity_id"]))
                 (EFold of_entry (idx_at "idx1") "_tup" "_acc" (uniq_remove_body triple))
                 (EBinop ODelete (idx_at "idx2") (EUnop OSome (field "entry_id")))
                 (remove_rows of_entry "idx3" "device_id") (remove_rows of_entry "idx4" "area_id"))
@@ -525,7 +539,7 @@ Definition target : command :=
                 (ELet (dev_at "idx1") "_acc" (ELet device_of_query "_tup" (dict_body "area_id" "_tup" "_acc" "_b" None))))
              CSkip)
        (dispatch "move_device"
-          (write_devices
+          (shared_write_devices (EBinop OLookup (dev_at "idx0") (field "device"))
              (EOptMatch (EBinop OLookup (dev_at "idx0") (field "device")) (dev_at "idx0") "_r"
                 (ELet (dev_at "idx0") "_acc" (ELet (ELet (EVar "_r") "d" moved_device) "_tup" (uniq_body ["id"] "_tup" "_acc"))))
              (device_row (dict_update_body "area_id" "d" moved_device)))
@@ -538,30 +552,30 @@ Definition target : command :=
                 (insert_into "idx4" (dict_body "area_id" "_tup" "_acc" "_b" None)))
              (CAssign "out" (EBinop OCons rejected_t (ELoc "out"))))
        (dispatch "update"
-          (write (update_into "idx0" ["entity_id"]) (update_into "idx1" triple)
+          (shared_write (EBinop OLookup (idx_at "idx0") (field "entity_id")) (update_into "idx0" ["entity_id"]) (update_into "idx1" triple)
              (by_id_row "idx2" (same_bucket_body "config_entry_id" "e" moved))
              (by_id_row "idx3" (same_bucket_body "device_id" "e" moved))
              (by_id_row "idx4" (dict_update_body "area_id" "e" moved)))
        (dispatch "remove"
-          (write delete_id delete_triple (by_id_row "idx2" (dict_remove_body "config_entry_id" "_tup" "_acc" "_b"))
+          (shared_write (EBinop OLookup (idx_at "idx0") (field "entity_id")) delete_id delete_triple (by_id_row "idx2" (dict_remove_body "config_entry_id" "_tup" "_acc" "_b"))
              (by_id_row "idx3" (dict_remove_body "device_id" "_tup" "_acc" "_b"))
              (by_id_row "idx4" (dict_remove_body "area_id" "_tup" "_acc" "_b")))
        (dispatch "area_removed"
           (CSeq
-             (write_devices (EFold devices_in_area (dev_at "idx0") "_tup" "_acc" (uniq_insert_body ["id"] "d" cleared_device_t))
+             (shared_write_devices (EBinop OLookup (dev_at "idx1") (field "area_id")) (EFold devices_in_area (dev_at "idx0") "_tup" "_acc" (uniq_insert_body ["id"] "d" cleared_device_t))
                 (EFold devices_in_area (dev_at "idx1") "_tup" "_acc" (dict_update_body "area_id" "d" cleared_device_t)))
-             (write (clear_rows in_area cleared "idx0" ["entity_id"]) (clear_rows in_area cleared "idx1" triple)
+             (shared_write (EBinop OLookup (idx_at "idx4") (field "area_id")) (clear_rows in_area cleared "idx0" ["entity_id"]) (clear_rows in_area cleared "idx1" triple)
                 (EFold in_area (idx_at "idx2") "_tup" "_acc" (same_bucket_body "config_entry_id" "e" cleared))
                 (EFold in_area (idx_at "idx3") "_tup" "_acc" (same_bucket_body "device_id" "e" cleared))
                 (update_rows in_area "idx4" "area_id" cleared)))
        (dispatch "device_removed"
           (CSeq
-             (write (EFold of_device_entry (idx_at "idx0") "_tup" "_acc" (uniq_remove_body ["entity_id"]))
+             (shared_write (EBinop OLookup (idx_at "idx3") the_device) (EFold of_device_entry (idx_at "idx0") "_tup" "_acc" (uniq_remove_body ["entity_id"]))
                 (EFold of_device_entry (idx_at "idx1") "_tup" "_acc" (uniq_remove_body triple))
                 (remove_rows of_device_entry "idx2" "config_entry_id") (remove_rows of_device_entry "idx3" "device_id")
                 (remove_rows of_device_entry "idx4" "area_id"))
              (CSeq
-                (write (clear_rows on_device unplugged "idx0" ["entity_id"]) (clear_rows on_device unplugged "idx1" triple)
+                (shared_write (EBinop OLookup (idx_at "idx3") the_device) (clear_rows on_device unplugged "idx0" ["entity_id"]) (clear_rows on_device unplugged "idx1" triple)
                    (EFold on_device (idx_at "idx2") "_tup" "_acc" (same_bucket_body "config_entry_id" "e" unplugged))
                    (update_rows on_device "idx3" "device_id" unplugged)
                    (EFold on_device (idx_at "idx4") "_tup" "_acc" (same_bucket_body "area_id" "e" unplugged)))

@@ -48,7 +48,8 @@ Programs:
 - `table T : list row where C, ... in c`: a table, starting empty, under constraints; `unique(a, ...)` says
   no two rows agree on the attributes; `a -> U.b` says a row's attribute `a`, if `some k`, is `b` of a row of `U`
 - `let mut T = {idx0 = I0, ...} in c`: a table replaced by its indexes, `T.idxi` written `idxi` when there
-  is one table; `idx0, idx1 := e0, e1` sets them at once, each `ei` reading the old values
+  is one table; `idx0, idx1 := e0, e1` sets them at once, each `ei` reading the old values, and
+  `let found = e in idx0, idx1 := ...` makes a lookup `e` they share once
 - `for q in queries: c`, `c1; c2`, `if e then c1 else c2`, `let x = e in c`, `x := e`, `x := e otherwise c`
   for a write to a table that runs `c` instead when the write would break a constraint, and `out <- e` for
   `out := e :: out`; in the comments of an example with several kinds of result, `out <- {f: e}` emits the

@@ -12,7 +12,7 @@ Paths are relative to `src/fiat2/`. Line numbers are as of commit a579477; the g
 | 4 | `constraint/` | 2.2k | declared constraints, elaboration to guards, the guard rewrites |
 | 5 | `index/IndexInterface.v`, `IndexTransf.v`, `CompoIndex.v`, `IndexUtils.v` | 1.7k | how an index is created and its invariant installed |
 | 6 | `index/DictIndex.v`, `ListIndex.v`, `RangeIndex.v`, `UniqueIndex.v` | 3.6k | the main index kinds and their rules |
-| 7 | `index/CountIndex.v`, `TrigramIndex.v`, `Cleanup.v` | 3.4k | the remaining kinds; cleanups |
+| 7 | `index/CountIndex.v`, `TrigramIndex.v`, `Cleanup.v`, `ShareLookup.v` | 3.8k | the remaining kinds; cleanups |
 | 8 | `rules/CollectionTransf.v`, `FlatmapTransf.v`, `KeyRecord.v`, `OrientEq.v`, `SplitAnd.v`, `BoolTransf.v`, `EraseField.v` | 2k | the rules that are not about one index kind |
 | 9 | `pipeline/Pipeline.v` | 0.3k | how the pieces compose, and the top theorem |
 | 10 | `eval/` | 2k | the examples |
@@ -201,6 +201,7 @@ Guard (`guard_rule`, above) is not chosen: `guard_pass` (`pipeline/Pipeline.v:27
 - **SingleRow** (`:35`) and **SingleListRow** (`:44`): a fold over a probe, as a bag or a list, becomes a match.
 - **UnusedLet** (`:52`) drops a let whose variable is unused, and **SomeId** (`:59`) a match that rebuilds its option.
 - **AndTrue** and **IfConst**.
+- **ShareLookups** (`ShareLookup.v:109`): a lookup in a stored dictionary made twice or more in an expression, once where it is always made, is made once first, bound by a let. An unverified search picks the lookups, and `share` (`:16`), the replacement, is proved sound in general (`share_sem`, `share_ty`).
 
 **Pipeline** (`pipeline/Pipeline.v`). `compile_anno` runs:
 1. Guard;

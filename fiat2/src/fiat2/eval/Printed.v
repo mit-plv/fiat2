@@ -63,34 +63,37 @@ for q in queries:
       else
         for o in list(fold(bucket, none, (found, r) -> some(found ?? r))):
           out <- {cleared: [], completed: some(o), count: 0, error: none, last: none, nodes: ∅, sendable: false};
+          let _found' = idx0[o.id] in
           idx0, idx1, idx2, idx3, idx4 :=
             idx0 - o.id,
-            match idx0[o.id] with none -> idx1 | some _tup -> idx1[_tup.node -= [_tup]],
-            match idx0[o.id] with none -> idx2 | some _r -> idx2[_r.node -= 1],
-            idx3[{} -= count(bag(idx0[o.id]))],
-            match idx0[o.id] with none -> idx4 | some _tup -> idx4[_tup.deadline -= {|_tup|}]
+            match _found' with none -> idx1 | some _tup -> idx1[_tup.node -= [_tup]],
+            match _found' with none -> idx2 | some _r -> idx2[_r.node -= 1],
+            idx3[{} -= count(bag(_found'))],
+            match _found' with none -> idx4 | some _tup -> idx4[_tup.deadline -= {|_tup|}]
     'complete_last_sent':
       if of_node == 0 then out <- {cleared: [], completed: none, count: 0, error: no_requests, last: none, nodes: ∅, sendable: false}
       else
         for o in list(fold(bucket, none, (found, r) -> some(r))):
           out <- {cleared: [], completed: some(o), count: 0, error: none, last: none, nodes: ∅, sendable: false};
+          let _found' = idx0[o.id] in
           idx0, idx1, idx2, idx3, idx4 :=
             idx0 - o.id,
-            match idx0[o.id] with none -> idx1 | some _tup -> idx1[_tup.node -= [_tup]],
-            match idx0[o.id] with none -> idx2 | some _r -> idx2[_r.node -= 1],
-            idx3[{} -= count(bag(idx0[o.id]))],
-            match idx0[o.id] with none -> idx4 | some _tup -> idx4[_tup.deadline -= {|_tup|}]
+            match _found' with none -> idx1 | some _tup -> idx1[_tup.node -= [_tup]],
+            match _found' with none -> idx2 | some _r -> idx2[_r.node -= 1],
+            idx3[{} -= count(bag(_found'))],
+            match _found' with none -> idx4 | some _tup -> idx4[_tup.deadline -= {|_tup|}]
     'last_sent':
       if of_node == 0 then out <- {cleared: [], completed: none, count: 0, error: no_requests, last: none, nodes: ∅, sendable: false}
       else out <- {cleared: [], completed: none, count: 0, error: none, last: fold(bucket, none, (found, r) -> some(r)), nodes: ∅, sendable: false}
     'clear_all':
       out <- {cleared: fold(bucket, [], (acc, r) -> acc ++ [r]), completed: none, count: 0, error: none, last: none, nodes: ∅, sendable: false};
+      let _found' = idx1[q.node] in
       idx0, idx1, idx2, idx3, idx4 :=
-        fold(bucket, idx0, (_acc, _tup) -> _acc - _tup.id),
+        fold(_found' ?? [], idx0, (_acc, _tup) -> _acc - _tup.id),
         idx1 - q.node,
         idx2 - q.node,
-        idx3[{} -= of_node],
-        fold(bucket, idx4, (_acc, _tup) -> _acc[_tup.deadline -= {|_tup|}])
+        match idx3[{}] with none -> idx3 | some _n -> let _found = idx2[q.node] in if _n == (_found ?? 0) then idx3 - {} else idx3[{} := _n - (_found ?? 0)],
+        fold(_found' ?? [], idx4, (_acc, _tup) -> _acc[_tup.deadline -= {|_tup|}])
     'count_node': out <- {cleared: [], completed: none, count: of_node, error: none, last: none, nodes: ∅, sendable: false}
     'count': out <- {cleared: [], completed: none, count: idx3[{}] ?? 0, error: none, last: none, nodes: ∅, sendable: false}
     'can_send_more': out <- {cleared: [], completed: none, count: 0, error: none, last: none, nodes: ∅, sendable: of_node < 5}
@@ -141,15 +144,17 @@ for q in queries:
 for q in queries:
   switch q.op:
     'update':
+      let _found = idx0[q.key] in
       idx0, idx1, idx2 :=
         idx0[q.key := q{key, namespace, object}],
-        removed[q.namespace += {|q{key, namespace, object}|}],
-        uncounted[q.namespace += 1]
+        let _acc = match _found with none -> idx1 | some _tup -> idx1[_tup.namespace -= {|_tup|}] in _acc[q.namespace += {|q{key, namespace, object}|}],
+        let _acc = match _found with none -> idx2 | some _r -> idx2[_r.namespace -= 1] in _acc[q.namespace += 1]
     'delete':
+      let _found = idx0[q.key] in
       idx0, idx1, idx2 :=
         idx0 - q.key,
-        removed,
-        uncounted
+        match _found with none -> idx1 | some _tup -> idx1[_tup.namespace -= {|_tup|}],
+        match _found with none -> idx2 | some _r -> idx2[_r.namespace -= 1]
     'get': out <- {count: 0, listed: {||}, row: idx0[q.key]}
     'by_namespace': out <- {count: 0, listed: idx1[q.namespace] ?? {||}, row: none}
     'count': out <- {count: idx2[q.namespace] ?? 0, listed: {||}, row: none}".
@@ -188,9 +193,10 @@ for q in queries:
         else out <- {error: some('Duplicate resource error'), row: none}
     'rename':
       if {| _pk_scan | p <- bag(idx0[q.id]), _pk_scan <- bag(idx1[q.alias]), _pk_scan.id != q.id |} == {||} then
+        let _found = idx0[q.id] in
         idx0, idx1 :=
-          match idx0[q.id] with none -> idx0 | some _r -> idx0[_r.id := renamed(_r)],
-          match idx0[q.id] with none -> idx1 | some _r -> (idx1 - _r.alias)[q.alias := renamed(_r)]
+          match _found with none -> idx0 | some _r -> idx0[_r.id := renamed(_r)],
+          match _found with none -> idx1 | some _r -> (idx1 - _r.alias)[q.alias := renamed(_r)]
     'remove':
       idx0, idx1 :=
         idx0 - q.id,
@@ -234,22 +240,25 @@ for q in queries:
           idx2[q.floor += {|q{floor, id, name}|}]
       else if name_taken then out <- {error: some(name_in_use), ids: ∅, row: none}
     'delete':
+      let _found = idx0[q.id] in
       idx0, idx1, idx2 :=
         idx0 - q.id,
-        match idx0[q.id] with none -> idx1 | some _r -> idx1 - _r.name,
-        match idx0[q.id] with none -> idx2 | some _tup -> idx2[_tup.floor -= {|_tup|}]
+        match _found with none -> idx1 | some _r -> idx1 - _r.name,
+        match _found with none -> idx2 | some _tup -> idx2[_tup.floor -= {|_tup|}]
     'update':
       if {| _pk_scan | a <- bag(idx0[q.id]), _pk_scan <- bag(idx1[q.name]), _pk_scan.id != q.id |} == {||} then
+        let _found = idx0[q.id] in
         idx0, idx1, idx2 :=
-          match idx0[q.id] with none -> idx0 | some _r -> idx0[_r.id := renamed(_r)],
-          match idx0[q.id] with none -> idx1 | some _r -> (idx1 - _r.name)[q.name := renamed(_r)],
-          match idx0[q.id] with none -> idx2 | some _tup -> idx2[_tup.floor -= {|_tup|}][q.floor += {|renamed(_tup)|}]
+          match _found with none -> idx0 | some _r -> idx0[_r.id := renamed(_r)],
+          match _found with none -> idx1 | some _r -> (idx1 - _r.name)[q.name := renamed(_r)],
+          match _found with none -> idx2 | some _tup -> idx2[_tup.floor -= {|_tup|}][q.floor += {|renamed(_tup)|}]
       else out <- {error: some(name_in_use), ids: ∅, row: none}
     'floor_removed':
+      let _found = idx2[q.floor] in
       idx0, idx1, idx2 :=
-        fold(on_floor, idx0, (_acc, _tup) -> _acc[_tup.id := cleared(_tup)]),
-        fold(on_floor, idx1, (_acc, _tup) -> _acc[_tup.name := cleared(_tup)]),
-        fold(on_floor, idx2, (_acc, _tup) -> _acc[_tup.floor -= {|_tup|}][none += {|cleared(_tup)|}])
+        fold(list(_found ?? {||}), idx0, (_acc, _tup) -> _acc[_tup.id := cleared(_tup)]),
+        fold(list(_found ?? {||}), idx1, (_acc, _tup) -> _acc[_tup.name := cleared(_tup)]),
+        fold(list(_found ?? {||}), idx2, (_acc, _tup) -> _acc[_tup.floor -= {|_tup|}][none += {|cleared(_tup)|}])
     'by_id': out <- {error: none, ids: ∅, row: idx0[q.id]}
     'by_name': out <- {error: none, ids: ∅, row: idx1[q.name]}
     'by_floor': out <- {error: none, ids: { a.id | a <- set(idx2[q.floor] ?? {||}) }, row: none}".
@@ -280,9 +289,10 @@ for q in queries:
     'add_after':
       if q.delay < 1 then out <- {next: minkey(idx1), ready: [r]}
       else
+        let _found = idx0[q.data] in
         idx0, idx1 :=
-          match idx0[q.data] with none -> idx0 | some _r -> idx0[_r.data := sooner(_r)],
-          match idx0[q.data] with none -> idx1 | some _tup -> idx1[_tup.ready_at -= {|_tup|}][sooner(_tup).ready_at += {|sooner(_tup)|}];
+          match _found with none -> idx0 | some _r -> idx0[_r.data := sooner(_r)],
+          match _found with none -> idx1 | some _tup -> idx1[_tup.ready_at -= {|_tup|}][sooner(_tup).ready_at += {|sooner(_tup)|}];
         if bag(idx0[q.data]) == {||} then
           idx0, idx1 :=
             idx0[q.data := r],
@@ -326,9 +336,10 @@ for q in queries:
         idx0 - q.id,
         match idx0[q.id] with none -> idx1 | some _tup -> idx1[cell(_tup) -= {|_tup|}]
     'move':
+      let _found = idx0[q.id] in
       idx0, idx1 :=
-        match idx0[q.id] with none -> idx0 | some _r -> idx0[_r.id := moved(_r)],
-        match idx0[q.id] with none -> idx1 | some _tup -> idx1[cell(_tup) -= {|_tup|}][{cx: q.x / 160, cy: q.y / 160} += {|moved(_tup)|}]
+        match _found with none -> idx0 | some _r -> idx0[_r.id := moved(_r)],
+        match _found with none -> idx1 | some _tup -> idx1[cell(_tup) -= {|_tup|}][{cx: q.x / 160, cy: q.y / 160} += {|moved(_tup)|}]
     'near':
       let near = let _gx = (q.x - 80) / 160 in let _gy = (q.y - 80) / 160 in {| m | m <- {| _c' | _c <- cells, _c' <- idx1[_c] ?? {||} |}, !(80^2 < dist(m)) |} in
       let d = min(set({| dist(m) | m <- near |})) in
@@ -390,10 +401,11 @@ for q in queries:
           fold(words('', q.name), idx1, (_wacc, _w) -> fold(trigrams(pad(_w)), _wacc, (_gacc, _g) -> _gacc[_g += {q.id}])),
           idx2[q.name += {|q{id, name}|}]
     'remove':
+      let _found = idx0[q.id] in
       idx0, idx1, idx2 :=
         idx0 - q.id,
-        match idx0[q.id] with none -> idx1 | some _r -> fold(words('', _r.name), idx1, (_wacc, _w) -> fold(trigrams(pad(_w)), _wacc, (_gacc, _g) -> _gacc[_g -= {_r.id}])),
-        match idx0[q.id] with none -> idx2 | some _tup -> idx2[_tup.name -= {|_tup|}]
+        match _found with none -> idx1 | some _r -> fold(words('', _r.name), idx1, (_wacc, _w) -> fold(trigrams(pad(_w)), _wacc, (_gacc, _g) -> _gacc[_g -= {_r.id}])),
+        match _found with none -> idx2 | some _tup -> idx2[_tup.name -= {|_tup|}]
     'find': out <- {row: match idx0[q.token] with none -> first_named | some u -> some(u), suggested: ∅}
     'suggest': out <- {row: none, suggested: if 0 < size(set(trigrams(q.token))) && words('', q.token) == [q.token] then (let _qs = set(trigrams(q.token)) in { u | _e <- set(values(shared(_qs, idx1))), !(_e.n * 1 < 1 * size(_qs)), u <- idx0[_e.k], contains(u.name, q.token) }) else set({| u | u <- values(idx0), contains(u.name, q.token) |})}".
   Proof. vm_compute. reflexivity. Qed.
@@ -447,12 +459,13 @@ for q in queries:
   switch q.op:
     'add_config_entry': if bag(cf0[q.entry_id]) == {||} then cf0 := cf0[q.entry_id := {domain: q.entry_domain, id: q.entry_id}]
     'remove_config_entry':
+      let _found = en2[some(q.entry_id)] in
       en0, en1, en2, en3, en4 :=
-        fold(of_entry, en0, (_acc, _tup) -> _acc - _tup.entity_id),
-        fold(of_entry, en1, (_acc, _tup) -> _acc - _tup{domain, platform, unique_id}),
+        fold(list(_found ?? {||}), en0, (_acc, _tup) -> _acc - _tup.entity_id),
+        fold(list(_found ?? {||}), en1, (_acc, _tup) -> _acc - _tup{domain, platform, unique_id}),
         en2 - some(q.entry_id),
-        fold(of_entry, en3, (_acc, _tup) -> _acc[_tup.device_id -= {|_tup|}]),
-        fold(of_entry, en4, (_acc, _tup) -> _acc[_tup.area_id -= {|_tup|}]);
+        fold(list(_found ?? {||}), en3, (_acc, _tup) -> _acc[_tup.device_id -= {|_tup|}]),
+        fold(list(_found ?? {||}), en4, (_acc, _tup) -> _acc[_tup.area_id -= {|_tup|}]);
       if (en2[some(q.entry_id)] ?? {||}) == {||} then cf0 := cf0 - q.entry_id
     'add_device':
       if bag(dv0[q.device]) == {||} then
@@ -460,9 +473,10 @@ for q in queries:
           dv0[q.device := {area_id: q.area_id, id: q.device}],
           dv1[q.area_id += {|{area_id: q.area_id, id: q.device}|}]
     'move_device':
+      let _found = dv0[q.device] in
       dv0, dv1 :=
-        match dv0[q.device] with none -> dv0 | some _r -> dv0[_r.id := {area_id: q.area_id, id: _r.id}],
-        match dv0[q.device] with none -> dv1 | some _tup -> dv1[_tup.area_id -= {|_tup|}][q.area_id += {|{area_id: q.area_id, id: _tup.id}|}]
+        match _found with none -> dv0 | some _r -> dv0[_r.id := {area_id: q.area_id, id: _r.id}],
+        match _found with none -> dv1 | some _tup -> dv1[_tup.area_id -= {|_tup|}][q.area_id += {|{area_id: q.area_id, id: _tup.id}|}]
     'create':
       if bag(en0[q.entity_id]) == {||} && bag(en1[q{domain, platform, unique_id}]) == {||} && (match q.config_entry_id with none -> true | some _k -> bag(cf0[_k]) != {||}) && (match q.device_id with none -> true | some _k -> bag(dv0[_k]) != {||}) then
         en0, en1, en2, en3, en4 :=
@@ -473,42 +487,48 @@ for q in queries:
           en4[q.area_id += {|q{area_id, config_entry_id, device_id, domain, entity_id, platform, unique_id}|}]
       else out <- match registered with none -> {error: some(if taken then 'Entity with this ID is already registered' else if entry_missing then 'Can't link entity to unknown config entry ' ++ (q.config_entry_id ?? '') else 'Device ' ++ (q.device_id ?? '') ++ ' does not exist'), id: none, ids: ∅, row: none} | some _id -> {error: none, id: some(_id), ids: ∅, row: none}
     'update':
+      let _found = en0[q.entity_id] in
       en0, en1, en2, en3, en4 :=
-        match en0[q.entity_id] with none -> en0 | some _r -> en0[_r.entity_id := moved(_r)],
-        match en0[q.entity_id] with none -> en1 | some _r -> en1[_r{domain, platform, unique_id} := moved(_r)],
-        match en0[q.entity_id] with none -> en2 | some _tup -> en2[_tup.config_entry_id: {|_tup|} ~> {|moved(_tup)|}],
-        match en0[q.entity_id] with none -> en3 | some _tup -> en3[_tup.device_id: {|_tup|} ~> {|moved(_tup)|}],
-        match en0[q.entity_id] with none -> en4 | some _tup -> en4[_tup.area_id -= {|_tup|}][q.area_id += {|moved(_tup)|}]
+        match _found with none -> en0 | some _r -> en0[_r.entity_id := moved(_r)],
+        match _found with none -> en1 | some _r -> en1[_r{domain, platform, unique_id} := moved(_r)],
+        match _found with none -> en2 | some _tup -> en2[_tup.config_entry_id: {|_tup|} ~> {|moved(_tup)|}],
+        match _found with none -> en3 | some _tup -> en3[_tup.device_id: {|_tup|} ~> {|moved(_tup)|}],
+        match _found with none -> en4 | some _tup -> en4[_tup.area_id -= {|_tup|}][q.area_id += {|moved(_tup)|}]
     'remove':
+      let _found = en0[q.entity_id] in
       en0, en1, en2, en3, en4 :=
         en0 - q.entity_id,
-        match en0[q.entity_id] with none -> en1 | some _r -> en1 - _r{domain, platform, unique_id},
-        match en0[q.entity_id] with none -> en2 | some _tup -> en2[_tup.config_entry_id -= {|_tup|}],
-        match en0[q.entity_id] with none -> en3 | some _tup -> en3[_tup.device_id -= {|_tup|}],
-        match en0[q.entity_id] with none -> en4 | some _tup -> en4[_tup.area_id -= {|_tup|}]
+        match _found with none -> en1 | some _r -> en1 - _r{domain, platform, unique_id},
+        match _found with none -> en2 | some _tup -> en2[_tup.config_entry_id -= {|_tup|}],
+        match _found with none -> en3 | some _tup -> en3[_tup.device_id -= {|_tup|}],
+        match _found with none -> en4 | some _tup -> en4[_tup.area_id -= {|_tup|}]
     'area_removed':
+      let _found = dv1[q.area_id] in
       dv0, dv1 :=
-        fold(devices_in_area, dv0, (_acc, _tup) -> let _tup = {area_id: none, id: _tup.id} in _acc[_tup.id := _tup]),
-        fold(devices_in_area, dv1, (_acc, _tup) -> let _acc = _acc[_tup.area_id -= {|_tup|}] in let _tup = {area_id: none, id: _tup.id} in _acc[_tup.area_id += {|_tup|}]);
+        fold(list(_found ?? {||}), dv0, (_acc, _tup) -> let _tup = {area_id: none, id: _tup.id} in _acc[_tup.id := _tup]),
+        fold(list(_found ?? {||}), dv1, (_acc, _tup) -> let _acc = _acc[_tup.area_id -= {|_tup|}] in let _tup = {area_id: none, id: _tup.id} in _acc[_tup.area_id += {|_tup|}]);
+      let _found = en4[q.area_id] in
       en0, en1, en2, en3, en4 :=
-        fold(in_area, en0, (_acc, _tup) -> _acc[_tup.entity_id := cleared(_tup)]),
-        fold(in_area, en1, (_acc, _tup) -> _acc[_tup{domain, platform, unique_id} := cleared(_tup)]),
-        fold(in_area, en2, (_acc, _tup) -> _acc[_tup.config_entry_id: {|_tup|} ~> {|cleared(_tup)|}]),
-        fold(in_area, en3, (_acc, _tup) -> _acc[_tup.device_id: {|_tup|} ~> {|cleared(_tup)|}]),
-        fold(in_area, en4, (_acc, _tup) -> _acc[_tup.area_id -= {|_tup|}][none += {|cleared(_tup)|}])
+        fold(list(_found ?? {||}), en0, (_acc, _tup) -> _acc[_tup.entity_id := cleared(_tup)]),
+        fold(list(_found ?? {||}), en1, (_acc, _tup) -> _acc[_tup{domain, platform, unique_id} := cleared(_tup)]),
+        fold(list(_found ?? {||}), en2, (_acc, _tup) -> _acc[_tup.config_entry_id: {|_tup|} ~> {|cleared(_tup)|}]),
+        fold(list(_found ?? {||}), en3, (_acc, _tup) -> _acc[_tup.device_id: {|_tup|} ~> {|cleared(_tup)|}]),
+        fold(list(_found ?? {||}), en4, (_acc, _tup) -> _acc[_tup.area_id -= {|_tup|}][none += {|cleared(_tup)|}])
     'device_removed':
+      let _found = en3[some(q.device)] in
       en0, en1, en2, en3, en4 :=
-        fold(of_device_entry, en0, (_acc, _tup) -> _acc - _tup.entity_id),
-        fold(of_device_entry, en1, (_acc, _tup) -> _acc - _tup{domain, platform, unique_id}),
-        fold(of_device_entry, en2, (_acc, _tup) -> _acc[_tup.config_entry_id -= {|_tup|}]),
-        fold(of_device_entry, en3, (_acc, _tup) -> _acc[_tup.device_id -= {|_tup|}]),
-        fold(of_device_entry, en4, (_acc, _tup) -> _acc[_tup.area_id -= {|_tup|}]);
+        fold(list({| e | e <- _found ?? {||}, e.config_entry_id == q.config_entry_id |}), en0, (_acc, _tup) -> _acc - _tup.entity_id),
+        fold(list({| e | e <- _found ?? {||}, e.config_entry_id == q.config_entry_id |}), en1, (_acc, _tup) -> _acc - _tup{domain, platform, unique_id}),
+        fold(list({| e | e <- _found ?? {||}, e.config_entry_id == q.config_entry_id |}), en2, (_acc, _tup) -> _acc[_tup.config_entry_id -= {|_tup|}]),
+        fold(list({| e | e <- _found ?? {||}, e.config_entry_id == q.config_entry_id |}), en3, (_acc, _tup) -> _acc[_tup.device_id -= {|_tup|}]),
+        fold(list({| e | e <- _found ?? {||}, e.config_entry_id == q.config_entry_id |}), en4, (_acc, _tup) -> _acc[_tup.area_id -= {|_tup|}]);
+      let _found = en3[some(q.device)] in
       en0, en1, en2, en3, en4 :=
-        fold(on_device, en0, (_acc, _tup) -> _acc[_tup.entity_id := unplugged(_tup)]),
-        fold(on_device, en1, (_acc, _tup) -> _acc[_tup{domain, platform, unique_id} := unplugged(_tup)]),
-        fold(on_device, en2, (_acc, _tup) -> _acc[_tup.config_entry_id: {|_tup|} ~> {|unplugged(_tup)|}]),
-        fold(on_device, en3, (_acc, _tup) -> _acc[_tup.device_id -= {|_tup|}][none += {|unplugged(_tup)|}]),
-        fold(on_device, en4, (_acc, _tup) -> _acc[_tup.area_id: {|_tup|} ~> {|unplugged(_tup)|}]);
+        fold(list(_found ?? {||}), en0, (_acc, _tup) -> _acc[_tup.entity_id := unplugged(_tup)]),
+        fold(list(_found ?? {||}), en1, (_acc, _tup) -> _acc[_tup{domain, platform, unique_id} := unplugged(_tup)]),
+        fold(list(_found ?? {||}), en2, (_acc, _tup) -> _acc[_tup.config_entry_id: {|_tup|} ~> {|unplugged(_tup)|}]),
+        fold(list(_found ?? {||}), en3, (_acc, _tup) -> _acc[_tup.device_id -= {|_tup|}][none += {|unplugged(_tup)|}]),
+        fold(list(_found ?? {||}), en4, (_acc, _tup) -> _acc[_tup.area_id: {|_tup|} ~> {|unplugged(_tup)|}]);
       if (en3[some(q.device)] ?? {||}) == {||} then
         dv0, dv1 :=
           dv0 - q.device,

@@ -1,6 +1,6 @@
 Require Import fiat2.Language fiat2.Interpret fiat2.Value fiat2.TypeSystem fiat2.TypeSound fiat2.Utils
   fiat2.TransfSound fiat2.Invariant fiat2.constraint.Surface fiat2.constraint.GuardRules
-  fiat2.index.IndexInterface fiat2.index.CompoIndex fiat2.index.DictIndex fiat2.index.ListIndex fiat2.index.RangeIndex fiat2.index.TrigramIndex fiat2.index.UniqueIndex fiat2.index.CountIndex fiat2.index.GridIndex fiat2.index.NestIndex fiat2.index.Cleanup
+  fiat2.index.IndexInterface fiat2.index.CompoIndex fiat2.index.DictIndex fiat2.index.ListIndex fiat2.index.RangeIndex fiat2.index.TrigramIndex fiat2.index.UniqueIndex fiat2.index.CountIndex fiat2.index.GridIndex fiat2.index.NestIndex fiat2.index.Cleanup fiat2.index.ShareLookup
   fiat2.rules.CollectionTransf fiat2.rules.BoolTransf fiat2.rules.EraseField fiat2.rules.KeyRecord fiat2.rules.OrientEq fiat2.rules.SplitAnd fiat2.rules.FlatmapTransf.
 Require Import coqutil.Map.Interface coqutil.Datatypes.Result.
 From Stdlib Require Import List String ZArith DecimalString DecimalNat FinFun.
@@ -47,11 +47,11 @@ Variant rule :=
 (* Rewrites that never slow a program down, all run in this order after the chosen rules *)
 Variant cleanup :=
   | ReuseLookup | KeepProbedKey | KeepKey | KeepKeyRows | SameBucket | SingleRow | SingleListRow | UnusedLet | SomeId
-  | AndTrue | IfConst.
+  | AndTrue | IfConst | ShareLookups.
 
 Definition cleanups : list cleanup :=
   ReuseLookup :: KeepProbedKey :: KeepKey :: KeepKeyRows :: SameBucket :: SingleRow :: SingleListRow :: UnusedLet :: SomeId
-    :: AndTrue :: IfConst :: nil.
+    :: AndTrue :: IfConst :: ShareLookups :: nil.
 
 (* Each rule comes after the rules that produce its input, and before the more general rules matching the same term *)
 Definition rule_order : list rule :=
@@ -295,6 +295,7 @@ Section WithMap.
     | SomeId => fun _ _ => some_id_head
     | AndTrue => fun _ _ => and_true_head
     | IfConst => fun _ _ e => e
+    | ShareLookups => fun _ _ => share_lookups_head
     end.
 
   Definition cleanup_cmd_of (r : cleanup) : list invariant -> tenv -> command -> command :=
@@ -384,6 +385,7 @@ Section WithMap.
     1: apply unused_let_head_sound.
     1: apply some_id_head_sound.
     1: apply and_true_head_sound.
+    1: apply share_lookups_head_sound.
     1: destruct r; cbn [cleanup_cmd_of]; try apply id_cmd_rule_ictx_sound.
        apply pass_ictx_sound__cmd_rule_ictx_sound, if_const_head_sound.
   Qed.

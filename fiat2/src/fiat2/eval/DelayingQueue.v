@@ -16,7 +16,7 @@
 
 Require Import fiat2.Language fiat2.Value fiat2.Interpret fiat2.TypeSystem fiat2.TypeSound fiat2.Utils fiat2.Invariant
   fiat2.constraint.Surface fiat2.constraint.KeyCheck fiat2.index.UniqueIndex fiat2.index.DictIndex fiat2.FlatmapForms
-  fiat2.pipeline.Pipeline fiat2.pipeline.Selector fiat2.eval.Run.
+  fiat2.index.ShareLookup fiat2.pipeline.Pipeline fiat2.pipeline.Selector fiat2.eval.Run.
 Require Import coqutil.Map.Interface coqutil.Map.SortedListString coqutil.Datatypes.Result.
 From Stdlib Require Import String List ZArith.
 Import ListNotations.
@@ -142,15 +142,20 @@ Definition sorted_ready :=
           (Some (TRecord [("k", TInt); ("v", row_ty)]))))
     "p" (EBinop OCons (attr "p" "v") (EAtom (ANil row_t))).
 
+
+(* A write whose lookup s the cleanup makes once, as _found *)
+Definition shared_write (s : expr) (i0 i1 : expr) := CAssign "waiting" (shared_idxs s "_found" [("idx0", i0); ("idx1", i1)]).
+
 (* let mut waiting = {idx0 = unique_index(data), idx1 = range_index(ready_at)} in
    for q in queries:
      switch q.op:
        'add_after':
          if q.delay < 1 then out <- {next: minkey(idx1), ready: [r]}
          else
+           let found = idx0[q.data] in
            idx0, idx1 :=
-             match idx0[q.data] with none -> idx0 | some w -> idx0[w.data := sooner(w)],
-             match idx0[q.data] with none -> idx1 | some w -> idx1[w.ready_at -= {|w|}][sooner(w).ready_at += {|sooner(w)|}];
+             match found with none -> idx0 | some w -> idx0[w.data := sooner(w)],
+             match found with none -> idx1 | some w -> idx1[w.ready_at -= {|w|}][sooner(w).ready_at += {|sooner(w)|}];
            if bag(idx0[q.data]) == {||} then idx0, idx1 := idx0[r.data := r], idx1[r.ready_at += {|r|}]
        'tick':
          let ready = [p.v | p <- list({| {k: w.ready_at, v: w} | w <- ready_rows |})] in
@@ -170,7 +175,7 @@ Definition target : command :=
           (CIf is_due
              (CAssign "out" (EBinop OCons (ERecord [("next", EUnop ODictMinKey (idx_at "idx1")); ("ready", now_ready)]) (ELoc "out")))
           (CSeq
-             (write (by_item "idx0" "_r" (ELet (ELet (EVar "_r") "w" sooner_row) "_tup" (uniq_body ["data"] "_tup" "_acc")))
+             (shared_write (EBinop OLookup (idx_at "idx0") (field "data")) (by_item "idx0" "_r" (ELet (ELet (EVar "_r") "w" sooner_row) "_tup" (uniq_body ["data"] "_tup" "_acc")))
                 (by_item "idx1" "_tup" (dict_update_body "ready_at" "w" sooner_row)))
              (CIf key_guard
                 (write (insert_into "idx0" (uniq_body ["data"] "_tup" "_acc"))
