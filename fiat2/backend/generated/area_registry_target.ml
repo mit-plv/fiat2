@@ -43,12 +43,10 @@ let init () =
           M0.empty (List.rev []),
         List.fold_left
           (fun v__acc v__tup ->
-            M1.add
+            M1.update
               (match v__tup with f, _, _ -> f)
-              (M2.update v__tup Rt.incr
-                 (match M1.find_opt (match v__tup with f, _, _ -> f) v__acc with
-                 | None -> M2.empty
-                 | Some v__b -> v__b))
+              (fun v__old ->
+                Some (M2.update v__tup Rt.incr (match v__old with None -> M2.empty | Some v__b -> v__b)))
               v__acc)
           M1.empty (List.rev []) )
   in
@@ -102,12 +100,10 @@ let step s_areas (v_q : query) (emit : answer -> unit) =
               (match v_q with _, f, _, _ -> f),
               match v_q with _, _, f, _ -> f )
           in
-          M1.add
+          M1.update
             (match v__tup with f, _, _ -> f)
-            (M2.update v__tup Rt.incr
-               (match M1.find_opt (match v__tup with f, _, _ -> f) v__acc with
-               | None -> M2.empty
-               | Some v__b -> v__b))
+            (fun v__old ->
+              Some (M2.update v__tup Rt.incr (match v__old with None -> M2.empty | Some v__b -> v__b)))
             v__acc )
     end
     else
@@ -241,12 +237,11 @@ let step s_areas (v_q : query) (emit : answer -> unit) =
                       (match v_a with _, f, _ -> f),
                       match v_q with _, _, f, _ -> f )
                   in
-                  M1.add
+                  M1.update
                     (match v__tup with f, _, _ -> f)
-                    (M2.update v__tup Rt.incr
-                       (match M1.find_opt (match v__tup with f, _, _ -> f) v__acc with
-                       | None -> M2.empty
-                       | Some v__b -> v__b))
+                    (fun v__old ->
+                      Some
+                        (M2.update v__tup Rt.incr (match v__old with None -> M2.empty | Some v__b -> v__b)))
                     v__acc )
         end
         else begin
@@ -325,12 +320,11 @@ let step s_areas (v_q : query) (emit : answer -> unit) =
                     let v_a = v__tup in
                     (None, (match v_a with _, f, _ -> f), match v_a with _, _, f -> f)
                   in
-                  M1.add
+                  M1.update
                     (match v__tup with f, _, _ -> f)
-                    (M2.update v__tup Rt.incr
-                       (match M1.find_opt (match v__tup with f, _, _ -> f) v__acc with
-                       | None -> M2.empty
-                       | Some v__b -> v__b))
+                    (fun v__old ->
+                      Some
+                        (M2.update v__tup Rt.incr (match v__old with None -> M2.empty | Some v__b -> v__b)))
                     v__acc)
                 (match !s_areas with _, _, f -> f)
                 (List.rev

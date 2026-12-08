@@ -40,17 +40,10 @@ let init () =
           M1.empty (List.rev []),
         List.fold_left
           (fun v__acc v__tup ->
-            M2.add
+            M2.update
               (Rt.div (match v__tup with _, f, _ -> f) 160, Rt.div (match v__tup with _, _, f -> f) 160)
-              (M0.update v__tup Rt.incr
-                 (match
-                    M2.find_opt
-                      ( Rt.div (match v__tup with _, f, _ -> f) 160,
-                        Rt.div (match v__tup with _, _, f -> f) 160 )
-                      v__acc
-                  with
-                 | None -> M0.empty
-                 | Some v__b -> v__b))
+              (fun v__old ->
+                Some (M0.update v__tup Rt.incr (match v__old with None -> M0.empty | Some v__b -> v__b)))
               v__acc)
           M2.empty (List.rev []) )
   in
@@ -85,17 +78,10 @@ let step s_markers (v_q : query) (emit : answer -> unit) =
               (match v_q with _, _, f, _ -> f),
               match v_q with _, _, _, f -> f )
           in
-          M2.add
+          M2.update
             (Rt.div (match v__tup with _, f, _ -> f) 160, Rt.div (match v__tup with _, _, f -> f) 160)
-            (M0.update v__tup Rt.incr
-               (match
-                  M2.find_opt
-                    ( Rt.div (match v__tup with _, f, _ -> f) 160,
-                      Rt.div (match v__tup with _, _, f -> f) 160 )
-                    v__acc
-                with
-               | None -> M0.empty
-               | Some v__b -> v__b))
+            (fun v__old ->
+              Some (M0.update v__tup Rt.incr (match v__old with None -> M0.empty | Some v__b -> v__b)))
             v__acc )
     end
     else begin
@@ -181,18 +167,11 @@ let step s_markers (v_q : query) (emit : answer -> unit) =
                     (match v_q with _, _, f, _ -> f),
                     match v_q with _, _, _, f -> f )
                 in
-                M2.add
+                M2.update
                   ( Rt.div (match v__tup with _, f, _ -> f) 160,
                     Rt.div (match v__tup with _, _, f -> f) 160 )
-                  (M0.update v__tup Rt.incr
-                     (match
-                        M2.find_opt
-                          ( Rt.div (match v__tup with _, f, _ -> f) 160,
-                            Rt.div (match v__tup with _, _, f -> f) 160 )
-                          v__acc
-                      with
-                     | None -> M0.empty
-                     | Some v__b -> v__b))
+                  (fun v__old ->
+                    Some (M0.update v__tup Rt.incr (match v__old with None -> M0.empty | Some v__b -> v__b)))
                   v__acc )
       end
       else

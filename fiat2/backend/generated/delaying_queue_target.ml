@@ -36,12 +36,10 @@ let init () =
           M0.empty (List.rev []),
         List.fold_left
           (fun v__acc v__tup ->
-            M1.add
+            M1.update
               (match v__tup with _, f -> f)
-              (M2.update v__tup Rt.incr
-                 (match M1.find_opt (match v__tup with _, f -> f) v__acc with
-                 | None -> M2.empty
-                 | Some v__b -> v__b))
+              (fun v__old ->
+                Some (M2.update v__tup Rt.incr (match v__old with None -> M2.empty | Some v__b -> v__b)))
               v__acc)
           M1.empty (List.rev []) )
   in
@@ -98,12 +96,10 @@ let step s_waiting (v_q : query) (emit : answer -> unit) =
                    then (match v_q with _, _, f, _ -> f) + match v_q with _, f, _, _ -> f
                    else match v_w with _, f -> f )
                in
-               M1.add
+               M1.update
                  (match v__tup with _, f -> f)
-                 (M2.update v__tup Rt.incr
-                    (match M1.find_opt (match v__tup with _, f -> f) v__acc with
-                    | None -> M2.empty
-                    | Some v__b -> v__b))
+                 (fun v__old ->
+                   Some (M2.update v__tup Rt.incr (match v__old with None -> M2.empty | Some v__b -> v__b)))
                  v__acc ));
       if
         let v__pk_row =
@@ -129,12 +125,10 @@ let step s_waiting (v_q : query) (emit : answer -> unit) =
               ( (match v_q with f, _, _, _ -> f),
                 (match v_q with _, _, f, _ -> f) + match v_q with _, f, _, _ -> f )
             in
-            M1.add
+            M1.update
               (match v__tup with _, f -> f)
-              (M2.update v__tup Rt.incr
-                 (match M1.find_opt (match v__tup with _, f -> f) v__acc with
-                 | None -> M2.empty
-                 | Some v__b -> v__b))
+              (fun v__old ->
+                Some (M2.update v__tup Rt.incr (match v__old with None -> M2.empty | Some v__b -> v__b)))
               v__acc )
       end
       else begin

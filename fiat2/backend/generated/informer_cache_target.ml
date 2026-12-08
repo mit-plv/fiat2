@@ -31,22 +31,17 @@ let init () =
           M1.empty (List.rev []),
         List.fold_left
           (fun v__acc v__tup ->
-            M1.add
+            M1.update
               (match v__tup with _, f, _ -> f)
-              (M0.update v__tup Rt.incr
-                 (match M1.find_opt (match v__tup with _, f, _ -> f) v__acc with
-                 | None -> M0.empty
-                 | Some v__b -> v__b))
+              (fun v__old ->
+                Some (M0.update v__tup Rt.incr (match v__old with None -> M0.empty | Some v__b -> v__b)))
               v__acc)
           M1.empty (List.rev []),
         List.fold_left
           (fun v__acc v__tup ->
-            M1.add
+            M1.update
               (match v__tup with _, f, _ -> f)
-              ((match M1.find_opt (match v__tup with _, f, _ -> f) v__acc with
-                 | None -> 0
-                 | Some v__n -> v__n)
-              + 1)
+              (fun v__old -> Some ((match v__old with None -> 0 | Some v__n -> v__n) + 1))
               v__acc)
           M1.empty (List.rev []) )
   in
@@ -82,12 +77,10 @@ let step s_items (v_q : query) (emit : answer -> unit) =
              (match v_q with _, f, _, _ -> f),
              match v_q with _, _, f, _ -> f )
          in
-         M1.add
+         M1.update
            (match v__tup with _, f, _ -> f)
-           (M0.update v__tup Rt.incr
-              (match M1.find_opt (match v__tup with _, f, _ -> f) v__acc with
-              | None -> M0.empty
-              | Some v__b -> v__b))
+           (fun v__old ->
+             Some (M0.update v__tup Rt.incr (match v__old with None -> M0.empty | Some v__b -> v__b)))
            v__acc),
         let v__acc =
           match M1.find_opt (match v_q with f, _, _, _ -> f) (match !s_items with f, _, _ -> f) with
@@ -105,10 +98,9 @@ let step s_items (v_q : query) (emit : answer -> unit) =
             (match v_q with _, f, _, _ -> f),
             match v_q with _, _, f, _ -> f )
         in
-        M1.add
+        M1.update
           (match v__tup with _, f, _ -> f)
-          ((match M1.find_opt (match v__tup with _, f, _ -> f) v__acc with None -> 0 | Some v__n -> v__n)
-          + 1)
+          (fun v__old -> Some ((match v__old with None -> 0 | Some v__n -> v__n) + 1))
           v__acc )
   end
   else

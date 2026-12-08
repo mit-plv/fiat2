@@ -107,12 +107,10 @@ let init () =
           M0.empty (List.rev []),
         List.fold_left
           (fun v__acc v__tup ->
-            M2.add
+            M2.update
               (match v__tup with f, _ -> f)
-              (M4.update v__tup Rt.incr
-                 (match M2.find_opt (match v__tup with f, _ -> f) v__acc with
-                 | None -> M4.empty
-                 | Some v__b -> v__b))
+              (fun v__old ->
+                Some (M4.update v__tup Rt.incr (match v__old with None -> M4.empty | Some v__b -> v__b)))
               v__acc)
           M2.empty (List.rev []) )
   in
@@ -131,32 +129,26 @@ let init () =
           M1.empty (List.rev []),
         List.fold_left
           (fun v__acc v__tup ->
-            M2.add
+            M2.update
               (match v__tup with _, f, _, _, _, _, _ -> f)
-              (M3.update v__tup Rt.incr
-                 (match M2.find_opt (match v__tup with _, f, _, _, _, _, _ -> f) v__acc with
-                 | None -> M3.empty
-                 | Some v__b -> v__b))
+              (fun v__old ->
+                Some (M3.update v__tup Rt.incr (match v__old with None -> M3.empty | Some v__b -> v__b)))
               v__acc)
           M2.empty (List.rev []),
         List.fold_left
           (fun v__acc v__tup ->
-            M2.add
+            M2.update
               (match v__tup with _, _, f, _, _, _, _ -> f)
-              (M3.update v__tup Rt.incr
-                 (match M2.find_opt (match v__tup with _, _, f, _, _, _, _ -> f) v__acc with
-                 | None -> M3.empty
-                 | Some v__b -> v__b))
+              (fun v__old ->
+                Some (M3.update v__tup Rt.incr (match v__old with None -> M3.empty | Some v__b -> v__b)))
               v__acc)
           M2.empty (List.rev []),
         List.fold_left
           (fun v__acc v__tup ->
-            M2.add
+            M2.update
               (match v__tup with f, _, _, _, _, _, _ -> f)
-              (M3.update v__tup Rt.incr
-                 (match M2.find_opt (match v__tup with f, _, _, _, _, _, _ -> f) v__acc with
-                 | None -> M3.empty
-                 | Some v__b -> v__b))
+              (fun v__old ->
+                Some (M3.update v__tup Rt.incr (match v__old with None -> M3.empty | Some v__b -> v__b)))
               v__acc)
           M2.empty (List.rev []) )
   in
@@ -378,12 +370,10 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                 ( (match v_q with f, _, _, _, _, _, _, _, _, _, _ -> f),
                   match v_q with _, _, f, _, _, _, _, _, _, _, _ -> f )
               in
-              M2.add
+              M2.update
                 (match v__tup with f, _ -> f)
-                (M4.update v__tup Rt.incr
-                   (match M2.find_opt (match v__tup with f, _ -> f) v__acc with
-                   | None -> M4.empty
-                   | Some v__b -> v__b))
+                (fun v__old ->
+                  Some (M4.update v__tup Rt.incr (match v__old with None -> M4.empty | Some v__b -> v__b)))
                 v__acc )
         end
         else begin
@@ -431,12 +421,11 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                     let v_d = v__tup in
                     ((match v_q with f, _, _, _, _, _, _, _, _, _, _ -> f), match v_d with _, f -> f)
                   in
-                  M2.add
+                  M2.update
                     (match v__tup with f, _ -> f)
-                    (M4.update v__tup Rt.incr
-                       (match M2.find_opt (match v__tup with f, _ -> f) v__acc with
-                       | None -> M4.empty
-                       | Some v__b -> v__b))
+                    (fun v__old ->
+                      Some
+                        (M4.update v__tup Rt.incr (match v__old with None -> M4.empty | Some v__b -> v__b)))
                     v__acc )
         end
         else
@@ -559,12 +548,11 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                        (match v_q with _, _, _, _, _, _, _, _, _, f, _ -> f),
                        match v_q with _, _, _, _, _, _, _, _, _, _, f -> f )
                    in
-                   M2.add
+                   M2.update
                      (match v__tup with _, f, _, _, _, _, _ -> f)
-                     (M3.update v__tup Rt.incr
-                        (match M2.find_opt (match v__tup with _, f, _, _, _, _, _ -> f) v__acc with
-                        | None -> M3.empty
-                        | Some v__b -> v__b))
+                     (fun v__old ->
+                       Some
+                         (M3.update v__tup Rt.incr (match v__old with None -> M3.empty | Some v__b -> v__b)))
                      v__acc),
                   (let v__acc = match !s_entities with _, _, _, f, _ -> f in
                    let v__tup =
@@ -576,12 +564,11 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                        (match v_q with _, _, _, _, _, _, _, _, _, f, _ -> f),
                        match v_q with _, _, _, _, _, _, _, _, _, _, f -> f )
                    in
-                   M2.add
+                   M2.update
                      (match v__tup with _, _, f, _, _, _, _ -> f)
-                     (M3.update v__tup Rt.incr
-                        (match M2.find_opt (match v__tup with _, _, f, _, _, _, _ -> f) v__acc with
-                        | None -> M3.empty
-                        | Some v__b -> v__b))
+                     (fun v__old ->
+                       Some
+                         (M3.update v__tup Rt.incr (match v__old with None -> M3.empty | Some v__b -> v__b)))
                      v__acc),
                   let v__acc = match !s_entities with _, _, _, _, f -> f in
                   let v__tup =
@@ -593,12 +580,11 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                       (match v_q with _, _, _, _, _, _, _, _, _, f, _ -> f),
                       match v_q with _, _, _, _, _, _, _, _, _, _, f -> f )
                   in
-                  M2.add
+                  M2.update
                     (match v__tup with f, _, _, _, _, _, _ -> f)
-                    (M3.update v__tup Rt.incr
-                       (match M2.find_opt (match v__tup with f, _, _, _, _, _, _ -> f) v__acc with
-                       | None -> M3.empty
-                       | Some v__b -> v__b))
+                    (fun v__old ->
+                      Some
+                        (M3.update v__tup Rt.incr (match v__old with None -> M3.empty | Some v__b -> v__b)))
                     v__acc )
             end
             else begin
@@ -704,24 +690,26 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                   | None -> ( match !s_entities with _, _, f, _, _ -> f)
                   | Some v__tup ->
                       let v__acc = match !s_entities with _, _, f, _, _ -> f in
-                      M2.add
+                      M2.update
                         (match v__tup with _, f, _, _, _, _, _ -> f)
-                        (M3.update
-                           (let v_e = v__tup in
-                            ( (match v_q with f, _, _, _, _, _, _, _, _, _, _ -> f),
-                              (match v_e with _, f, _, _, _, _, _ -> f),
-                              (match v_e with _, _, f, _, _, _, _ -> f),
-                              (match v_e with _, _, _, f, _, _, _ -> f),
-                              (match v_e with _, _, _, _, f, _, _ -> f),
-                              (match v_e with _, _, _, _, _, f, _ -> f),
-                              match v_e with _, _, _, _, _, _, f -> f ))
-                           Rt.incr
-                           (match M2.find_opt (match v__tup with _, f, _, _, _, _, _ -> f) v__acc with
-                           | None -> M3.empty
-                           | Some v__b ->
-                               M3.fold
-                                 (fun v k b -> M3.update v (Rt.decr k) b)
-                                 (M3.update v__tup Rt.incr M3.empty) v__b))
+                        (fun v__old ->
+                          Some
+                            (M3.update
+                               (let v_e = v__tup in
+                                ( (match v_q with f, _, _, _, _, _, _, _, _, _, _ -> f),
+                                  (match v_e with _, f, _, _, _, _, _ -> f),
+                                  (match v_e with _, _, f, _, _, _, _ -> f),
+                                  (match v_e with _, _, _, f, _, _, _ -> f),
+                                  (match v_e with _, _, _, _, f, _, _ -> f),
+                                  (match v_e with _, _, _, _, _, f, _ -> f),
+                                  match v_e with _, _, _, _, _, _, f -> f ))
+                               Rt.incr
+                               (match v__old with
+                               | None -> M3.empty
+                               | Some v__b ->
+                                   M3.fold
+                                     (fun v k b -> M3.update v (Rt.decr k) b)
+                                     (M3.update v__tup Rt.incr M3.empty) v__b)))
                         v__acc),
                   (match
                      M0.find_opt
@@ -731,24 +719,26 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                   | None -> ( match !s_entities with _, _, _, f, _ -> f)
                   | Some v__tup ->
                       let v__acc = match !s_entities with _, _, _, f, _ -> f in
-                      M2.add
+                      M2.update
                         (match v__tup with _, _, f, _, _, _, _ -> f)
-                        (M3.update
-                           (let v_e = v__tup in
-                            ( (match v_q with f, _, _, _, _, _, _, _, _, _, _ -> f),
-                              (match v_e with _, f, _, _, _, _, _ -> f),
-                              (match v_e with _, _, f, _, _, _, _ -> f),
-                              (match v_e with _, _, _, f, _, _, _ -> f),
-                              (match v_e with _, _, _, _, f, _, _ -> f),
-                              (match v_e with _, _, _, _, _, f, _ -> f),
-                              match v_e with _, _, _, _, _, _, f -> f ))
-                           Rt.incr
-                           (match M2.find_opt (match v__tup with _, _, f, _, _, _, _ -> f) v__acc with
-                           | None -> M3.empty
-                           | Some v__b ->
-                               M3.fold
-                                 (fun v k b -> M3.update v (Rt.decr k) b)
-                                 (M3.update v__tup Rt.incr M3.empty) v__b))
+                        (fun v__old ->
+                          Some
+                            (M3.update
+                               (let v_e = v__tup in
+                                ( (match v_q with f, _, _, _, _, _, _, _, _, _, _ -> f),
+                                  (match v_e with _, f, _, _, _, _, _ -> f),
+                                  (match v_e with _, _, f, _, _, _, _ -> f),
+                                  (match v_e with _, _, _, f, _, _, _ -> f),
+                                  (match v_e with _, _, _, _, f, _, _ -> f),
+                                  (match v_e with _, _, _, _, _, f, _ -> f),
+                                  match v_e with _, _, _, _, _, _, f -> f ))
+                               Rt.incr
+                               (match v__old with
+                               | None -> M3.empty
+                               | Some v__b ->
+                                   M3.fold
+                                     (fun v k b -> M3.update v (Rt.decr k) b)
+                                     (M3.update v__tup Rt.incr M3.empty) v__b)))
                         v__acc),
                   match
                     M0.find_opt
@@ -781,12 +771,12 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                           (match v_e with _, _, _, _, _, f, _ -> f),
                           match v_e with _, _, _, _, _, _, f -> f )
                       in
-                      M2.add
+                      M2.update
                         (match v__tup with f, _, _, _, _, _, _ -> f)
-                        (M3.update v__tup Rt.incr
-                           (match M2.find_opt (match v__tup with f, _, _, _, _, _, _ -> f) v__acc with
-                           | None -> M3.empty
-                           | Some v__b -> v__b))
+                        (fun v__old ->
+                          Some
+                            (M3.update v__tup Rt.incr
+                               (match v__old with None -> M3.empty | Some v__b -> v__b)))
                         v__acc )
             end
             else
@@ -908,12 +898,12 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                             let v_d = v__tup in
                             (None, match v_d with _, f -> f)
                           in
-                          M2.add
+                          M2.update
                             (match v__tup with f, _ -> f)
-                            (M4.update v__tup Rt.incr
-                               (match M2.find_opt (match v__tup with f, _ -> f) v__acc with
-                               | None -> M4.empty
-                               | Some v__b -> v__b))
+                            (fun v__old ->
+                              Some
+                                (M4.update v__tup Rt.incr
+                                   (match v__old with None -> M4.empty | Some v__b -> v__b)))
                             v__acc)
                         (match !s_devices with _, f -> f)
                         (List.rev
@@ -1020,24 +1010,26 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                               | Some v__b -> M3.fold (fun v n l -> Rt.repeat v n l) v__b []))),
                       List.fold_left
                         (fun v__acc v__tup ->
-                          M2.add
+                          M2.update
                             (match v__tup with _, f, _, _, _, _, _ -> f)
-                            (M3.update
-                               (let v_e = v__tup in
-                                ( None,
-                                  (match v_e with _, f, _, _, _, _, _ -> f),
-                                  (match v_e with _, _, f, _, _, _, _ -> f),
-                                  (match v_e with _, _, _, f, _, _, _ -> f),
-                                  (match v_e with _, _, _, _, f, _, _ -> f),
-                                  (match v_e with _, _, _, _, _, f, _ -> f),
-                                  match v_e with _, _, _, _, _, _, f -> f ))
-                               Rt.incr
-                               (match M2.find_opt (match v__tup with _, f, _, _, _, _, _ -> f) v__acc with
-                               | None -> M3.empty
-                               | Some v__b ->
-                                   M3.fold
-                                     (fun v k b -> M3.update v (Rt.decr k) b)
-                                     (M3.update v__tup Rt.incr M3.empty) v__b))
+                            (fun v__old ->
+                              Some
+                                (M3.update
+                                   (let v_e = v__tup in
+                                    ( None,
+                                      (match v_e with _, f, _, _, _, _, _ -> f),
+                                      (match v_e with _, _, f, _, _, _, _ -> f),
+                                      (match v_e with _, _, _, f, _, _, _ -> f),
+                                      (match v_e with _, _, _, _, f, _, _ -> f),
+                                      (match v_e with _, _, _, _, _, f, _ -> f),
+                                      match v_e with _, _, _, _, _, _, f -> f ))
+                                   Rt.incr
+                                   (match v__old with
+                                   | None -> M3.empty
+                                   | Some v__b ->
+                                       M3.fold
+                                         (fun v k b -> M3.update v (Rt.decr k) b)
+                                         (M3.update v__tup Rt.incr M3.empty) v__b)))
                             v__acc)
                         (match !s_entities with _, _, f, _, _ -> f)
                         (List.rev
@@ -1070,24 +1062,26 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                               | Some v__b -> M3.fold (fun v n l -> Rt.repeat v n l) v__b []))),
                       List.fold_left
                         (fun v__acc v__tup ->
-                          M2.add
+                          M2.update
                             (match v__tup with _, _, f, _, _, _, _ -> f)
-                            (M3.update
-                               (let v_e = v__tup in
-                                ( None,
-                                  (match v_e with _, f, _, _, _, _, _ -> f),
-                                  (match v_e with _, _, f, _, _, _, _ -> f),
-                                  (match v_e with _, _, _, f, _, _, _ -> f),
-                                  (match v_e with _, _, _, _, f, _, _ -> f),
-                                  (match v_e with _, _, _, _, _, f, _ -> f),
-                                  match v_e with _, _, _, _, _, _, f -> f ))
-                               Rt.incr
-                               (match M2.find_opt (match v__tup with _, _, f, _, _, _, _ -> f) v__acc with
-                               | None -> M3.empty
-                               | Some v__b ->
-                                   M3.fold
-                                     (fun v k b -> M3.update v (Rt.decr k) b)
-                                     (M3.update v__tup Rt.incr M3.empty) v__b))
+                            (fun v__old ->
+                              Some
+                                (M3.update
+                                   (let v_e = v__tup in
+                                    ( None,
+                                      (match v_e with _, f, _, _, _, _, _ -> f),
+                                      (match v_e with _, _, f, _, _, _, _ -> f),
+                                      (match v_e with _, _, _, f, _, _, _ -> f),
+                                      (match v_e with _, _, _, _, f, _, _ -> f),
+                                      (match v_e with _, _, _, _, _, f, _ -> f),
+                                      match v_e with _, _, _, _, _, _, f -> f ))
+                                   Rt.incr
+                                   (match v__old with
+                                   | None -> M3.empty
+                                   | Some v__b ->
+                                       M3.fold
+                                         (fun v k b -> M3.update v (Rt.decr k) b)
+                                         (M3.update v__tup Rt.incr M3.empty) v__b)))
                             v__acc)
                         (match !s_entities with _, _, _, f, _ -> f)
                         (List.rev
@@ -1143,12 +1137,12 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                               (match v_e with _, _, _, _, _, f, _ -> f),
                               match v_e with _, _, _, _, _, _, f -> f )
                           in
-                          M2.add
+                          M2.update
                             (match v__tup with f, _, _, _, _, _, _ -> f)
-                            (M3.update v__tup Rt.incr
-                               (match M2.find_opt (match v__tup with f, _, _, _, _, _, _ -> f) v__acc with
-                               | None -> M3.empty
-                               | Some v__b -> v__b))
+                            (fun v__old ->
+                              Some
+                                (M3.update v__tup Rt.incr
+                                   (match v__old with None -> M3.empty | Some v__b -> v__b)))
                             v__acc)
                         (match !s_entities with _, _, _, _, f -> f)
                         (List.rev
@@ -1513,24 +1507,26 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                                 | Some v__b -> M3.fold (fun v n l -> Rt.repeat v n l) v__b []))),
                         List.fold_left
                           (fun v__acc v__tup ->
-                            M2.add
+                            M2.update
                               (match v__tup with _, f, _, _, _, _, _ -> f)
-                              (M3.update
-                                 (let v_e = v__tup in
-                                  ( (match v_e with f, _, _, _, _, _, _ -> f),
-                                    (match v_e with _, f, _, _, _, _, _ -> f),
-                                    None,
-                                    (match v_e with _, _, _, f, _, _, _ -> f),
-                                    (match v_e with _, _, _, _, f, _, _ -> f),
-                                    (match v_e with _, _, _, _, _, f, _ -> f),
-                                    match v_e with _, _, _, _, _, _, f -> f ))
-                                 Rt.incr
-                                 (match M2.find_opt (match v__tup with _, f, _, _, _, _, _ -> f) v__acc with
-                                 | None -> M3.empty
-                                 | Some v__b ->
-                                     M3.fold
-                                       (fun v k b -> M3.update v (Rt.decr k) b)
-                                       (M3.update v__tup Rt.incr M3.empty) v__b))
+                              (fun v__old ->
+                                Some
+                                  (M3.update
+                                     (let v_e = v__tup in
+                                      ( (match v_e with f, _, _, _, _, _, _ -> f),
+                                        (match v_e with _, f, _, _, _, _, _ -> f),
+                                        None,
+                                        (match v_e with _, _, _, f, _, _, _ -> f),
+                                        (match v_e with _, _, _, _, f, _, _ -> f),
+                                        (match v_e with _, _, _, _, _, f, _ -> f),
+                                        match v_e with _, _, _, _, _, _, f -> f ))
+                                     Rt.incr
+                                     (match v__old with
+                                     | None -> M3.empty
+                                     | Some v__b ->
+                                         M3.fold
+                                           (fun v k b -> M3.update v (Rt.decr k) b)
+                                           (M3.update v__tup Rt.incr M3.empty) v__b)))
                               v__acc)
                           (match !s_entities with _, _, f, _, _ -> f)
                           (List.rev
@@ -1586,12 +1582,12 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                                 (match v_e with _, _, _, _, _, f, _ -> f),
                                 match v_e with _, _, _, _, _, _, f -> f )
                             in
-                            M2.add
+                            M2.update
                               (match v__tup with _, _, f, _, _, _, _ -> f)
-                              (M3.update v__tup Rt.incr
-                                 (match M2.find_opt (match v__tup with _, _, f, _, _, _, _ -> f) v__acc with
-                                 | None -> M3.empty
-                                 | Some v__b -> v__b))
+                              (fun v__old ->
+                                Some
+                                  (M3.update v__tup Rt.incr
+                                     (match v__old with None -> M3.empty | Some v__b -> v__b)))
                               v__acc)
                           (match !s_entities with _, _, _, f, _ -> f)
                           (List.rev
@@ -1624,24 +1620,26 @@ let step (s_config_entries, s_devices, s_entities) (v_q : query) (emit : answer 
                                 | Some v__b -> M3.fold (fun v n l -> Rt.repeat v n l) v__b []))),
                         List.fold_left
                           (fun v__acc v__tup ->
-                            M2.add
+                            M2.update
                               (match v__tup with f, _, _, _, _, _, _ -> f)
-                              (M3.update
-                                 (let v_e = v__tup in
-                                  ( (match v_e with f, _, _, _, _, _, _ -> f),
-                                    (match v_e with _, f, _, _, _, _, _ -> f),
-                                    None,
-                                    (match v_e with _, _, _, f, _, _, _ -> f),
-                                    (match v_e with _, _, _, _, f, _, _ -> f),
-                                    (match v_e with _, _, _, _, _, f, _ -> f),
-                                    match v_e with _, _, _, _, _, _, f -> f ))
-                                 Rt.incr
-                                 (match M2.find_opt (match v__tup with f, _, _, _, _, _, _ -> f) v__acc with
-                                 | None -> M3.empty
-                                 | Some v__b ->
-                                     M3.fold
-                                       (fun v k b -> M3.update v (Rt.decr k) b)
-                                       (M3.update v__tup Rt.incr M3.empty) v__b))
+                              (fun v__old ->
+                                Some
+                                  (M3.update
+                                     (let v_e = v__tup in
+                                      ( (match v_e with f, _, _, _, _, _, _ -> f),
+                                        (match v_e with _, f, _, _, _, _, _ -> f),
+                                        None,
+                                        (match v_e with _, _, _, f, _, _, _ -> f),
+                                        (match v_e with _, _, _, _, f, _, _ -> f),
+                                        (match v_e with _, _, _, _, _, f, _ -> f),
+                                        match v_e with _, _, _, _, _, _, f -> f ))
+                                     Rt.incr
+                                     (match v__old with
+                                     | None -> M3.empty
+                                     | Some v__b ->
+                                         M3.fold
+                                           (fun v k b -> M3.update v (Rt.decr k) b)
+                                           (M3.update v__tup Rt.incr M3.empty) v__b)))
                               v__acc)
                           (match !s_entities with _, _, _, _, f -> f)
                           (List.rev

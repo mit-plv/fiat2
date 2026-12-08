@@ -57,37 +57,28 @@ let init () =
           M1.empty (List.rev []),
         List.fold_left
           (fun v__acc v__tup ->
-            M0.add
+            M0.update
               (match v__tup with _, _, f -> f)
-              (v__tup
-              ::
-              (match M0.find_opt (match v__tup with _, _, f -> f) v__acc with
-              | None -> []
-              | Some v__b -> v__b))
+              (fun v__old -> Some (v__tup :: (match v__old with None -> [] | Some v__b -> v__b)))
               v__acc)
           M0.empty (List.rev []),
         List.fold_left
           (fun v__acc v__tup ->
-            M0.add
+            M0.update
               (match v__tup with _, _, f -> f)
-              ((match M0.find_opt (match v__tup with _, _, f -> f) v__acc with
-                 | None -> 0
-                 | Some v__n -> v__n)
-              + 1)
+              (fun v__old -> Some ((match v__old with None -> 0 | Some v__n -> v__n) + 1))
               v__acc)
           M0.empty (List.rev []),
         List.fold_left
           (fun v__acc v__tup ->
-            M2.add () ((match M2.find_opt () v__acc with None -> 0 | Some v__n -> v__n) + 1) v__acc)
+            M2.update () (fun v__old -> Some ((match v__old with None -> 0 | Some v__n -> v__n) + 1)) v__acc)
           M2.empty (List.rev []),
         List.fold_left
           (fun v__acc v__tup ->
-            M1.add
+            M1.update
               (match v__tup with f, _, _ -> f)
-              (M3.update v__tup Rt.incr
-                 (match M1.find_opt (match v__tup with f, _, _ -> f) v__acc with
-                 | None -> M3.empty
-                 | Some v__b -> v__b))
+              (fun v__old ->
+                Some (M3.update v__tup Rt.incr (match v__old with None -> M3.empty | Some v__b -> v__b)))
               v__acc)
           M1.empty (List.rev []) )
   in
@@ -124,13 +115,9 @@ let step s_requests (v_q : query) (emit : answer -> unit) =
                (match v_q with f, _, _, _, _ -> f),
                match v_q with _, f, _, _, _ -> f )
            in
-           M0.add
+           M0.update
              (match v__tup with _, _, f -> f)
-             (v__tup
-             ::
-             (match M0.find_opt (match v__tup with _, _, f -> f) v__acc with
-             | None -> []
-             | Some v__b -> v__b))
+             (fun v__old -> Some (v__tup :: (match v__old with None -> [] | Some v__b -> v__b)))
              v__acc),
           (let v__acc = match !s_requests with _, _, f, _, _ -> f in
            let v__tup =
@@ -138,27 +125,22 @@ let step s_requests (v_q : query) (emit : answer -> unit) =
                (match v_q with f, _, _, _, _ -> f),
                match v_q with _, f, _, _, _ -> f )
            in
-           M0.add
+           M0.update
              (match v__tup with _, _, f -> f)
-             ((match M0.find_opt (match v__tup with _, _, f -> f) v__acc with
-                | None -> 0
-                | Some v__n -> v__n)
-             + 1)
+             (fun v__old -> Some ((match v__old with None -> 0 | Some v__n -> v__n) + 1))
              v__acc),
           (let v__acc = match !s_requests with _, _, _, f, _ -> f in
-           M2.add () ((match M2.find_opt () v__acc with None -> 0 | Some v__n -> v__n) + 1) v__acc),
+           M2.update () (fun v__old -> Some ((match v__old with None -> 0 | Some v__n -> v__n) + 1)) v__acc),
           let v__acc = match !s_requests with _, _, _, _, f -> f in
           let v__tup =
             ( ((match v_q with _, _, f, _, _ -> f) + match v_q with _, _, _, _, f -> f),
               (match v_q with f, _, _, _, _ -> f),
               match v_q with _, f, _, _, _ -> f )
           in
-          M1.add
+          M1.update
             (match v__tup with f, _, _ -> f)
-            (M3.update v__tup Rt.incr
-               (match M1.find_opt (match v__tup with f, _, _ -> f) v__acc with
-               | None -> M3.empty
-               | Some v__b -> v__b))
+            (fun v__old ->
+              Some (M3.update v__tup Rt.incr (match v__old with None -> M3.empty | Some v__b -> v__b)))
             v__acc )
     end
     else begin

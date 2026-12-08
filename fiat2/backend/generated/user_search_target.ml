@@ -31,10 +31,12 @@ let init () =
               (fun v__wacc v__w ->
                 List.fold_left
                   (fun v__gacc v__g ->
-                    M1.add v__g
-                      (S1.add
-                         (match v__tup with f, _ -> f)
-                         (match M1.find_opt v__g v__gacc with None -> S1.empty | Some v__s -> v__s))
+                    M1.update v__g
+                      (fun v__old ->
+                        Some
+                          (S1.add
+                             (match v__tup with f, _ -> f)
+                             (match v__old with None -> S1.empty | Some v__s -> v__s)))
                       v__gacc)
                   v__wacc
                   (List.rev (Rt.trigrams ("  " ^ v__w ^ " "))))
@@ -43,12 +45,10 @@ let init () =
           M1.empty (List.rev []),
         List.fold_left
           (fun v__acc v__tup ->
-            M1.add
+            M1.update
               (match v__tup with _, f -> f)
-              (M0.update v__tup Rt.incr
-                 (match M1.find_opt (match v__tup with _, f -> f) v__acc with
-                 | None -> M0.empty
-                 | Some v__b -> v__b))
+              (fun v__old ->
+                Some (M0.update v__tup Rt.incr (match v__old with None -> M0.empty | Some v__b -> v__b)))
               v__acc)
           M1.empty (List.rev []) )
   in
@@ -75,10 +75,12 @@ let step s_users (v_q : query) (emit : answer -> unit) =
              (fun v__wacc v__w ->
                List.fold_left
                  (fun v__gacc v__g ->
-                   M1.add v__g
-                     (S1.add
-                        (match v__tup with f, _ -> f)
-                        (match M1.find_opt v__g v__gacc with None -> S1.empty | Some v__s -> v__s))
+                   M1.update v__g
+                     (fun v__old ->
+                       Some
+                         (S1.add
+                            (match v__tup with f, _ -> f)
+                            (match v__old with None -> S1.empty | Some v__s -> v__s)))
                      v__gacc)
                  v__wacc
                  (List.rev (Rt.trigrams ("  " ^ v__w ^ " "))))
@@ -86,12 +88,10 @@ let step s_users (v_q : query) (emit : answer -> unit) =
              (List.rev (Rt.words "" (match v__tup with _, f -> f)))),
           let v__acc = match !s_users with _, _, f -> f in
           let v__tup = ((match v_q with f, _, _, _ -> f), match v_q with _, f, _, _ -> f) in
-          M1.add
+          M1.update
             (match v__tup with _, f -> f)
-            (M0.update v__tup Rt.incr
-               (match M1.find_opt (match v__tup with _, f -> f) v__acc with
-               | None -> M0.empty
-               | Some v__b -> v__b))
+            (fun v__old ->
+              Some (M0.update v__tup Rt.incr (match v__old with None -> M0.empty | Some v__b -> v__b)))
             v__acc )
     end
     else begin
@@ -199,12 +199,14 @@ let step s_users (v_q : query) (emit : answer -> unit) =
                           | Some v__s ->
                               List.fold_left
                                 (fun v__d v__k ->
-                                  M1.add v__k
-                                    ( v__k,
-                                      (match M1.find_opt v__k v__d with
-                                        | None -> 0
-                                        | Some v__m -> ( match v__m with _, f -> f))
-                                      + 1 )
+                                  M1.update v__k
+                                    (fun v__old ->
+                                      Some
+                                        ( v__k,
+                                          (match v__old with
+                                            | None -> 0
+                                            | Some v__m -> ( match v__m with _, f -> f))
+                                          + 1 ))
                                     v__d)
                                 v__c
                                 (List.rev (S1.elements v__s)))

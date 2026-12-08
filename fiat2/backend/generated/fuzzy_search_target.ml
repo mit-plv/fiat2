@@ -31,10 +31,12 @@ let init () =
               (fun v__wacc v__w ->
                 List.fold_left
                   (fun v__gacc v__g ->
-                    M1.add v__g
-                      (S1.add
-                         (match v__tup with f, _ -> f)
-                         (match M1.find_opt v__g v__gacc with None -> S1.empty | Some v__s -> v__s))
+                    M1.update v__g
+                      (fun v__old ->
+                        Some
+                          (S1.add
+                             (match v__tup with f, _ -> f)
+                             (match v__old with None -> S1.empty | Some v__s -> v__s)))
                       v__gacc)
                   v__wacc
                   (List.rev (Rt.trigrams ("  " ^ v__w ^ " "))))
@@ -74,10 +76,12 @@ let step s_entries (v_q : query) (emit : answer -> unit) =
           (fun v__wacc v__w ->
             List.fold_left
               (fun v__gacc v__g ->
-                M1.add v__g
-                  (S1.add
-                     (match v__tup with f, _ -> f)
-                     (match M1.find_opt v__g v__gacc with None -> S1.empty | Some v__s -> v__s))
+                M1.update v__g
+                  (fun v__old ->
+                    Some
+                      (S1.add
+                         (match v__tup with f, _ -> f)
+                         (match v__old with None -> S1.empty | Some v__s -> v__s)))
                   v__gacc)
               v__wacc
               (List.rev (Rt.trigrams ("  " ^ v__w ^ " "))))
@@ -144,12 +148,14 @@ let step s_entries (v_q : query) (emit : answer -> unit) =
                      | Some v__s ->
                          List.fold_left
                            (fun v__d v__k ->
-                             M1.add v__k
-                               ( v__k,
-                                 (match M1.find_opt v__k v__d with
-                                   | None -> 0
-                                   | Some v__m -> ( match v__m with _, f -> f))
-                                 + 1 )
+                             M1.update v__k
+                               (fun v__old ->
+                                 Some
+                                   ( v__k,
+                                     (match v__old with
+                                       | None -> 0
+                                       | Some v__m -> ( match v__m with _, f -> f))
+                                     + 1 ))
                                v__d)
                            v__c
                            (List.rev (S1.elements v__s)))

@@ -83,6 +83,54 @@ let type_of c e = match synth c.store c.env e with Success (t, _) -> t | Failure
 
 let var x = "v_" ^ x
 
+(* The free variables of e *)
+let rec free e =
+  match e with
+  | EVar x -> [ x ]
+  | ELoc _ | EAtom _ -> []
+  | EUnop (_, a) | EACFold (_, a) | EACIFold (_, a) | EAccess (a, _) | ESort (_, a) -> free a
+  | EBinop (_, a, b) -> free a @ free b
+  | ETernop (_, a, b, d) | EIf (a, b, d) -> free a @ free b @ free d
+  | ELet (a, x, b) | EFlatmap (_, a, x, b) -> free a @ List.filter (( <> ) x) (free b)
+  | EFold (a, b, x, y, d) -> free a @ free b @ List.filter (fun z -> z <> x && z <> y) (free d)
+  | ERecord l -> List.concat_map (fun (_, a) -> free a) l
+  | EOptMatch (a, b, x, d) -> free a @ free b @ List.filter (( <> ) x) (free d)
+
+(* Every variable of e, free or bound *)
+let rec names e =
+  match e with
+  | ELet (a, x, b) | EFlatmap (_, a, x, b) -> x :: (names a @ names b)
+  | EFold (a, b, x, y, d) -> x :: y :: (names a @ names b @ names d)
+  | EOptMatch (a, b, x, d) -> x :: (names a @ names b @ names d)
+  | EUnop (_, a) | EACFold (_, a) | EACIFold (_, a) | EAccess (a, _) | ESort (_, a) -> names a
+  | EBinop (_, a, b) -> names a @ names b
+  | ETernop (_, a, b, d) | EIf (a, b, d) -> names a @ names b @ names d
+  | ERecord l -> List.concat_map (fun (_, a) -> names a) l
+  | EVar x -> [ x ]
+  | ELoc _ | EAtom _ -> []
+
+(* e with s replaced by r wherever no binder rebinds a variable of vs, the free variables of s *)
+let rec replace s r vs e =
+  if e = s then r
+  else
+    let go = replace s r vs in
+    let under xs b = if List.exists (fun x -> List.mem x vs) xs then b else go b in
+    match e with
+    | EVar _ | ELoc _ | EAtom _ -> e
+    | EUnop (o, a) -> EUnop (o, go a)
+    | EBinop (o, a, b) -> EBinop (o, go a, go b)
+    | ETernop (o, a, b, d) -> ETernop (o, go a, go b, go d)
+    | EIf (a, b, d) -> EIf (go a, go b, go d)
+    | ELet (a, x, b) -> ELet (go a, x, under [ x ] b)
+    | EFlatmap (t, a, x, b) -> EFlatmap (t, go a, x, under [ x ] b)
+    | EFold (a, b, x, y, d) -> EFold (go a, go b, x, y, under [ x; y ] d)
+    | EACFold (g, a) -> EACFold (g, go a)
+    | EACIFold (g, a) -> EACIFold (g, go a)
+    | ERecord l -> ERecord (List.map (fun (f, a) -> (f, go a)) l)
+    | EAccess (a, f) -> EAccess (go a, f)
+    | EOptMatch (a, b, x, d) -> EOptMatch (go a, go b, x, under [ x ] d)
+    | ESort (t, a) -> ESort (t, go a)
+
 let loc x = "s_" ^ x
 
 let atom a =
@@ -280,7 +328,19 @@ and binop c o e1 e2 =
 
 and ternop c o e1 e2 e3 =
   match o, type_of c e1 with
-  | OInsert, TDict (_, k, _) -> sprintf "(%s.add %s %s %s)" (map k) (expr c e2) (expr c e3) (expr c e1)
+  (* An insert whose value looks up the same key in the same dictionary walks it once, as an update *)
+  | OInsert, TDict (_, k, v) ->
+      let o =
+        let ns = names e3 in
+        let rec fresh x = if List.mem x ns then fresh (x ^ "'") else x in
+        fresh "_old"
+      in
+      let e3' = replace (EBinop (OLookup, e1, e2)) (EVar o) (free e1 @ free e2) e3 in
+      if e3' = e3 then sprintf "(%s.add %s %s %s)" (map k) (expr c e2) (expr c e3) (expr c e1)
+      else
+        sprintf "(%s.update %s (fun %s -> Some %s) %s)" (map k) (expr c e2) (var o)
+          (expr { c with env = (o, TOption v) :: c.env } e3')
+          (expr c e1)
   | OSubstring, _ -> unsupported "OSubstring"
   | ODictRange, TDict (_, k, _) ->
       sprintf "(Rt.dict_range %s.split %s.add %s %s %s)" (map k) (map k) (expr c e1) (expr c e2) (expr c e3)

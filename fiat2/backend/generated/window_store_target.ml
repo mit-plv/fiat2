@@ -37,20 +37,17 @@ let init () =
     ref
       (List.fold_left
          (fun v__acc v__tup ->
-           M0.add
+           M0.update
              (match v__tup with _, f, _ -> f)
-             (let v__in =
-                match M0.find_opt (match v__tup with _, f, _ -> f) v__acc with
-                | None -> M2.empty
-                | Some v__d -> v__d
-              in
-              M2.add
-                (match v__tup with f, _, _ -> f)
-                (M1.update v__tup Rt.incr
-                   (match M2.find_opt (match v__tup with f, _, _ -> f) v__in with
-                   | None -> M1.empty
-                   | Some v__b -> v__b))
-                v__in)
+             (fun v__old ->
+               Some
+                 (let v__in = match v__old with None -> M2.empty | Some v__d -> v__d in
+                  M2.update
+                    (match v__tup with f, _, _ -> f)
+                    (fun v__old ->
+                      Some
+                        (M1.update v__tup Rt.incr (match v__old with None -> M1.empty | Some v__b -> v__b)))
+                    v__in))
              v__acc)
          M0.empty (List.rev []))
   in
@@ -65,20 +62,16 @@ let step s_windows (v_q : query) (emit : answer -> unit) =
           (match v_q with _, _, _, _, f, _, _ -> f),
           match v_q with _, _, _, _, _, _, f -> f )
       in
-      M0.add
+      M0.update
         (match v__tup with _, f, _ -> f)
-        (let v__in =
-           match M0.find_opt (match v__tup with _, f, _ -> f) v__acc with
-           | None -> M2.empty
-           | Some v__d -> v__d
-         in
-         M2.add
-           (match v__tup with f, _, _ -> f)
-           (M1.update v__tup Rt.incr
-              (match M2.find_opt (match v__tup with f, _, _ -> f) v__in with
-              | None -> M1.empty
-              | Some v__b -> v__b))
-           v__in)
+        (fun v__old ->
+          Some
+            (let v__in = match v__old with None -> M2.empty | Some v__d -> v__d in
+             M2.update
+               (match v__tup with f, _, _ -> f)
+               (fun v__old ->
+                 Some (M1.update v__tup Rt.incr (match v__old with None -> M1.empty | Some v__b -> v__b)))
+               v__in))
         v__acc
   end
   else
