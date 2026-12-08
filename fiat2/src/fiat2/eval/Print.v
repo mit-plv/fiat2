@@ -609,7 +609,7 @@ Definition assign_lines (ab : list abbrev) (tbls : list string) (x : string) (e 
         (O, "let " ++ y ++ " = " ++ px ab s ++ " in")
           :: assign (List.map (fun g => px ab (EAccess (EAccess (ELoc x) "idx") (fst g))) fs) (List.map (fun g => px ab (snd g)) fs)
       else [(O, x ++ " := " ++ px ab e)]
-  | EBinop OCons e' (ELoc x') => if String.eqb x x' && negb (mem x tbls) then [(O, x ++ " <- " ++ px ab e')] else [(O, x ++ " := " ++ px ab e)]
+  | EBinop OCons e' (ELoc x') => if String.eqb x x' && negb (mem x tbls) then [(O, x ++ " <~ " ++ px ab e')] else [(O, x ++ " := " ++ px ab e)]
   | _ => [(O, x ++ " := " ++ px ab e)]
   end.
 

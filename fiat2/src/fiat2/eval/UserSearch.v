@@ -70,10 +70,10 @@ Definition emit (f : string) (e : expr) := SAssign "out" (EBinop OCons (answer a
        'add':     users := q{id, name} :: users
        'remove':  users := [u | u <- users, u.id != q.id]
        'find':
-         out <- {row: match the([u | u <- users, u.id == q.token]) with
+         out <~ {row: match the([u | u <- users, u.id == q.token]) with
                       | none -> the([p.v | p <- sort([{k: u.id, v: u} | u <- users, u.name == q.token])])
                       | some u -> some(u)}
-       'suggest': out <- {suggested: set([u | u <- users, contains(u.name, q.token)])}
+       'suggest': out <~ {suggested: set([u | u <- users, contains(u.name, q.token)])}
    where the(l) = fold(l, none, (found, u) -> some(u)), the first of l *)
 Definition source : scommand :=
   SLetConstrained "users" row_ty [("_r", unique_cond "users" ["id"] row_ty)]
@@ -158,11 +158,11 @@ Definition shared_write (s : expr) (i0 i1 i2 : expr) := CAssign "users" (shared_
            | some r -> fold(words('', r.name), idx1, (d, w) -> fold(trigrams(pad(w)), d, (d, g) -> d[g -= {r.id}])),
            match found with none -> idx2 | some r -> idx2[r.name -= {|r|}]
        'find':
-         out <- {row: match idx0[q.token] with
+         out <~ {row: match idx0[q.token] with
                       | none -> the([p.v | p <- list({| {k: u.id, v: u} | u <- idx2[q.token] ?? {||} |})])
                       | some u -> some(u)}
        'suggest':
-         out <- {suggested: if 0 < size(set(trigrams(q.token))) && words('', q.token) == [q.token]
+         out <~ {suggested: if 0 < size(set(trigrams(q.token))) && words('', q.token) == [q.token]
                    then let qs = set(trigrams(q.token)) in
                         { u | c <- set(values(shared(qs, idx1))), !(c.n * 1 < 1 * size(qs)), u <- idx0[c.k], contains(u.name, q.token) }
                    else set({| u | u <- values(idx0), contains(u.name, q.token) |})}

@@ -191,7 +191,7 @@ Definition remove_entry :=
        'move_device':     devices := [if d.id == q.device then {area_id: q.area_id, id: d.id} else d | d <- devices]
        'create':
          entities := q{area_id, config_entry_id, device_id, domain, entity_id, platform, unique_id} :: entities
-         otherwise out <- match registered with
+         otherwise out <~ match registered with
                           | none -> {error: some(rejection)}
                           | some i -> {id: some(i)}
        'update':          entities := [if e.entity_id == q.entity_id then {e with area_id: q.area_id} else e | e <- entities]
@@ -203,15 +203,15 @@ Definition remove_entry :=
          entities := [e | e <- entities, !(e.device_id == some(q.device) && e.config_entry_id == q.config_entry_id)];
          entities := [if e.device_id == some(q.device) then {e with device_id: none} else e | e <- entities];
          devices := [d | d <- devices, d.id != q.device]
-       'by_entity_id':    out <- {row: fold([e | e <- entities, e.entity_id == q.entity_id], none, (found, e) -> some(e))}
+       'by_entity_id':    out <~ {row: fold([e | e <- entities, e.entity_id == q.entity_id], none, (found, e) -> some(e))}
        'by_triple':
-         out <- {id: fold([e | e <- entities, e.domain == q.domain && e.platform == q.platform && e.unique_id == q.unique_id],
+         out <~ {id: fold([e | e <- entities, e.domain == q.domain && e.platform == q.platform && e.unique_id == q.unique_id],
                           none, (found, e) -> some(e.entity_id))}
-       'by_config_entry': out <- {ids: set([e.entity_id | e <- entities, e.config_entry_id == q.config_entry_id])}
-       'by_device':       out <- {ids: set([e.entity_id | e <- entities, e.device_id == q.device_id])}
-       'by_area':         out <- {ids: set([e.entity_id | e <- entities, e.area_id == q.area_id])}
+       'by_config_entry': out <~ {ids: set([e.entity_id | e <- entities, e.config_entry_id == q.config_entry_id])}
+       'by_device':       out <~ {ids: set([e.entity_id | e <- entities, e.device_id == q.device_id])}
+       'by_area':         out <~ {ids: set([e.entity_id | e <- entities, e.area_id == q.area_id])}
        'target_area':
-         out <- {ids: set([e.entity_id | e <- entities, e.area_id == q.area_id])
+         out <~ {ids: set([e.entity_id | e <- entities, e.area_id == q.area_id])
                       ∪ set([e.entity_id | d <- devices, e <- entities, d.area_id == q.area_id, e.device_id == some(d.id),
                                            e.area_id == none])}
    where registered = fold([e | e <- entities, e.domain == q.domain && e.platform == q.platform && e.unique_id == q.unique_id],
@@ -434,7 +434,7 @@ Definition shared_write_devices (s : expr) (i0 i1 : expr) := CAssign "devices" (
            en0, en1, en2, en3, en4 :=
              en0[r.entity_id := r], en1[key(r) := r], en2[r.config_entry_id += {|r|}], en3[r.device_id += {|r|}],
              en4[r.area_id += {|r|}]
-         else out <- match registered with
+         else out <~ match registered with
                      | none -> {error: some(rejection)}
                      | some i -> {id: some(i)}
        'update':
@@ -482,13 +482,13 @@ Definition shared_write_devices (s : expr) (i0 i1 : expr) := CAssign "devices" (
            fold(on_device, en4, (d, e) -> d[e.area_id: {|e|} ~> {|unplugged(e)|}]);
          if (en3[some(q.device)] ?? {||}) == {||} then
            dv0, dv1 := dv0 - q.device, match dv0[q.device] with none -> dv1 | some d -> dv1[d.area_id -= {|d|}]
-       'by_entity_id':    out <- {row: en0[q.entity_id]}
-       'by_triple':       out <- {id: match en1[key(q)] with none -> none | some e -> some(e.entity_id)}
-       'by_config_entry': out <- {ids: { e.entity_id | e <- set(en2[q.config_entry_id] ?? {||}) }}
-       'by_device':       out <- {ids: { e.entity_id | e <- set(en3[q.device_id] ?? {||}) }}
-       'by_area':         out <- {ids: { e.entity_id | e <- set(en4[q.area_id] ?? {||}) }}
+       'by_entity_id':    out <~ {row: en0[q.entity_id]}
+       'by_triple':       out <~ {id: match en1[key(q)] with none -> none | some e -> some(e.entity_id)}
+       'by_config_entry': out <~ {ids: { e.entity_id | e <- set(en2[q.config_entry_id] ?? {||}) }}
+       'by_device':       out <~ {ids: { e.entity_id | e <- set(en3[q.device_id] ?? {||}) }}
+       'by_area':         out <~ {ids: { e.entity_id | e <- set(en4[q.area_id] ?? {||}) }}
        'target_area':
-         out <- {ids: { e.entity_id | e <- set(en4[q.area_id] ?? {||}) }
+         out <~ {ids: { e.entity_id | e <- set(en4[q.area_id] ?? {||}) }
                       ∪ { e.entity_id | d <- set(dv1[q.area_id] ?? {||}), e <- set(en3[some(d.id)] ?? {||}), e.area_id == none }}
    where cf0 = config_entries.idx0, dvi = devices.idxi, eni = entities.idxi, key(e) = {domain: e.domain, platform: e.platform, unique_id: e.unique_id},
          moved(e) = {e with area_id: q.area_id}, cleared(e) = {e with area_id: none},

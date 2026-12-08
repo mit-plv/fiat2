@@ -51,8 +51,8 @@ Programs:
   is one table; `idx0, idx1 := e0, e1` sets them at once, each `ei` reading the old values, and
   `let found = e in idx0, idx1 := ...` makes a lookup `e` they share once
 - `for q in queries: c`, `c1; c2`, `if e then c1 else c2`, `let x = e in c`, `x := e`, `x := e otherwise c`
-  for a write to a table that runs `c` instead when the write would break a constraint, and `out <- e` for
-  `out := e :: out`; in the comments of an example with several kinds of result, `out <- {f: e}` emits the
+  for a write to a table that runs `c` instead when the write would break a constraint, and `out <~ e` for
+  `out := e :: out`; in the comments of an example with several kinds of result, `out <~ {f: e}` emits the
   record whose field `f` is `e` and whose other fields are empty (`none`, an empty collection, `0` or `false`)
 - `switch q.op: 'a': c ...` for `if q.op == 'a' then c else ...`, with no command when none matches
 

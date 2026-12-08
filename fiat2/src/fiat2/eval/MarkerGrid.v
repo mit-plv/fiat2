@@ -62,7 +62,7 @@ Definition moved := ERecord [("id", attr "m" "id"); ("x", field "x"); ("y", fiel
        'near':
          let near = bag([m | m <- markers, !(80^2 < dist(m))]) in
          let d = min(set({| dist(m) | m <- near |})) in
-         out <- {| m | m <- near, some(dist(m)) == d |}
+         out <~ {| m | m <- near, some(dist(m)) == d |}
    where dist(m) = (m.x - q.x)^2 + (m.y - q.y)^2 *)
 Definition source : scommand :=
   SLetConstrained "markers" row_ty [("_r", unique_cond "markers" ["id"] row_ty)]
@@ -137,7 +137,7 @@ Definition shared_write (s : expr) (i0 i1 : expr) := CAssign "markers" (shared_i
          let gy = (q.y - 80) / 160 in
          let near = {| m | m <- {| m | c <- cells, m <- idx1[c] ?? {||} |}, !(80^2 < dist(m)) |} in
          let d = min(set({| dist(m) | m <- near |})) in
-         out <- {| m | m <- near, some(dist(m)) == d |}
+         out <~ {| m | m <- near, some(dist(m)) == d |}
    where dist(m) = (m.x - q.x)^2 + (m.y - q.y)^2, moved(m) = {id: m.id, x: q.x, y: q.y},
          cell(r) = {cx: r.x / 160, cy: r.y / 160},
          cells = {|{cx: gx, cy: gy}, {cx: gx + 1, cy: gy}, {cx: gx, cy: gy + 1}, {cx: gx + 1, cy: gy + 1}|} *)

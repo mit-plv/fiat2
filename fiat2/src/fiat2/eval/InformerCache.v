@@ -55,9 +55,9 @@ Definition emit (f : string) (e : expr) := SAssign "out" (EBinop OCons (answer a
      switch q.op:
        'update':       items := q{key, namespace, object} :: [o | o <- items, o.key != q.key]
        'delete':       items := [o | o <- items, o.key != q.key]
-       'get':          out <- {row: fold([o | o <- items, o.key == q.key], none, (found, o) -> some(o))}
-       'by_namespace': out <- {listed: bag(of_namespace)}
-       'count':        out <- {count: len(of_namespace)}
+       'get':          out <~ {row: fold([o | o <- items, o.key == q.key], none, (found, o) -> some(o))}
+       'by_namespace': out <~ {listed: bag(of_namespace)}
+       'count':        out <~ {count: len(of_namespace)}
    where of_namespace = [o | o <- items, o.namespace == q.namespace] *)
 Definition source : scommand :=
   SLetConstrained "items" row_ty [("_r", unique_cond "items" ["key"] row_ty)]
@@ -111,9 +111,9 @@ Definition shared_write (s : expr) (i0 i1 i2 : expr) := CAssign "items" (shared_
          let found = idx0[q.key] in
          idx0, idx1, idx2 := idx0[r.key := r], removed[r.namespace += {|r|}], uncounted[r.namespace += 1]
        'delete':       let found = idx0[q.key] in idx0, idx1, idx2 := idx0 - q.key, removed, uncounted
-       'get':          out <- {row: idx0[q.key]}
-       'by_namespace': out <- {listed: idx1[q.namespace] ?? {||}}
-       'count':        out <- {count: idx2[q.namespace] ?? 0}
+       'get':          out <~ {row: idx0[q.key]}
+       'by_namespace': out <~ {listed: idx1[q.namespace] ?? {||}}
+       'count':        out <~ {count: idx2[q.namespace] ?? 0}
    where removed = match found with none -> idx1 | some o -> idx1[o.namespace -= {|o|}],
          uncounted = match found with none -> idx2 | some o -> idx2[o.namespace -= 1] *)
 Definition target : command :=

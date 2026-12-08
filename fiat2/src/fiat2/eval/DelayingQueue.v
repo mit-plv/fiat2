@@ -81,14 +81,14 @@ Definition now_ready := EBinop OCons row_of_query (EAtom (ANil (Some row_ty))).
    for q in queries:
      switch q.op:
        'add_after':
-         if q.delay < 1 then out <- {next: least([w.ready_at | w <- waiting]), ready: [r]}
+         if q.delay < 1 then out <~ {next: least([w.ready_at | w <- waiting]), ready: [r]}
          else
            waiting := [if w.data == q.data then sooner(w) else w | w <- waiting];
            waiting := r :: waiting
        'tick':
          let ready = [p.v | p <- sort([{k: w.ready_at, v: w} | w <- waiting, w.ready_at < q.now + 1])] in
          waiting := [w | w <- waiting, !(w.ready_at < q.now + 1)];
-         out <- {next: least([w.ready_at | w <- waiting]), ready: ready}
+         out <~ {next: least([w.ready_at | w <- waiting]), ready: ready}
    where r = {data: q.data, ready_at: q.now + q.delay},
          sooner(w) = {data: w.data, ready_at: if r.ready_at < w.ready_at then r.ready_at else w.ready_at},
          least(l) = fold(l, none, (acc, v) -> match acc with none -> some(v) | some x -> if v < x then some(v) else acc) *)
@@ -150,7 +150,7 @@ Definition shared_write (s : expr) (i0 i1 : expr) := CAssign "waiting" (shared_i
    for q in queries:
      switch q.op:
        'add_after':
-         if q.delay < 1 then out <- {next: minkey(idx1), ready: [r]}
+         if q.delay < 1 then out <~ {next: minkey(idx1), ready: [r]}
          else
            let found = idx0[q.data] in
            idx0, idx1 :=
@@ -160,7 +160,7 @@ Definition shared_write (s : expr) (i0 i1 : expr) := CAssign "waiting" (shared_i
        'tick':
          let ready = [p.v | p <- list({| {k: w.ready_at, v: w} | w <- ready_rows |})] in
          idx0, idx1 := fold(list(ready_rows), idx0, (d, r) -> d - r.data), idx1[q.now + 1 ..);
-         out <- {next: minkey(idx1), ready: ready}
+         out <~ {next: minkey(idx1), ready: ready}
    where r and sooner(w) are as in the source,
          ready_rows = {| r | b <- values(idx1[.. q.now + 1)), r <- b |} *)
 Definition target : command :=

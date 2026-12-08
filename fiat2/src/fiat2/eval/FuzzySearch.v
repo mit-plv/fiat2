@@ -46,7 +46,7 @@ Definition remove := flatmap_filter_list (ELoc "entries") "e" (EUnop ONot (EBino
      switch q.op:
        'save':   entries := q{id, title} :: [e | e <- entries, e.id != q.id]
        'remove': entries := [e | e <- entries, e.id != q.id]
-       'search': out <- set([e | e <- entries, similar(e.title, q.qtext)])
+       'search': out <~ set([e | e <- entries, similar(e.title, q.qtext)])
    where similar(t, s) =
            let qs = set(trigrams(pad(s))) in
            fold(words(' ', t), false, (f, w) -> f || let ws = set(trigrams(pad(w))) in
@@ -90,7 +90,7 @@ Definition untitled :=
          idx0, idx1 := idx0[r.id := r], fold(words(' ', r.title), untitled, (d, w) -> fold(trigrams(pad(w)), d, (d, g) -> d[g += {r.id}]))
        'remove': idx0, idx1 := idx0 - q.id, untitled
        'search':
-         out <- let qs = set(trigrams(pad(q.qtext))) in
+         out <~ let qs = set(trigrams(pad(q.qtext))) in
                 { e | c <- set(values(shared(qs, idx1))), !(c.n * 10 < 3 * size(qs)), e <- idx0[c.k], similar(e.title, q.qtext) }
    where untitled = match idx0[q.id] with
                     | none -> idx1

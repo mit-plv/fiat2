@@ -24,27 +24,27 @@ for q in queries:
   switch q.op:
     'add': requests := sent :: requests
     'complete_next':
-      if len(of_node) == 0 then out <- {cleared: [], completed: none, count: 0, error: no_requests, last: none, nodes: ∅, sendable: false}
+      if len(of_node) == 0 then out <~ {cleared: [], completed: none, count: 0, error: no_requests, last: none, nodes: ∅, sendable: false}
       else
         for o in list(fold(of_node, none, (found, r) -> some(found ?? r))):
-          out <- {cleared: [], completed: some(o), count: 0, error: none, last: none, nodes: ∅, sendable: false};
+          out <~ {cleared: [], completed: some(o), count: 0, error: none, last: none, nodes: ∅, sendable: false};
           requests := [r | r <- requests, r.id != o.id]
     'complete_last_sent':
-      if len(of_node) == 0 then out <- {cleared: [], completed: none, count: 0, error: no_requests, last: none, nodes: ∅, sendable: false}
+      if len(of_node) == 0 then out <~ {cleared: [], completed: none, count: 0, error: no_requests, last: none, nodes: ∅, sendable: false}
       else
         for o in list(fold(of_node, none, (found, r) -> some(r))):
-          out <- {cleared: [], completed: some(o), count: 0, error: none, last: none, nodes: ∅, sendable: false};
+          out <~ {cleared: [], completed: some(o), count: 0, error: none, last: none, nodes: ∅, sendable: false};
           requests := [r | r <- requests, r.id != o.id]
     'last_sent':
-      if len(of_node) == 0 then out <- {cleared: [], completed: none, count: 0, error: no_requests, last: none, nodes: ∅, sendable: false}
-      else out <- {cleared: [], completed: none, count: 0, error: none, last: fold(of_node, none, (found, r) -> some(r)), nodes: ∅, sendable: false}
+      if len(of_node) == 0 then out <~ {cleared: [], completed: none, count: 0, error: no_requests, last: none, nodes: ∅, sendable: false}
+      else out <~ {cleared: [], completed: none, count: 0, error: none, last: fold(of_node, none, (found, r) -> some(r)), nodes: ∅, sendable: false}
     'clear_all':
-      out <- {cleared: fold(of_node, [], (acc, r) -> acc ++ [r]), completed: none, count: 0, error: none, last: none, nodes: ∅, sendable: false};
+      out <~ {cleared: fold(of_node, [], (acc, r) -> acc ++ [r]), completed: none, count: 0, error: none, last: none, nodes: ∅, sendable: false};
       requests := [r | r <- requests, r.node != q.node]
-    'count_node': out <- {cleared: [], completed: none, count: len(of_node), error: none, last: none, nodes: ∅, sendable: false}
-    'count': out <- {cleared: [], completed: none, count: len(requests), error: none, last: none, nodes: ∅, sendable: false}
-    'can_send_more': out <- {cleared: [], completed: none, count: 0, error: none, last: none, nodes: ∅, sendable: len(of_node) < 5}
-    'timed_out': out <- {cleared: [], completed: none, count: 0, error: none, last: none, nodes: set([r.node | r <- requests, r.deadline < q.now]), sendable: false}".
+    'count_node': out <~ {cleared: [], completed: none, count: len(of_node), error: none, last: none, nodes: ∅, sendable: false}
+    'count': out <~ {cleared: [], completed: none, count: len(requests), error: none, last: none, nodes: ∅, sendable: false}
+    'can_send_more': out <~ {cleared: [], completed: none, count: 0, error: none, last: none, nodes: ∅, sendable: len(of_node) < 5}
+    'timed_out': out <~ {cleared: [], completed: none, count: 0, error: none, last: none, nodes: set([r.node | r <- requests, r.deadline < q.now]), sendable: false}".
   Proof. vm_compute. reflexivity. Qed.
   Example printed_target : print_command ab target =
 "let mut requests = {idx0 = unique_index(id), idx1 = list_index(node), idx2 = count_index(node), idx3 = count_index(), idx4 = range_index(deadline)} in
@@ -59,10 +59,10 @@ for q in queries:
           idx3[{} += 1],
           idx4[sent.deadline += {|sent|}]
     'complete_next':
-      if of_node == 0 then out <- {cleared: [], completed: none, count: 0, error: no_requests, last: none, nodes: ∅, sendable: false}
+      if of_node == 0 then out <~ {cleared: [], completed: none, count: 0, error: no_requests, last: none, nodes: ∅, sendable: false}
       else
         for o in list(fold(bucket, none, (found, r) -> some(found ?? r))):
-          out <- {cleared: [], completed: some(o), count: 0, error: none, last: none, nodes: ∅, sendable: false};
+          out <~ {cleared: [], completed: some(o), count: 0, error: none, last: none, nodes: ∅, sendable: false};
           let _found' = idx0[o.id] in
           idx0, idx1, idx2, idx3, idx4 :=
             idx0 - o.id,
@@ -71,10 +71,10 @@ for q in queries:
             idx3[{} -= count(bag(_found'))],
             match _found' with none -> idx4 | some _tup -> idx4[_tup.deadline -= {|_tup|}]
     'complete_last_sent':
-      if of_node == 0 then out <- {cleared: [], completed: none, count: 0, error: no_requests, last: none, nodes: ∅, sendable: false}
+      if of_node == 0 then out <~ {cleared: [], completed: none, count: 0, error: no_requests, last: none, nodes: ∅, sendable: false}
       else
         for o in list(fold(bucket, none, (found, r) -> some(r))):
-          out <- {cleared: [], completed: some(o), count: 0, error: none, last: none, nodes: ∅, sendable: false};
+          out <~ {cleared: [], completed: some(o), count: 0, error: none, last: none, nodes: ∅, sendable: false};
           let _found' = idx0[o.id] in
           idx0, idx1, idx2, idx3, idx4 :=
             idx0 - o.id,
@@ -83,10 +83,10 @@ for q in queries:
             idx3[{} -= count(bag(_found'))],
             match _found' with none -> idx4 | some _tup -> idx4[_tup.deadline -= {|_tup|}]
     'last_sent':
-      if of_node == 0 then out <- {cleared: [], completed: none, count: 0, error: no_requests, last: none, nodes: ∅, sendable: false}
-      else out <- {cleared: [], completed: none, count: 0, error: none, last: fold(bucket, none, (found, r) -> some(r)), nodes: ∅, sendable: false}
+      if of_node == 0 then out <~ {cleared: [], completed: none, count: 0, error: no_requests, last: none, nodes: ∅, sendable: false}
+      else out <~ {cleared: [], completed: none, count: 0, error: none, last: fold(bucket, none, (found, r) -> some(r)), nodes: ∅, sendable: false}
     'clear_all':
-      out <- {cleared: fold(bucket, [], (acc, r) -> acc ++ [r]), completed: none, count: 0, error: none, last: none, nodes: ∅, sendable: false};
+      out <~ {cleared: fold(bucket, [], (acc, r) -> acc ++ [r]), completed: none, count: 0, error: none, last: none, nodes: ∅, sendable: false};
       let _found' = idx1[q.node] in
       idx0, idx1, idx2, idx3, idx4 :=
         fold(_found' ?? [], idx0, (_acc, _tup) -> _acc - _tup.id),
@@ -94,10 +94,10 @@ for q in queries:
         idx2 - q.node,
         match idx3[{}] with none -> idx3 | some _n -> let _found = idx2[q.node] in if _n == (_found ?? 0) then idx3 - {} else idx3[{} := _n - (_found ?? 0)],
         fold(_found' ?? [], idx4, (_acc, _tup) -> _acc[_tup.deadline -= {|_tup|}])
-    'count_node': out <- {cleared: [], completed: none, count: of_node, error: none, last: none, nodes: ∅, sendable: false}
-    'count': out <- {cleared: [], completed: none, count: idx3[{}] ?? 0, error: none, last: none, nodes: ∅, sendable: false}
-    'can_send_more': out <- {cleared: [], completed: none, count: 0, error: none, last: none, nodes: ∅, sendable: of_node < 5}
-    'timed_out': out <- {cleared: [], completed: none, count: 0, error: none, last: none, nodes: { r.node | r <- set(expired) }, sendable: false}".
+    'count_node': out <~ {cleared: [], completed: none, count: of_node, error: none, last: none, nodes: ∅, sendable: false}
+    'count': out <~ {cleared: [], completed: none, count: idx3[{}] ?? 0, error: none, last: none, nodes: ∅, sendable: false}
+    'can_send_more': out <~ {cleared: [], completed: none, count: 0, error: none, last: none, nodes: ∅, sendable: of_node < 5}
+    'timed_out': out <~ {cleared: [], completed: none, count: 0, error: none, last: none, nodes: { r.node | r <- set(expired) }, sendable: false}".
   Proof. vm_compute. reflexivity. Qed.
 End InFlight.
 
@@ -109,8 +109,8 @@ Module Window.
 for q in queries:
   switch q.op:
     'put': windows := q{key, start, value} :: windows
-    'fetch_all': out <- [p.v | p <- sort([{k: w.start, v: w} | w <- windows, !(w.start < q.from) && w.start < q.until])]
-    'fetch': out <- [p.v | p <- sort([{k: w.start, v: w} | w <- windows, (!(w.start < q.from) && w.start < q.until) && w.key == q.key])]
+    'fetch_all': out <~ [p.v | p <- sort([{k: w.start, v: w} | w <- windows, !(w.start < q.from) && w.start < q.until])]
+    'fetch': out <~ [p.v | p <- sort([{k: w.start, v: w} | w <- windows, (!(w.start < q.from) && w.start < q.until) && w.key == q.key])]
     'expire': windows := [w | w <- windows, !(w.start < q.min_live)]".
   Proof. vm_compute. reflexivity. Qed.
   Example printed_target : print_command ab target =
@@ -118,8 +118,8 @@ for q in queries:
 for q in queries:
   switch q.op:
     'put': idx0 := idx0[q.start := let _in = idx0[q.start] ?? {:} in _in[q.key += {|q{key, start, value}|}]]
-    'fetch_all': out <- [p.v | p <- list({| {k: w.start, v: w} | w <- {| _b' | _d <- values(idx0[q.from .. q.until)), _b <- values(_d), _b' <- _b |} |})]
-    'fetch': out <- [p.v | p <- list({| {k: w.start, v: w} | w <- {| _d' | _d <- values(idx0[q.from .. q.until)), _d' <- _d[q.key] ?? {||} |} |})]
+    'fetch_all': out <~ [p.v | p <- list({| {k: w.start, v: w} | w <- {| _b' | _d <- values(idx0[q.from .. q.until)), _b <- values(_d), _b' <- _b |} |})]
+    'fetch': out <~ [p.v | p <- list({| {k: w.start, v: w} | w <- {| _d' | _d <- values(idx0[q.from .. q.until)), _d' <- _d[q.key] ?? {||} |} |})]
     'expire': idx0 := idx0[q.min_live ..)".
   Proof. vm_compute. reflexivity. Qed.
 End Window.
@@ -135,9 +135,9 @@ for q in queries:
   switch q.op:
     'update': items := q{key, namespace, object} :: [o | o <- items, o.key != q.key]
     'delete': items := [o | o <- items, o.key != q.key]
-    'get': out <- {count: 0, listed: {||}, row: fold([o | o <- items, o.key == q.key], none, (found, o) -> some(o))}
-    'by_namespace': out <- {count: 0, listed: bag(of_namespace), row: none}
-    'count': out <- {count: len(of_namespace), listed: {||}, row: none}".
+    'get': out <~ {count: 0, listed: {||}, row: fold([o | o <- items, o.key == q.key], none, (found, o) -> some(o))}
+    'by_namespace': out <~ {count: 0, listed: bag(of_namespace), row: none}
+    'count': out <~ {count: len(of_namespace), listed: {||}, row: none}".
   Proof. vm_compute. reflexivity. Qed.
   Example printed_target : print_command ab target =
 "let mut items = {idx0 = unique_index(key), idx1 = bag_index(namespace), idx2 = count_index(namespace)} in
@@ -155,9 +155,9 @@ for q in queries:
         idx0 - q.key,
         match _found with none -> idx1 | some _tup -> idx1[_tup.namespace -= {|_tup|}],
         match _found with none -> idx2 | some _r -> idx2[_r.namespace -= 1]
-    'get': out <- {count: 0, listed: {||}, row: idx0[q.key]}
-    'by_namespace': out <- {count: 0, listed: idx1[q.namespace] ?? {||}, row: none}
-    'count': out <- {count: idx2[q.namespace] ?? 0, listed: {||}, row: none}".
+    'get': out <~ {count: 0, listed: {||}, row: idx0[q.key]}
+    'by_namespace': out <~ {count: 0, listed: idx1[q.namespace] ?? {||}, row: none}
+    'count': out <~ {count: idx2[q.namespace] ?? 0, listed: {||}, row: none}".
   Proof. vm_compute. reflexivity. Qed.
 End Informer.
 
@@ -172,12 +172,12 @@ for q in queries:
     'add':
       providers := q{alias, id, name} :: providers
       otherwise
-        if alias_taken then out <- {error: some('A Required Action Provider with given alias already exists.'), row: none}
-        else out <- {error: some('Duplicate resource error'), row: none}
+        if alias_taken then out <~ {error: some('A Required Action Provider with given alias already exists.'), row: none}
+        else out <~ {error: some('Duplicate resource error'), row: none}
     'rename': providers := [if p.id == q.id then renamed(p) else p | p <- providers]
     'remove': providers := [p | p <- providers, p.id != q.id]
-    'by_id': out <- {error: none, row: fold([p | p <- providers, p.id == q.id], none, (found, p) -> some(p))}
-    'by_alias': out <- {error: none, row: fold([p | p <- providers, p.alias == q.alias], none, (found, p) -> some(p))}".
+    'by_id': out <~ {error: none, row: fold([p | p <- providers, p.id == q.id], none, (found, p) -> some(p))}
+    'by_alias': out <~ {error: none, row: fold([p | p <- providers, p.alias == q.alias], none, (found, p) -> some(p))}".
   Proof. vm_compute. reflexivity. Qed.
   Example printed_target : print_command ab target =
 "let mut providers = {idx0 = unique_index(id), idx1 = unique_index(alias)} in
@@ -189,8 +189,8 @@ for q in queries:
           idx0[q.id := q{alias, id, name}],
           idx1[q.alias := q{alias, id, name}]
       else
-        if alias_taken then out <- {error: some('A Required Action Provider with given alias already exists.'), row: none}
-        else out <- {error: some('Duplicate resource error'), row: none}
+        if alias_taken then out <~ {error: some('A Required Action Provider with given alias already exists.'), row: none}
+        else out <~ {error: some('Duplicate resource error'), row: none}
     'rename':
       if {| _pk_scan | p <- bag(idx0[q.id]), _pk_scan <- bag(idx1[q.alias]), _pk_scan.id != q.id |} == {||} then
         let _found = idx0[q.id] in
@@ -201,8 +201,8 @@ for q in queries:
       idx0, idx1 :=
         idx0 - q.id,
         match idx0[q.id] with none -> idx1 | some _r -> idx1 - _r.alias
-    'by_id': out <- {error: none, row: idx0[q.id]}
-    'by_alias': out <- {error: none, row: idx1[q.alias]}".
+    'by_id': out <~ {error: none, row: idx0[q.id]}
+    'by_alias': out <~ {error: none, row: idx1[q.alias]}".
   Proof. vm_compute. reflexivity. Qed.
 End Provider.
 
@@ -218,15 +218,15 @@ for q in queries:
   switch q.op:
     'create':
       areas := q{floor, id, name} :: areas
-      otherwise if name_taken then out <- {error: some(name_in_use), ids: ∅, row: none}
+      otherwise if name_taken then out <~ {error: some(name_in_use), ids: ∅, row: none}
     'delete': areas := [a | a <- areas, a.id != q.id]
     'update':
       areas := [if a.id == q.id then renamed(a) else a | a <- areas]
-      otherwise out <- {error: some(name_in_use), ids: ∅, row: none}
+      otherwise out <~ {error: some(name_in_use), ids: ∅, row: none}
     'floor_removed': areas := [if a.floor == q.floor then {floor: none, id: a.id, name: a.name} else a | a <- areas]
-    'by_id': out <- {error: none, ids: ∅, row: fold([a | a <- areas, a.id == q.id], none, (found, a) -> some(a))}
-    'by_name': out <- {error: none, ids: ∅, row: fold([a | a <- areas, a.name == q.name], none, (found, a) -> some(a))}
-    'by_floor': out <- {error: none, ids: set([a.id | a <- areas, a.floor == q.floor]), row: none}".
+    'by_id': out <~ {error: none, ids: ∅, row: fold([a | a <- areas, a.id == q.id], none, (found, a) -> some(a))}
+    'by_name': out <~ {error: none, ids: ∅, row: fold([a | a <- areas, a.name == q.name], none, (found, a) -> some(a))}
+    'by_floor': out <~ {error: none, ids: set([a.id | a <- areas, a.floor == q.floor]), row: none}".
   Proof. vm_compute. reflexivity. Qed.
   Example printed_target : print_command ab target =
 "let mut areas = {idx0 = unique_index(id), idx1 = unique_index(name), idx2 = bag_index(floor)} in
@@ -238,7 +238,7 @@ for q in queries:
           idx0[q.id := q{floor, id, name}],
           idx1[q.name := q{floor, id, name}],
           idx2[q.floor += {|q{floor, id, name}|}]
-      else if name_taken then out <- {error: some(name_in_use), ids: ∅, row: none}
+      else if name_taken then out <~ {error: some(name_in_use), ids: ∅, row: none}
     'delete':
       let _found = idx0[q.id] in
       idx0, idx1, idx2 :=
@@ -252,16 +252,16 @@ for q in queries:
           match _found with none -> idx0 | some _r -> idx0[_r.id := renamed(_r)],
           match _found with none -> idx1 | some _r -> (idx1 - _r.name)[q.name := renamed(_r)],
           match _found with none -> idx2 | some _tup -> idx2[_tup.floor -= {|_tup|}][q.floor += {|renamed(_tup)|}]
-      else out <- {error: some(name_in_use), ids: ∅, row: none}
+      else out <~ {error: some(name_in_use), ids: ∅, row: none}
     'floor_removed':
       let _found = idx2[q.floor] in
       idx0, idx1, idx2 :=
         fold(list(_found ?? {||}), idx0, (_acc, _tup) -> _acc[_tup.id := cleared(_tup)]),
         fold(list(_found ?? {||}), idx1, (_acc, _tup) -> _acc[_tup.name := cleared(_tup)]),
         fold(list(_found ?? {||}), idx2, (_acc, _tup) -> _acc[_tup.floor -= {|_tup|}][none += {|cleared(_tup)|}])
-    'by_id': out <- {error: none, ids: ∅, row: idx0[q.id]}
-    'by_name': out <- {error: none, ids: ∅, row: idx1[q.name]}
-    'by_floor': out <- {error: none, ids: { a.id | a <- set(idx2[q.floor] ?? {||}) }, row: none}".
+    'by_id': out <~ {error: none, ids: ∅, row: idx0[q.id]}
+    'by_name': out <~ {error: none, ids: ∅, row: idx1[q.name]}
+    'by_floor': out <~ {error: none, ids: { a.id | a <- set(idx2[q.floor] ?? {||}) }, row: none}".
   Proof. vm_compute. reflexivity. Qed.
 End Area.
 
@@ -273,21 +273,21 @@ Module Delaying.
 for q in queries:
   switch q.op:
     'add_after':
-      if q.delay < 1 then out <- {next: least([w.ready_at | w <- waiting]), ready: [r]}
+      if q.delay < 1 then out <~ {next: least([w.ready_at | w <- waiting]), ready: [r]}
       else
         waiting := [if w.data == q.data then sooner(w) else w | w <- waiting];
         waiting := r :: waiting
     'tick':
       let ready = [p.v | p <- sort([{k: w.ready_at, v: w} | w <- waiting, w.ready_at < q.now + 1])] in
       waiting := [w | w <- waiting, !(w.ready_at < q.now + 1)];
-      out <- {next: least([w.ready_at | w <- waiting]), ready: ready}".
+      out <~ {next: least([w.ready_at | w <- waiting]), ready: ready}".
   Proof. vm_compute. reflexivity. Qed.
   Example printed_target : print_command ab target =
 "let mut waiting = {idx0 = unique_index(data), idx1 = range_index(ready_at)} in
 for q in queries:
   switch q.op:
     'add_after':
-      if q.delay < 1 then out <- {next: minkey(idx1), ready: [r]}
+      if q.delay < 1 then out <~ {next: minkey(idx1), ready: [r]}
       else
         let _found = idx0[q.data] in
         idx0, idx1 :=
@@ -302,7 +302,7 @@ for q in queries:
       idx0, idx1 :=
         fold(list(ready_rows), idx0, (_acc, _tup) -> _acc - _tup.data),
         idx1[q.now + 1 ..);
-      out <- {next: minkey(idx1), ready: ready}".
+      out <~ {next: minkey(idx1), ready: ready}".
   Proof. vm_compute. reflexivity. Qed.
 End Delaying.
 
@@ -320,7 +320,7 @@ for q in queries:
     'near':
       let near = bag([m | m <- markers, !(80^2 < dist(m))]) in
       let d = min(set({| dist(m) | m <- near |})) in
-      out <- {| m | m <- near, some(dist(m)) == d |}".
+      out <~ {| m | m <- near, some(dist(m)) == d |}".
   Proof. vm_compute. reflexivity. Qed.
   Example printed_target : print_command ab target =
 "let mut markers = {idx0 = unique_index(id), idx1 = grid_index(x, y, 160)} in
@@ -343,7 +343,7 @@ for q in queries:
     'near':
       let near = let _gx = (q.x - 80) / 160 in let _gy = (q.y - 80) / 160 in {| m | m <- {| _c' | _c <- cells, _c' <- idx1[_c] ?? {||} |}, !(80^2 < dist(m)) |} in
       let d = min(set({| dist(m) | m <- near |})) in
-      out <- {| m | m <- near, some(dist(m)) == d |}".
+      out <~ {| m | m <- near, some(dist(m)) == d |}".
   Proof. vm_compute. reflexivity. Qed.
 End Marker.
 
@@ -357,7 +357,7 @@ for q in queries:
   switch q.op:
     'save': entries := q{id, title} :: [e | e <- entries, e.id != q.id]
     'remove': entries := [e | e <- entries, e.id != q.id]
-    'search': out <- set([e | e <- entries, similar(e.title, q.qtext)])".
+    'search': out <~ set([e | e <- entries, similar(e.title, q.qtext)])".
   Proof. vm_compute. reflexivity. Qed.
   Example printed_target : print_command ab target =
 "let mut entries = {idx0 = unique_index(id), idx1 = tri_index(title, id, ' ')} in
@@ -371,7 +371,7 @@ for q in queries:
       idx0, idx1 :=
         idx0 - q.id,
         untitled
-    'search': out <- let _qs = set(trigrams(pad(q.qtext))) in { e | _e <- set(values(shared(_qs, idx1))), !(_e.n * 10 < 3 * size(_qs)), e <- idx0[_e.k], similar(e.title, q.qtext) }".
+    'search': out <~ let _qs = set(trigrams(pad(q.qtext))) in { e | _e <- set(values(shared(_qs, idx1))), !(_e.n * 10 < 3 * size(_qs)), e <- idx0[_e.k], similar(e.title, q.qtext) }".
   Proof. vm_compute. reflexivity. Qed.
 End Fuzzy.
 
@@ -387,8 +387,8 @@ for q in queries:
   switch q.op:
     'add': users := q{id, name} :: users
     'remove': users := [u | u <- users, u.id != q.id]
-    'find': out <- {row: match fold([u | u <- users, u.id == q.token], none, (found, u) -> some(u)) with none -> first_named | some u -> some(u), suggested: ∅}
-    'suggest': out <- {row: none, suggested: set([u | u <- users, contains(u.name, q.token)])}".
+    'find': out <~ {row: match fold([u | u <- users, u.id == q.token], none, (found, u) -> some(u)) with none -> first_named | some u -> some(u), suggested: ∅}
+    'suggest': out <~ {row: none, suggested: set([u | u <- users, contains(u.name, q.token)])}".
   Proof. vm_compute. reflexivity. Qed.
   Example printed_target : print_command ab target =
 "let mut users = {idx0 = unique_index(id), idx1 = tri_index(name, id, ''), idx2 = bag_index(name)} in
@@ -406,8 +406,8 @@ for q in queries:
         idx0 - q.id,
         match _found with none -> idx1 | some _r -> fold(words('', _r.name), idx1, (_wacc, _w) -> fold(trigrams(pad(_w)), _wacc, (_gacc, _g) -> _gacc[_g -= {_r.id}])),
         match _found with none -> idx2 | some _tup -> idx2[_tup.name -= {|_tup|}]
-    'find': out <- {row: match idx0[q.token] with none -> first_named | some u -> some(u), suggested: ∅}
-    'suggest': out <- {row: none, suggested: if 0 < size(set(trigrams(q.token))) && words('', q.token) == [q.token] then (let _qs = set(trigrams(q.token)) in { u | _e <- set(values(shared(_qs, idx1))), !(_e.n * 1 < 1 * size(_qs)), u <- idx0[_e.k], contains(u.name, q.token) }) else set({| u | u <- values(idx0), contains(u.name, q.token) |})}".
+    'find': out <~ {row: match idx0[q.token] with none -> first_named | some u -> some(u), suggested: ∅}
+    'suggest': out <~ {row: none, suggested: if 0 < size(set(trigrams(q.token))) && words('', q.token) == [q.token] then (let _qs = set(trigrams(q.token)) in { u | _e <- set(values(shared(_qs, idx1))), !(_e.n * 1 < 1 * size(_qs)), u <- idx0[_e.k], contains(u.name, q.token) }) else set({| u | u <- values(idx0), contains(u.name, q.token) |})}".
   Proof. vm_compute. reflexivity. Qed.
 End User.
 
@@ -434,7 +434,7 @@ for q in queries:
     'move_device': devices := [if d.id == q.device then {area_id: q.area_id, id: d.id} else d | d <- devices]
     'create':
       entities := q{area_id, config_entry_id, device_id, domain, entity_id, platform, unique_id} :: entities
-      otherwise out <- match registered with none -> {error: some(if taken then 'Entity with this ID is already registered' else if entry_missing then 'Can't link entity to unknown config entry ' ++ (q.config_entry_id ?? '') else 'Device ' ++ (q.device_id ?? '') ++ ' does not exist'), id: none, ids: ∅, row: none} | some _id -> {error: none, id: some(_id), ids: ∅, row: none}
+      otherwise out <~ match registered with none -> {error: some(if taken then 'Entity with this ID is already registered' else if entry_missing then 'Can't link entity to unknown config entry ' ++ (q.config_entry_id ?? '') else 'Device ' ++ (q.device_id ?? '') ++ ' does not exist'), id: none, ids: ∅, row: none} | some _id -> {error: none, id: some(_id), ids: ∅, row: none}
     'update': entities := [if e.entity_id == q.entity_id then moved(e) else e | e <- entities]
     'remove': entities := [e | e <- entities, e.entity_id != q.entity_id]
     'area_removed':
@@ -444,12 +444,12 @@ for q in queries:
       entities := [e | e <- entities, !(e.device_id == some(q.device) && e.config_entry_id == q.config_entry_id)];
       entities := [if e.device_id == some(q.device) then unplugged(e) else e | e <- entities];
       devices := [d | d <- devices, d.id != q.device]
-    'by_entity_id': out <- {error: none, id: none, ids: ∅, row: fold([e | e <- entities, e.entity_id == q.entity_id], none, (found, e) -> some(e))}
-    'by_triple': out <- {error: none, id: fold([e | e <- entities, e.domain == q.domain && e.platform == q.platform && e.unique_id == q.unique_id], none, (found, e) -> some(e.entity_id)), ids: ∅, row: none}
-    'by_config_entry': out <- {error: none, id: none, ids: set([e.entity_id | e <- entities, e.config_entry_id == q.config_entry_id]), row: none}
-    'by_device': out <- {error: none, id: none, ids: set([e.entity_id | e <- entities, e.device_id == q.device_id]), row: none}
-    'by_area': out <- {error: none, id: none, ids: set([e.entity_id | e <- entities, e.area_id == q.area_id]), row: none}
-    'target_area': out <- {error: none, id: none, ids: set([e.entity_id | e <- entities, e.area_id == q.area_id]) ∪ set([e.entity_id | d <- devices, e <- entities, d.area_id == q.area_id, e.device_id == some(d.id), e.area_id == none]), row: none}".
+    'by_entity_id': out <~ {error: none, id: none, ids: ∅, row: fold([e | e <- entities, e.entity_id == q.entity_id], none, (found, e) -> some(e))}
+    'by_triple': out <~ {error: none, id: fold([e | e <- entities, e.domain == q.domain && e.platform == q.platform && e.unique_id == q.unique_id], none, (found, e) -> some(e.entity_id)), ids: ∅, row: none}
+    'by_config_entry': out <~ {error: none, id: none, ids: set([e.entity_id | e <- entities, e.config_entry_id == q.config_entry_id]), row: none}
+    'by_device': out <~ {error: none, id: none, ids: set([e.entity_id | e <- entities, e.device_id == q.device_id]), row: none}
+    'by_area': out <~ {error: none, id: none, ids: set([e.entity_id | e <- entities, e.area_id == q.area_id]), row: none}
+    'target_area': out <~ {error: none, id: none, ids: set([e.entity_id | e <- entities, e.area_id == q.area_id]) ∪ set([e.entity_id | d <- devices, e <- entities, d.area_id == q.area_id, e.device_id == some(d.id), e.area_id == none]), row: none}".
   Proof. vm_compute. reflexivity. Qed.
   Example printed_target : print_command ab target =
 "let mut config_entries = {idx0 = unique_index(id)} in
@@ -485,7 +485,7 @@ for q in queries:
           en2[q.config_entry_id += {|q{area_id, config_entry_id, device_id, domain, entity_id, platform, unique_id}|}],
           en3[q.device_id += {|q{area_id, config_entry_id, device_id, domain, entity_id, platform, unique_id}|}],
           en4[q.area_id += {|q{area_id, config_entry_id, device_id, domain, entity_id, platform, unique_id}|}]
-      else out <- match registered with none -> {error: some(if taken then 'Entity with this ID is already registered' else if entry_missing then 'Can't link entity to unknown config entry ' ++ (q.config_entry_id ?? '') else 'Device ' ++ (q.device_id ?? '') ++ ' does not exist'), id: none, ids: ∅, row: none} | some _id -> {error: none, id: some(_id), ids: ∅, row: none}
+      else out <~ match registered with none -> {error: some(if taken then 'Entity with this ID is already registered' else if entry_missing then 'Can't link entity to unknown config entry ' ++ (q.config_entry_id ?? '') else 'Device ' ++ (q.device_id ?? '') ++ ' does not exist'), id: none, ids: ∅, row: none} | some _id -> {error: none, id: some(_id), ids: ∅, row: none}
     'update':
       let _found = en0[q.entity_id] in
       en0, en1, en2, en3, en4 :=
@@ -533,11 +533,11 @@ for q in queries:
         dv0, dv1 :=
           dv0 - q.device,
           match dv0[q.device] with none -> dv1 | some _tup -> dv1[_tup.area_id -= {|_tup|}]
-    'by_entity_id': out <- {error: none, id: none, ids: ∅, row: en0[q.entity_id]}
-    'by_triple': out <- {error: none, id: registered, ids: ∅, row: none}
-    'by_config_entry': out <- {error: none, id: none, ids: { e.entity_id | e <- set(en2[q.config_entry_id] ?? {||}) }, row: none}
-    'by_device': out <- {error: none, id: none, ids: { e.entity_id | e <- set(en3[q.device_id] ?? {||}) }, row: none}
-    'by_area': out <- {error: none, id: none, ids: { e.entity_id | e <- set(en4[q.area_id] ?? {||}) }, row: none}
-    'target_area': out <- {error: none, id: none, ids: { e.entity_id | e <- set(en4[q.area_id] ?? {||}) } ∪ { e.entity_id | d <- set(dv1[q.area_id] ?? {||}), e <- set(en3[some(d.id)] ?? {||}), e.area_id == none }, row: none}".
+    'by_entity_id': out <~ {error: none, id: none, ids: ∅, row: en0[q.entity_id]}
+    'by_triple': out <~ {error: none, id: registered, ids: ∅, row: none}
+    'by_config_entry': out <~ {error: none, id: none, ids: { e.entity_id | e <- set(en2[q.config_entry_id] ?? {||}) }, row: none}
+    'by_device': out <~ {error: none, id: none, ids: { e.entity_id | e <- set(en3[q.device_id] ?? {||}) }, row: none}
+    'by_area': out <~ {error: none, id: none, ids: { e.entity_id | e <- set(en4[q.area_id] ?? {||}) }, row: none}
+    'target_area': out <~ {error: none, id: none, ids: { e.entity_id | e <- set(en4[q.area_id] ?? {||}) } ∪ { e.entity_id | d <- set(dv1[q.area_id] ?? {||}), e <- set(en3[some(d.id)] ?? {||}), e.area_id == none }, row: none}".
   Proof. vm_compute. reflexivity. Qed.
 End Entity.

@@ -72,12 +72,12 @@ Definition duplicate := EUnop OSome (EAtom (AString "Duplicate resource error"))
      switch q.op:
        'add':
          providers := q{alias, id, name} :: providers
-         otherwise if alias_taken then out <- {error: some('A Required Action Provider with given alias already exists.')}
-                   else out <- {error: some('Duplicate resource error')}
+         otherwise if alias_taken then out <~ {error: some('A Required Action Provider with given alias already exists.')}
+                   else out <~ {error: some('Duplicate resource error')}
        'rename':   providers := [if p.id == q.id then {alias: q.alias, id: p.id, name: p.name} else p | p <- providers]
        'remove':   providers := [p | p <- providers, p.id != q.id]
-       'by_id':    out <- {row: fold([p | p <- providers, p.id == q.id], none, (found, p) -> some(p))}
-       'by_alias': out <- {row: fold([p | p <- providers, p.alias == q.alias], none, (found, p) -> some(p))}
+       'by_id':    out <~ {row: fold([p | p <- providers, p.id == q.id], none, (found, p) -> some(p))}
+       'by_alias': out <~ {row: fold([p | p <- providers, p.alias == q.alias], none, (found, p) -> some(p))}
    where alias_taken = match fold([p | p <- providers, p.alias == q.alias], none, (found, p) -> some(p)) with
                        none -> false | some _ -> true *)
 Definition source : scommand :=
@@ -151,8 +151,8 @@ Definition shared_write (s : expr) (i0 i1 : expr) := CAssign "providers" (shared
        'add':
          if bag(idx0[q.id]) == {||} && bag(idx1[q.alias]) == {||} then
            let r = q{alias, id, name} in idx0, idx1 := idx0[r.id := r], idx1[r.alias := r]
-         else if alias_taken then out <- {error: some('A Required Action Provider with given alias already exists.')}
-         else out <- {error: some('Duplicate resource error')}
+         else if alias_taken then out <~ {error: some('A Required Action Provider with given alias already exists.')}
+         else out <~ {error: some('Duplicate resource error')}
        'rename':
          if {| s | p <- bag(idx0[q.id]), s <- bag(idx1[q.alias]), s.id != q.id |} == {||} then
            let found = idx0[q.id] in
@@ -160,8 +160,8 @@ Definition shared_write (s : expr) (i0 i1 : expr) := CAssign "providers" (shared
              match found with none -> idx0 | some p -> idx0[p.id := renamed(p)],
              match found with none -> idx1 | some p -> (idx1 - p.alias)[q.alias := renamed(p)]
        'remove':   idx0, idx1 := idx0 - q.id, match idx0[q.id] with none -> idx1 | some p -> idx1 - p.alias
-       'by_id':    out <- {row: idx0[q.id]}
-       'by_alias': out <- {row: idx1[q.alias]}
+       'by_id':    out <~ {row: idx0[q.id]}
+       'by_alias': out <~ {row: idx1[q.alias]}
    where renamed(p) = {alias: q.alias, id: p.id, name: p.name},
          alias_taken = match idx1[q.alias] with none -> false | some _ -> true *)
 Definition target : command :=

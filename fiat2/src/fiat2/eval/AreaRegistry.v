@@ -78,15 +78,15 @@ Definition name_taken (holder : expr) := EOptMatch holder (EAtom (ABool false)) 
      switch q.op:
        'create':
          areas := q{floor, id, name} :: areas
-         otherwise if name_taken then out <- {error: some(name_in_use)}
+         otherwise if name_taken then out <~ {error: some(name_in_use)}
        'delete':        areas := [a | a <- areas, a.id != q.id]
        'update':
          areas := [if a.id == q.id then {floor: q.floor, id: a.id, name: q.name} else a | a <- areas]
-         otherwise out <- {error: some(name_in_use)}
+         otherwise out <~ {error: some(name_in_use)}
        'floor_removed': areas := [if a.floor == q.floor then {floor: none, id: a.id, name: a.name} else a | a <- areas]
-       'by_id':         out <- {row: fold([a | a <- areas, a.id == q.id], none, (found, a) -> some(a))}
-       'by_name':       out <- {row: fold([a | a <- areas, a.name == q.name], none, (found, a) -> some(a))}
-       'by_floor':      out <- {ids: set([a.id | a <- areas, a.floor == q.floor])}
+       'by_id':         out <~ {row: fold([a | a <- areas, a.id == q.id], none, (found, a) -> some(a))}
+       'by_name':       out <~ {row: fold([a | a <- areas, a.name == q.name], none, (found, a) -> some(a))}
+       'by_floor':      out <~ {ids: set([a.id | a <- areas, a.floor == q.floor])}
    where holder = fold([a | a <- areas, a.name == q.name], none, (found, a) -> some(a)),
          name_taken = match holder with none -> false | some _ -> true,
          name_in_use = 'The name ' ++ q.name ++ ' (' ++ (match holder with none -> '' | some a -> a.name) ++ ') is already in use' *)
@@ -182,7 +182,7 @@ Definition shared_write (s : expr) (i0 i1 i2 : expr) := CAssign "areas" (shared_
          if bag(idx0[q.id]) == {||} && bag(idx1[q.name]) == {||} then
            let r = q{floor, id, name} in
            idx0, idx1, idx2 := idx0[r.id := r], idx1[r.name := r], idx2[r.floor += {|r|}]
-         else if name_taken then out <- {error: some(name_in_use)}
+         else if name_taken then out <~ {error: some(name_in_use)}
        'delete':
          let found = idx0[q.id] in
          idx0, idx1, idx2 :=
@@ -196,16 +196,16 @@ Definition shared_write (s : expr) (i0 i1 i2 : expr) := CAssign "areas" (shared_
              match found with none -> idx0 | some a -> idx0[a.id := renamed(a)],
              match found with none -> idx1 | some a -> (idx1 - a.name)[q.name := renamed(a)],
              match found with none -> idx2 | some a -> idx2[a.floor -= {|a|}][q.floor += {|renamed(a)|}]
-         else out <- {error: some(name_in_use)}
+         else out <~ {error: some(name_in_use)}
        'floor_removed':
          let found = idx2[q.floor] in
          idx0, idx1, idx2 :=
            fold(list(found ?? {||}), idx0, (d, a) -> d[a.id := cleared(a)]),
            fold(list(found ?? {||}), idx1, (d, a) -> d[a.name := cleared(a)]),
            fold(list(found ?? {||}), idx2, (d, a) -> d[a.floor -= {|a|}][none += {|cleared(a)|}])
-       'by_id':    out <- {row: idx0[q.id]}
-       'by_name':  out <- {row: idx1[q.name]}
-       'by_floor': out <- {ids: { a.id | a <- set(idx2[q.floor] ?? {||}) }}
+       'by_id':    out <~ {row: idx0[q.id]}
+       'by_name':  out <~ {row: idx1[q.name]}
+       'by_floor': out <~ {ids: { a.id | a <- set(idx2[q.floor] ?? {||}) }}
    where renamed(a) = {floor: q.floor, id: a.id, name: q.name}, cleared(a) = {floor: none, id: a.id, name: a.name},
          on_floor = list(idx2[q.floor] ?? {||}), name_taken and name_in_use = as in the source, with holder = idx1[q.name] *)
 Definition target : command :=

@@ -59,9 +59,9 @@ Definition emit (e : expr) := SAssign "out" (EBinop OCons e (ELoc "out")) SSkip.
    for q in queries:
      switch q.op:
        'put':       windows := q{key, start, value} :: windows
-       'fetch_all': out <- [p.v | p <- sort([{k: w.start, v: w} | w <- windows, !(w.start < q.from) && w.start < q.until])]
+       'fetch_all': out <~ [p.v | p <- sort([{k: w.start, v: w} | w <- windows, !(w.start < q.from) && w.start < q.until])]
        'fetch':
-         out <- [p.v | p <- sort([{k: w.start, v: w} | w <- windows, (!(w.start < q.from) && w.start < q.until) && w.key == q.key])]
+         out <~ [p.v | p <- sort([{k: w.start, v: w} | w <- windows, (!(w.start < q.from) && w.start < q.until) && w.key == q.key])]
        'expire':    windows := [w | w <- windows, !(w.start < q.min_live)] *)
 Definition source : scommand :=
   SLetConstrained "windows" row_ty nil
@@ -104,8 +104,8 @@ Definition sorted_t (b : expr) :=
    for q in queries:
      switch q.op:
        'put':       let r = q{key, start, value} in idx0 := idx0[r.start := (idx0[r.start] ?? {})[r.key += {|r|}]]
-       'fetch_all': out <- [p.v | p <- list({| {k: w.start, v: w} | w <- in_range |})]
-       'fetch':     out <- [p.v | p <- list({| {k: w.start, v: w} | w <- key_in_range |})]
+       'fetch_all': out <~ [p.v | p <- list({| {k: w.start, v: w} | w <- in_range |})]
+       'fetch':     out <~ [p.v | p <- list({| {k: w.start, v: w} | w <- key_in_range |})]
        'expire':    idx0 := idx0[q.min_live ..)
    where in_range = {| r | d <- values(idx0[q.from .. q.until)), b <- values(d), r <- b |},
          key_in_range = {| r | d <- values(idx0[q.from .. q.until)), r <- d[q.key] ?? {||} |} *)

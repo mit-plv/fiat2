@@ -103,21 +103,21 @@ Definition complete (o : expr) :=
        'complete_next':      complete(fold(of_node, none, (found, r) -> some(found ?? r)))
        'complete_last_sent': complete(fold(of_node, none, (found, r) -> some(r)))
        'last_sent':
-         if len(of_node) == 0 then out <- {error: no_requests}
-         else out <- {last: fold(of_node, none, (found, r) -> some(r))}
+         if len(of_node) == 0 then out <~ {error: no_requests}
+         else out <~ {last: fold(of_node, none, (found, r) -> some(r))}
        'clear_all':
-         out <- {cleared: fold(of_node, [], (acc, r) -> acc ++ [r])};
+         out <~ {cleared: fold(of_node, [], (acc, r) -> acc ++ [r])};
          requests := [r | r <- requests, r.node != q.node]
-       'count_node':         out <- {count: len(of_node)}
-       'count':              out <- {count: len(requests)}
-       'can_send_more':      out <- {sendable: len(of_node) < 5}
-       'timed_out':          out <- {nodes: set([r.node | r <- requests, r.deadline < q.now])}
+       'count_node':         out <~ {count: len(of_node)}
+       'count':              out <~ {count: len(requests)}
+       'can_send_more':      out <~ {sendable: len(of_node) < 5}
+       'timed_out':          out <~ {nodes: set([r.node | r <- requests, r.deadline < q.now])}
    where sent = {deadline: q.now + q.timeout, id: q.id, node: q.node},
          of_node = [r | r <- requests, r.node == q.node],
          no_requests = some('There are no in-flight requests for node ' ++ q.node),
-         complete(e) = if len(of_node) == 0 then out <- {error: no_requests}
+         complete(e) = if len(of_node) == 0 then out <~ {error: no_requests}
                        else for o in list(e):
-                              out <- {completed: some(o)};
+                              out <~ {completed: some(o)};
                               requests := [r | r <- requests, r.id != o.id] *)
 Definition source : scommand :=
   SLetConstrained "requests" row_ty [("_r", unique_cond "requests" ["id"] row_ty)]
@@ -208,22 +208,22 @@ Definition complete_t (o : expr) :=
        'complete_next':      complete(fold(bucket, none, (found, r) -> some(found ?? r)))
        'complete_last_sent': complete(fold(bucket, none, (found, r) -> some(r)))
        'last_sent':
-         if of_node == 0 then out <- {error: no_requests}
-         else out <- {last: fold(bucket, none, (found, r) -> some(r))}
+         if of_node == 0 then out <~ {error: no_requests}
+         else out <~ {last: fold(bucket, none, (found, r) -> some(r))}
        'clear_all':
-         out <- {cleared: fold(bucket, [], (acc, r) -> acc ++ [r])};
+         out <~ {cleared: fold(bucket, [], (acc, r) -> acc ++ [r])};
          let found = idx1[q.node] in
          idx0, idx1, idx2, idx3, idx4 :=
            fold(found ?? [], idx0, (d, r) -> d - r.id), idx1 - q.node, idx2 - q.node, idx3[{} -= of_node],
            fold(found ?? [], idx4, (d, r) -> d[r.deadline -= {|r|}])
-       'count_node':         out <- {count: of_node}
-       'count':              out <- {count: idx3[{}] ?? 0}
-       'can_send_more':      out <- {sendable: of_node < 5}
-       'timed_out':          out <- {nodes: { r.node | r <- set({| r | b <- values(idx4[.. q.now)), r <- b |}) }}
+       'count_node':         out <~ {count: of_node}
+       'count':              out <~ {count: idx3[{}] ?? 0}
+       'can_send_more':      out <~ {sendable: of_node < 5}
+       'timed_out':          out <~ {nodes: { r.node | r <- set({| r | b <- values(idx4[.. q.now)), r <- b |}) }}
    where sent is as in the source, bucket = idx1[q.node] ?? [], of_node = idx2[q.node] ?? 0, no_requests is as in the source,
-         complete(e) = if of_node == 0 then out <- {error: no_requests}
+         complete(e) = if of_node == 0 then out <~ {error: no_requests}
                        else for o in list(e):
-                              out <- {completed: some(o)};
+                              out <~ {completed: some(o)};
                               let found = idx0[o.id] in
                               idx0, idx1, idx2, idx3, idx4 :=
                                 idx0 - o.id,
