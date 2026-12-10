@@ -14,6 +14,16 @@ let read_heavy = { suggest = 70; find = 25; add = 4; remove = 1 }
 (* Accounts being created and deleted, as from a directory sync *)
 let write_heavy = { suggest = 30; find = 10; add = 40; remove = 20 }
 
+(* The mix at read share r (see Ratio): reads suggest, find; writes add, remove *)
+let at_read_share r =
+  match
+    Ratio.weights r
+      ~reads:[ (read_heavy.suggest, write_heavy.suggest); (read_heavy.find, write_heavy.find) ]
+      ~writes:[ (read_heavy.add, write_heavy.add); (read_heavy.remove, write_heavy.remove) ]
+  with
+  | [ suggest; find ], [ add; remove ] -> { suggest; find; add; remove }
+  | _ -> assert false
+
 type params = {
   seed : int;
   n : int;

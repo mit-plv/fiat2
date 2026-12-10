@@ -14,6 +14,16 @@ let read_heavy = { add = 50; tick = 50 }
 (* A burst of failures being retried *)
 let write_heavy = { add = 90; tick = 10 }
 
+(* The mix at read share r (see Ratio): reads tick; writes add *)
+let at_read_share r =
+  match
+    Ratio.weights r
+      ~reads:[ (read_heavy.tick, write_heavy.tick) ]
+      ~writes:[ (read_heavy.add, write_heavy.add) ]
+  with
+  | [ tick ], [ add ] -> { add; tick }
+  | _ -> assert false
+
 type params = {
   seed : int;
   n : int;

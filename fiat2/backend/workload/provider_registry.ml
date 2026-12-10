@@ -11,6 +11,21 @@ type mix = { by_id : int; by_alias : int; add : int; rename : int; remove : int 
 let read_heavy = { by_id = 45; by_alias = 45; add = 4; rename = 2; remove = 4 }
 let write_heavy = { by_id = 20; by_alias = 20; add = 25; rename = 10; remove = 25 }
 
+(* The mix at read share r (see Ratio): reads by_id, by_alias; writes add, rename, remove *)
+let at_read_share r =
+  match
+    Ratio.weights r
+      ~reads:[ (read_heavy.by_id, write_heavy.by_id); (read_heavy.by_alias, write_heavy.by_alias) ]
+      ~writes:
+        [
+          (read_heavy.add, write_heavy.add);
+          (read_heavy.rename, write_heavy.rename);
+          (read_heavy.remove, write_heavy.remove);
+        ]
+  with
+  | [ by_id; by_alias ], [ add; rename; remove ] -> { by_id; by_alias; add; rename; remove }
+  | _ -> assert false
+
 type params = {
   seed : int;
   n : int;

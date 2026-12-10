@@ -16,13 +16,29 @@ let read_heavy = { get = 50; by_namespace = 15; count = 15; update = 15; delete 
 (* Churn, as when jobs start and finish: adds about as many as deletes *)
 let write_heavy = { get = 15; by_namespace = 5; count = 5; update = 60; delete = 20 }
 
+(* The mix at read share r (see Ratio): reads get, by_namespace, count; writes update, delete *)
+let at_read_share r =
+  match
+    Ratio.weights r
+      ~reads:
+        [
+          (read_heavy.get, write_heavy.get);
+          (read_heavy.by_namespace, write_heavy.by_namespace);
+          (read_heavy.count, write_heavy.count);
+        ]
+      ~writes:[ (read_heavy.update, write_heavy.update); (read_heavy.delete, write_heavy.delete) ]
+  with
+  | [ get; by_namespace; count ], [ update; delete ] -> { get; by_namespace; count; update; delete }
+  | _ -> assert false
+
 type params = {
   seed : int;
   n : int;
   m : int;
   mix : mix;
   per_ns : int;  (** the average number of objects in a namespace *)
-  miss : float;  (** the fraction of operations naming an absent key or namespace, and of adds reusing old keys *)
+  miss : float;
+      (** the fraction of operations naming an absent key or namespace, and of adds reusing old keys *)
   moves : float;  (** the fraction of updates moving an object to another namespace *)
 }
 

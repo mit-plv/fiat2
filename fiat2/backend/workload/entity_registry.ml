@@ -69,6 +69,63 @@ let write_heavy =
     remove_config_entry = 3;
   }
 
+(* The mix at read share r (see Ratio): reads by_entity_id, by_triple, by_config_entry, by_device, by_area, target_area; writes create, update, remove, add_device, move_device, device_removed, area_removed, add_config_entry, remove_config_entry *)
+let at_read_share r =
+  match
+    Ratio.weights r
+      ~reads:
+        [
+          (read_heavy.by_entity_id, write_heavy.by_entity_id);
+          (read_heavy.by_triple, write_heavy.by_triple);
+          (read_heavy.by_config_entry, write_heavy.by_config_entry);
+          (read_heavy.by_device, write_heavy.by_device);
+          (read_heavy.by_area, write_heavy.by_area);
+          (read_heavy.target_area, write_heavy.target_area);
+        ]
+      ~writes:
+        [
+          (read_heavy.create, write_heavy.create);
+          (read_heavy.update, write_heavy.update);
+          (read_heavy.remove, write_heavy.remove);
+          (read_heavy.add_device, write_heavy.add_device);
+          (read_heavy.move_device, write_heavy.move_device);
+          (read_heavy.device_removed, write_heavy.device_removed);
+          (read_heavy.area_removed, write_heavy.area_removed);
+          (read_heavy.add_config_entry, write_heavy.add_config_entry);
+          (read_heavy.remove_config_entry, write_heavy.remove_config_entry);
+        ]
+  with
+  | ( [ by_entity_id; by_triple; by_config_entry; by_device; by_area; target_area ],
+      [
+        create;
+        update;
+        remove;
+        add_device;
+        move_device;
+        device_removed;
+        area_removed;
+        add_config_entry;
+        remove_config_entry;
+      ] ) ->
+      {
+        by_entity_id;
+        by_triple;
+        by_config_entry;
+        by_device;
+        by_area;
+        target_area;
+        create;
+        update;
+        remove;
+        add_device;
+        move_device;
+        device_removed;
+        area_removed;
+        add_config_entry;
+        remove_config_entry;
+      }
+  | _ -> assert false
+
 type params = {
   seed : int;
   n : int;

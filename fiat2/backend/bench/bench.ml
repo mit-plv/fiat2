@@ -19,6 +19,9 @@ let timed init step setup ops : run =
   let t2 = Unix.gettimeofday () in
   (t1 -. t0, t2 -. t1, !answers)
 
+(* The mix -mix names: a scenario mix, read or write, or the mix at a read share in percent *)
+let pick read write at = function "read" -> read | "write" -> write | r -> at (int_of_string r)
+
 (* Each example's programs on a workload of the given mix, group size (0 for the example's default), seed, size
    and length, generated untimed, with the group size used: the areas on a floor, the objects in a namespace *)
 let examples : (string * (string -> int -> int -> int -> int -> int * (string * run) list)) list =
@@ -26,7 +29,7 @@ let examples : (string * (string -> int -> int -> int -> int -> int * (string * 
     ( "provider_registry",
       fun mix _ seed n m ->
         let module W = Workload.Provider_registry in
-        let mix = match mix with "read" -> W.read_heavy | "write" -> W.write_heavy | _ -> failwith "mix" in
+        let mix = pick W.read_heavy W.write_heavy W.at_read_share mix in
         let setup, ops = W.generate { W.default with seed; n; m; mix } in
         ( 0,
           [
@@ -41,7 +44,7 @@ let examples : (string * (string -> int -> int -> int -> int -> int * (string * 
     ( "area_registry",
       fun mix group seed n m ->
         let module W = Workload.Area_registry in
-        let mix = match mix with "read" -> W.read_heavy | "write" -> W.write_heavy | _ -> failwith "mix" in
+        let mix = pick W.read_heavy W.write_heavy W.at_read_share mix in
         let per_floor = if group > 0 then group else W.default.per_floor in
         let setup, ops = W.generate { W.default with seed; n; m; mix; per_floor } in
         ( per_floor,
@@ -53,7 +56,7 @@ let examples : (string * (string -> int -> int -> int -> int -> int * (string * 
     ( "informer_cache",
       fun mix group seed n m ->
         let module W = Workload.Informer_cache in
-        let mix = match mix with "read" -> W.read_heavy | "write" -> W.write_heavy | _ -> failwith "mix" in
+        let mix = pick W.read_heavy W.write_heavy W.at_read_share mix in
         let per_ns = if group > 0 then group else W.default.per_ns in
         let setup, ops = W.generate { W.default with seed; n; m; mix; per_ns } in
         ( per_ns,
@@ -67,7 +70,7 @@ let examples : (string * (string -> int -> int -> int -> int -> int * (string * 
     ( "marker_grid",
       fun mix group seed n m ->
         let module W = Workload.Marker_grid in
-        let mix = match mix with "read" -> W.read_heavy | "write" -> W.write_heavy | _ -> failwith "mix" in
+        let mix = pick W.read_heavy W.write_heavy W.at_read_share mix in
         let per_cell = if group > 0 then group else W.default.per_cell in
         let setup, ops = W.generate { W.default with seed; n; m; mix; per_cell } in
         ( per_cell,
@@ -79,7 +82,7 @@ let examples : (string * (string -> int -> int -> int -> int -> int * (string * 
     ( "entity_registry",
       fun mix group seed n m ->
         let module W = Workload.Entity_registry in
-        let mix = match mix with "read" -> W.read_heavy | "write" -> W.write_heavy | _ -> failwith "mix" in
+        let mix = pick W.read_heavy W.write_heavy W.at_read_share mix in
         let per_device = if group > 0 then group else W.default.per_device in
         let setup, ops = W.generate { W.default with seed; n; m; mix; per_device } in
         ( per_device,
@@ -93,7 +96,7 @@ let examples : (string * (string -> int -> int -> int -> int -> int * (string * 
     ( "window_store",
       fun mix group seed n m ->
         let module W = Workload.Window_store in
-        let mix = match mix with "read" -> W.read_heavy | "write" -> W.write_heavy | _ -> failwith "mix" in
+        let mix = pick W.read_heavy W.write_heavy W.at_read_share mix in
         let per_start = if group > 0 then group else W.default.per_start in
         let setup, ops = W.generate { W.default with seed; n; m; mix; per_start } in
         ( per_start,
@@ -105,7 +108,7 @@ let examples : (string * (string -> int -> int -> int -> int -> int * (string * 
     ( "delaying_queue",
       fun mix _ seed n m ->
         let module W = Workload.Delaying_queue in
-        let mix = match mix with "read" -> W.read_heavy | "write" -> W.write_heavy | _ -> failwith "mix" in
+        let mix = pick W.read_heavy W.write_heavy W.at_read_share mix in
         let setup, ops = W.generate { W.default with seed; n; m; mix } in
         ( 0,
           [
@@ -118,7 +121,7 @@ let examples : (string * (string -> int -> int -> int -> int -> int * (string * 
     ( "in_flight_requests",
       fun mix group seed n m ->
         let module W = Workload.In_flight_requests in
-        let mix = match mix with "read" -> W.read_heavy | "write" -> W.write_heavy | _ -> failwith "mix" in
+        let mix = pick W.read_heavy W.write_heavy W.at_read_share mix in
         let per_node = if group > 0 then group else W.default.per_node in
         let setup, ops = W.generate { W.default with seed; n; m; mix; per_node } in
         ( per_node,
@@ -134,7 +137,7 @@ let examples : (string * (string -> int -> int -> int -> int -> int * (string * 
     ( "fuzzy_search",
       fun mix group seed n m ->
         let module W = Workload.Fuzzy_search in
-        let mix = match mix with "read" -> W.read_heavy | "write" -> W.write_heavy | _ -> failwith "mix" in
+        let mix = pick W.read_heavy W.write_heavy W.at_read_share mix in
         let vocab = if group > 0 then group else W.default.vocab in
         let setup, ops = W.generate { W.default with seed; n; m; mix; vocab } in
         ( vocab,
@@ -146,7 +149,7 @@ let examples : (string * (string -> int -> int -> int -> int -> int * (string * 
     ( "user_search",
       fun mix _ seed n m ->
         let module W = Workload.User_search in
-        let mix = match mix with "read" -> W.read_heavy | "write" -> W.write_heavy | _ -> failwith "mix" in
+        let mix = pick W.read_heavy W.write_heavy W.at_read_share mix in
         let setup, ops = W.generate { W.default with seed; n; m; mix } in
         ( 0,
           [
@@ -231,7 +234,7 @@ let () =
   Arg.parse
     [
       ("-example", Arg.Set_string example, " example name");
-      ("-mix", Arg.Set_string mix, " read or write");
+      ("-mix", Arg.Set_string mix, " read or write, the scenario mixes, or a read share in percent");
       ("-seed", Arg.Set_int seed, " seed of the first sample at each size");
       ("-m", Arg.Set_int m, " operations after the setup");
       ("-n0", Arg.Set_int n0, " first table size");

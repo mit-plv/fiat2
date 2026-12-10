@@ -18,8 +18,33 @@ type mix = {
 }
 
 (* Automations and voice commands read areas; users rarely change them *)
-let read_heavy = { by_id = 40; by_name = 30; by_floor = 20; create = 4; update = 3; delete = 2; floor_removed = 1 }
-let write_heavy = { by_id = 15; by_name = 15; by_floor = 10; create = 25; update = 15; delete = 15; floor_removed = 5 }
+let read_heavy =
+  { by_id = 40; by_name = 30; by_floor = 20; create = 4; update = 3; delete = 2; floor_removed = 1 }
+
+let write_heavy =
+  { by_id = 15; by_name = 15; by_floor = 10; create = 25; update = 15; delete = 15; floor_removed = 5 }
+
+(* The mix at read share r (see Ratio): reads by_id, by_name, by_floor; writes create, update, delete, floor_removed *)
+let at_read_share r =
+  match
+    Ratio.weights r
+      ~reads:
+        [
+          (read_heavy.by_id, write_heavy.by_id);
+          (read_heavy.by_name, write_heavy.by_name);
+          (read_heavy.by_floor, write_heavy.by_floor);
+        ]
+      ~writes:
+        [
+          (read_heavy.create, write_heavy.create);
+          (read_heavy.update, write_heavy.update);
+          (read_heavy.delete, write_heavy.delete);
+          (read_heavy.floor_removed, write_heavy.floor_removed);
+        ]
+  with
+  | [ by_id; by_name; by_floor ], [ create; update; delete; floor_removed ] ->
+      { by_id; by_name; by_floor; create; update; delete; floor_removed }
+  | _ -> assert false
 
 type params = {
   seed : int;

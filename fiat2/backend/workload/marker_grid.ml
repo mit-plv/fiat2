@@ -15,6 +15,21 @@ let read_heavy = { near = 70; add = 10; remove = 10; move = 10 }
 (* Tracking: markers come and go and move *)
 let write_heavy = { near = 20; add = 30; remove = 30; move = 20 }
 
+(* The mix at read share r (see Ratio): reads near; writes add, remove, move *)
+let at_read_share r =
+  match
+    Ratio.weights r
+      ~reads:[ (read_heavy.near, write_heavy.near) ]
+      ~writes:
+        [
+          (read_heavy.add, write_heavy.add);
+          (read_heavy.remove, write_heavy.remove);
+          (read_heavy.move, write_heavy.move);
+        ]
+  with
+  | [ near ], [ add; remove; move ] -> { near; add; remove; move }
+  | _ -> assert false
+
 type params = {
   seed : int;
   n : int;

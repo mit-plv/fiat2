@@ -14,6 +14,16 @@ let read_heavy = { search = 80; save = 15; remove = 5 }
 (* Editors publishing and unpublishing *)
 let write_heavy = { search = 20; save = 60; remove = 20 }
 
+(* The mix at read share r (see Ratio): reads search; writes save, remove *)
+let at_read_share r =
+  match
+    Ratio.weights r
+      ~reads:[ (read_heavy.search, write_heavy.search) ]
+      ~writes:[ (read_heavy.save, write_heavy.save); (read_heavy.remove, write_heavy.remove) ]
+  with
+  | [ search ], [ save; remove ] -> { search; save; remove }
+  | _ -> assert false
+
 type params = {
   seed : int;
   n : int;

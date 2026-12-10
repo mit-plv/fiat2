@@ -16,6 +16,16 @@ let read_heavy = { put = 20; fetch = 70; fetch_all = 5; expire = 5 }
 (* A join: each record is put and its key's records in the other stream's window read *)
 let write_heavy = { put = 45; fetch = 45; fetch_all = 1; expire = 9 }
 
+(* The mix at read share r (see Ratio): reads fetch, fetch_all; writes put, expire *)
+let at_read_share r =
+  match
+    Ratio.weights r
+      ~reads:[ (read_heavy.fetch, write_heavy.fetch); (read_heavy.fetch_all, write_heavy.fetch_all) ]
+      ~writes:[ (read_heavy.put, write_heavy.put); (read_heavy.expire, write_heavy.expire) ]
+  with
+  | [ fetch; fetch_all ], [ put; expire ] -> { put; fetch; fetch_all; expire }
+  | _ -> assert false
+
 type params = {
   seed : int;
   n : int;

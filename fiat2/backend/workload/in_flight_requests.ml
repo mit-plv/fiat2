@@ -50,6 +50,41 @@ let write_heavy =
     timed_out = 10;
   }
 
+(* The mix at read share r (see Ratio): reads last_sent, count_node, count, can_send_more, timed_out; writes add, complete_next, complete_last_sent, clear_all *)
+let at_read_share r =
+  match
+    Ratio.weights r
+      ~reads:
+        [
+          (read_heavy.last_sent, write_heavy.last_sent);
+          (read_heavy.count_node, write_heavy.count_node);
+          (read_heavy.count, write_heavy.count);
+          (read_heavy.can_send_more, write_heavy.can_send_more);
+          (read_heavy.timed_out, write_heavy.timed_out);
+        ]
+      ~writes:
+        [
+          (read_heavy.add, write_heavy.add);
+          (read_heavy.complete_next, write_heavy.complete_next);
+          (read_heavy.complete_last_sent, write_heavy.complete_last_sent);
+          (read_heavy.clear_all, write_heavy.clear_all);
+        ]
+  with
+  | ( [ last_sent; count_node; count; can_send_more; timed_out ],
+      [ add; complete_next; complete_last_sent; clear_all ] ) ->
+      {
+        add;
+        complete_next;
+        complete_last_sent;
+        last_sent;
+        clear_all;
+        count_node;
+        count;
+        can_send_more;
+        timed_out;
+      }
+  | _ -> assert false
+
 type params = {
   seed : int;
   n : int;
