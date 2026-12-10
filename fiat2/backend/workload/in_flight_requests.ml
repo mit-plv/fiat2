@@ -1,11 +1,13 @@
 (* Random InFlightRequests workloads, shaped like a Kafka client's network loop: n requests sent first, then m
-   operations drawn from a mix. Requests go to nodes of about per_node requests each, at most five, as the
-   client sends only while a node can take more; the clock advances by one each operation, the timeout is
-   about a request's time in flight, and the first requests were sent over the timeout before the start, so
-   that they time out as the operations go on; after each read of the nodes timed out, the client clears
-   them, as it disconnects them (clients/.../NetworkClient.java:1009). With probability miss a completion, a read of the
-   last sent or a clearing names a node with none, and with probability dup a send reuses an id, in flight or
-   completed, which the original's counter never does. *)
+   operations, reads and writes as often as a mix says. To keep about n requests in flight, a write sends one
+   if fewer are, and else is a completion or a clearing, by the mix. Requests go to nodes of about per_node
+   requests each, at most five, as the client sends only while a node can take more; the clock advances by one
+   each operation, the timeout is several times a request's time in flight, and the first requests were sent
+   over the timeout before the start, so that some time out as the operations go on; after each read of the
+   nodes timed out, the client clears them, as it disconnects them (clients/.../NetworkClient.java:1009), each
+   clearing in place of a later write. With probability miss a completion, a read of the last sent or a
+   clearing names a node with none, and with probability dup a send reuses an id, in flight or completed,
+   which the original's counter never does. *)
 
 type query = Generated.In_flight_requests_source.query
 
@@ -116,8 +118,8 @@ let generate p : query list * query list =
     p.mix.add + completing + p.mix.last_sent + p.mix.count_node + p.mix.count + p.mix.can_send_more
     + p.mix.timed_out
   in
-  (* About a request's time in flight, at the rate the mix completes them *)
-  let timeout = max 1 (p.n * total / max 1 completing) in
+  (* Several times a request's time in flight, so that timeouts are fewer than the writes can make up for *)
+  let timeout = max 1 (4 * p.n * total / max 1 completing) in
   (* Each node's requests as (id, deadline), newest first; the nodes with some; the ids in flight, and done *)
   let queues = Hashtbl.create 16 and busy = Pool.create Fun.id and ids = Pool.create string_of_int in
   let done_ids = Pool.create string_of_int in
@@ -151,9 +153,9 @@ let generate p : query list * query list =
     List.iter (fun (j, d) -> if j = i then deadlines := D.remove (d, j, n) !deadlines) (queue n);
     set n (List.filter (fun (j, _) -> j <> i) (queue n))
   in
-  let add () =
+  let rec add () =
     let n = node () in
-    [ (if List.length (queue n) < max_in_flight then send n else q ~node:n "can_send_more") ]
+    if List.length (queue n) < max_in_flight then send n else add ()
   in
   let complete_next () =
     let n = some_node () in
@@ -176,51 +178,61 @@ let generate p : query list * query list =
     q ~node:n "clear_all"
   in
   (* The client disconnects each node with a request timed out, which clears its requests *)
+  let early_writes = ref 0 in
   let timed_out () =
     let late =
       List.of_seq
         (Seq.map (fun (_, _, n) -> n) (Seq.take_while (fun (d, _, _) -> d < !clock) (D.to_seq !deadlines)))
     in
-    q "timed_out" :: List.map clear (List.sort_uniq compare late)
+    let clears = List.map clear (List.sort_uniq compare late) in
+    early_writes := !early_writes + List.length clears;
+    q "timed_out" :: clears
   in
   let at op () = [ q ~node:(some_node ()) op ] in
-  let ops =
+  let reads =
     [
-      (p.mix.add, add);
-      (p.mix.complete_next, complete_next);
-      (p.mix.complete_last_sent, complete_last_sent);
       (p.mix.last_sent, at "last_sent");
-      (p.mix.clear_all, fun () -> [ clear (some_node ()) ]);
       (p.mix.count_node, at "count_node");
       (p.mix.count, fun () -> [ q "count" ]);
       (p.mix.can_send_more, at "can_send_more");
       (p.mix.timed_out, timed_out);
     ]
+  and completions =
+    [
+      (p.mix.complete_next, complete_next);
+      (p.mix.complete_last_sent, complete_last_sent);
+      (p.mix.clear_all, fun () -> [ clear (some_node ()) ]);
+    ]
   in
-  let pick () =
-    incr clock;
+  let draw ops =
     let rec go k = function
       | [ (_, f) ] -> f
       | (w, f) :: l -> if k < w then f else go (k - w) l
       | [] -> assert false
     in
-    go (Random.State.int rs total) ops ()
+    go (Random.State.int rs (List.fold_left (fun s (w, _) -> s + w) 0 ops)) ops ()
   in
-  (* The first sends fill the nodes to about per_node requests each *)
-  let rec setup_send () =
-    let n = node () in
-    if List.length (queue n) < max_in_flight then send n else setup_send ()
+  let rec pick () =
+    if Random.State.int rs total >= p.mix.add + completing then draw reads
+    else if !early_writes > 0 then begin
+      decr early_writes;
+      pick ()
+    end
+    else if Pool.size ids < max 1 p.n then [ add () ]
+    else draw completions
   in
   let setup =
     List.init p.n (fun i ->
         clock := (i * timeout / max 1 p.n) - timeout;
-        setup_send ())
+        add ())
   in
   clock := 0;
   let rec ops_from k acc =
     if k >= p.m then List.rev acc
-    else
+    else begin
+      incr clock;
       let qs = pick () in
       ops_from (k + List.length qs) (List.rev_append qs acc)
+    end
   in
   (setup, List.filteri (fun i _ -> i < p.m) (ops_from 0 []))

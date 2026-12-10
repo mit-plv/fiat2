@@ -9,7 +9,7 @@ for ex in provider_registry in_flight_requests user_search informer_cache entity
           area_registry marker_grid fuzzy_search delaying_queue; do
   {
     echo "date: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-    echo "commit: $(git rev-parse --short HEAD)$(git diff --quiet HEAD -- . || echo ' (modified)')"
+    echo "commit: $(git rev-parse --short HEAD)$(git diff --quiet HEAD -- . ':!results' || echo ' (modified)')"
     echo "ocaml: $(ocamlopt -version)"
     echo "machine: $(sysctl -n hw.model 2>/dev/null) $(sysctl -n machdep.cpu.brand_string 2>/dev/null), $(( $(sysctl -n hw.memsize 2>/dev/null) / 1073741824 )) GB"
     echo "options: -programs target,baseline $*"

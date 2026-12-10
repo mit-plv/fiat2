@@ -44,8 +44,7 @@ end)
 let generate p : query list * query list =
   let rs = Random.State.make [| p.seed |] in
   let chance f = Random.State.float rs 1. < f in
-  let per_tick = max 1 (p.mix.add / max 1 p.mix.tick) in
-  let max_delay = max 1 (2 * p.n / per_tick) in
+  let max_delay = max 1 (2 * p.n * p.mix.tick / max 1 p.mix.add) in
   (* The waiting items as (id, ready time), by id, and by ready time *)
   let waiting = Pool.create fst in
   let due = ref W.empty in
@@ -73,7 +72,7 @@ let generate p : query list * query list =
   in
   let tick () =
     incr clock;
-    let ready, later = W.partition (fun (r, _) -> r <= !clock) !due in
+    let ready, _, later = W.split (!clock + 1, "") !due in
     W.iter (fun (_, d) -> ignore (Pool.remove waiting d)) ready;
     due := later;
     ("", 0, !clock, "tick")
