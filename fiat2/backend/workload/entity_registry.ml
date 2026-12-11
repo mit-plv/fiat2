@@ -29,7 +29,8 @@ type mix = {
 }
 
 (* Service calls and the UI read the registry; entities and devices are added and removed now and then, areas
-   and integrations rarely. The writes remove about as many entities as they create. *)
+   and integrations rarely. Adds and removes are balanced, counting cascades and the ones that fail or miss, to
+   keep the tables at their sizes. *)
 let read_heavy =
   {
     by_entity_id = 300;
@@ -38,14 +39,14 @@ let read_heavy =
     by_device = 100;
     by_area = 100;
     target_area = 200;
-    create = 60;
+    create = 73;
     update = 30;
-    remove = 30;
-    add_device = 10;
+    remove = 23;
+    add_device = 5;
     move_device = 10;
     device_removed = 5;
     area_removed = 2;
-    add_config_entry = 2;
+    add_config_entry = 1;
     remove_config_entry = 1;
   }
 
@@ -58,14 +59,14 @@ let write_heavy =
     by_device = 50;
     by_area = 50;
     target_area = 75;
-    create = 250;
+    create = 285;
     update = 120;
-    remove = 130;
-    add_device = 30;
+    remove = 107;
+    add_device = 20;
     move_device = 30;
     device_removed = 20;
     area_removed = 5;
-    add_config_entry = 5;
+    add_config_entry = 3;
     remove_config_entry = 3;
   }
 

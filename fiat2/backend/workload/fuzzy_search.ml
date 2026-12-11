@@ -5,14 +5,15 @@
 
 type query = Generated.Fuzzy_search_source.query
 
-(* Relative weights of the operations *)
+(* Relative weights of the operations. Saves and removes are balanced, counting resaves and misses, to keep the
+   table at n. *)
 type mix = { search : int; save : int; remove : int }
 
 (* Visitors searching *)
-let read_heavy = { search = 80; save = 15; remove = 5 }
+let read_heavy = { search = 800; save = 112; remove = 88 }
 
 (* Editors publishing and unpublishing *)
-let write_heavy = { search = 20; save = 60; remove = 20 }
+let write_heavy = { search = 200; save = 450; remove = 350 }
 
 (* The mix at read share r (see Ratio): reads search; writes save, remove *)
 let at_read_share r =

@@ -6,7 +6,8 @@
 
 type query = Generated.Area_registry_source.query
 
-(* Relative weights of the operations *)
+(* Relative weights of the operations. Creates and deletes are balanced, counting the ones that fail or miss, to
+   keep the table at n, and so are floors added and removed. *)
 type mix = {
   by_id : int;
   by_name : int;
@@ -19,10 +20,10 @@ type mix = {
 
 (* Automations and voice commands read areas; users rarely change them *)
 let read_heavy =
-  { by_id = 40; by_name = 30; by_floor = 20; create = 4; update = 3; delete = 2; floor_removed = 1 }
+  { by_id = 400; by_name = 300; by_floor = 200; create = 32; update = 30; delete = 32; floor_removed = 6 }
 
 let write_heavy =
-  { by_id = 15; by_name = 15; by_floor = 10; create = 25; update = 15; delete = 15; floor_removed = 5 }
+  { by_id = 150; by_name = 150; by_floor = 100; create = 206; update = 150; delete = 209; floor_removed = 35 }
 
 (* The mix at read share r (see Ratio): reads by_id, by_name, by_floor; writes create, update, delete, floor_removed *)
 let at_read_share r =

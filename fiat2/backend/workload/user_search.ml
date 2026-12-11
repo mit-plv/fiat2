@@ -5,14 +5,14 @@
 
 type query = Generated.User_search_source.query
 
-(* Relative weights of the operations *)
+(* Relative weights of the operations. Adds and removes are balanced, counting misses, to keep the table at n. *)
 type mix = { suggest : int; find : int; add : int; remove : int }
 
 (* Users typing in the search box *)
-let read_heavy = { suggest = 70; find = 25; add = 4; remove = 1 }
+let read_heavy = { suggest = 700; find = 250; add = 24; remove = 26 }
 
 (* Accounts being created and deleted, as from a directory sync *)
-let write_heavy = { suggest = 30; find = 10; add = 40; remove = 20 }
+let write_heavy = { suggest = 300; find = 100; add = 284; remove = 316 }
 
 (* The mix at read share r (see Ratio): reads suggest, find; writes add, remove *)
 let at_read_share r =
