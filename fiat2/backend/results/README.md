@@ -1,6 +1,6 @@
 # Results
 
-The timings of `sh bench/run_all.sh` with default options, at commit 9b1a2af, or e774df0 for InFlightRequests and 9b60c72 for DelayingQueue, on an Apple M2 Max (each example's `.txt` gives the commit, compiler and machine). Each example runs on a read-heavy and a write-heavy mix: n rows set up, then m = 10,000 operations, for n from 1,000 doubling to 512,000. A program stops growing once one run of it takes over 60 s, so the source has only the smallest sizes and some baselines stop early.
+The timings of `sh bench/run_all.sh` with default options, at commit 9b1a2af, or e774df0 for InFlightRequests, 9b60c72 for DelayingQueue and 345b2c9 for UserSearch, EntityRegistry, AreaRegistry and FuzzySearch, on an Apple M2 Max (each example's `.txt` gives the commit, compiler and machine). Each example runs on a read-heavy and a write-heavy mix: n rows set up, then m = 10,000 operations, for n from 1,000 doubling to 512,000. A program stops growing once one run of it takes over 60 s, so the source has only the smallest sizes and some baselines stop early.
 
 Setup and operations are reported separately. Since m is fixed, a run's total at large n is mostly setup and hides the operations.
 
@@ -12,12 +12,12 @@ Ratios are the baseline's time over the target's: above 1× the target is faster
 |---|---|---|---|---|---|
 | ProviderRegistry | unique id, unique alias | 147× → 10,479× (64k) | 165× → 6,078× (32k) | 6× → 270× | 0.26 / 1.30 |
 | InFlightRequests | unique id, list by node, count by node, count, range by deadline | 5.2× → 2,554× | 1.4× → 392× | 0.46–0.61× | 0.30 / 1.26 |
-| UserSearch | unique id, trigrams of name, dict by name | 4.5× → 4.6× (32k) | 3.9× → 4.2× (64k) | 0.04–0.05× | 1.19 / 1.20 |
+| UserSearch | unique id, trigrams of name, dict by name | 4.5× → 4.6× (32k) | 3.1× → 4.5× (64k) | 0.04–0.05× | 1.21 / 1.23 |
 | InformerCache | unique key, dict by namespace, count by namespace | 8.3× → 3.2× | 1.8× → 0.98× | 0.72–0.96× | 0.37 / 0.21 |
-| EntityRegistry | unique and dict indexes on three tables | 1.4× → 2.4× | 0.91× → 1.35× | 0.64–0.90× | 0.29 / 0.35 |
+| EntityRegistry | unique and dict indexes on three tables | 1.5× → 2.3× | 0.92× → 1.33× | 0.64–0.91× | 0.27 / 0.32 |
 | WindowStore | nested by start, then key | 1.4× → 1.3× (peak 1.8×) | 1.3× → 1.4× (peak 1.9×) | 0.98–1.24× | 1.03 / 1.02 |
-| AreaRegistry | unique id, unique name, dict by floor | 1.25× → 1.25× | 0.88× → 0.78× (0.78–1.15×) | 0.97–1.15× | 0.29 / 0.29 |
-| FuzzySearch | unique id, trigrams of title | 0.97× → 0.77× (128k) | 1.06× → 0.77× (256k) | 1.45× → 1.12× | 1.16 / 1.10 |
+| AreaRegistry | unique id, unique name, dict by floor | 1.28× → 1.27× | 0.88× → 0.82× (0.72–1.19×) | 0.97–1.15× | 0.27 / 0.27 |
+| FuzzySearch | unique id, trigrams of title | 0.98× → 0.77× (128k) | 1.14× → 0.75× (256k) | 1.50× → 1.15× | 1.21 / 1.15 |
 | MarkerGrid | unique id, grid on x, y | 0.31× → 1.07× | 0.55× → 0.96× | 0.63–0.88× | 0.19 / 0.38 |
 | DelayingQueue | unique item, range by ready time | 0.45× → 0.34× | 0.65× → 0.42× | 0.30–0.67× | 0.24 / 0.21 |
 
