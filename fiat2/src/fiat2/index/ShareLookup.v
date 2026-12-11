@@ -6,8 +6,8 @@ Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope bool_scope.
 
-(* A cleanup: a lookup in a stored dictionary made more than once in an expression is made once, bound by a let.
-   An unverified search picks the lookups; the replacement is proved sound in general. *)
+(* Two cleanups: a lookup in a stored dictionary, or an update of one, made more than once in an expression is made
+   once, bound by a let. An unverified search picks what to share; the replacement is proved sound in general. *)
 
 (* Whether a binder of y stops s from being replaced by x below it *)
 Definition rebinds (s : expr) (x y : string) : bool := String.eqb y x || free_immut_in y s.
@@ -76,37 +76,51 @@ Fixpoint names_in (e : expr) : list string :=
   | EOptMatch e1 e2 y e3 => y :: names_in e1 ++ names_in e2 ++ names_in e3
   end.
 
-(* The lookups in a stored dictionary within e *)
-Fixpoint stored_lookups (e : expr) : list expr :=
-  let here := match e with EBinop OLookup d _ => if is_store_path d then [e] else [] | _ => [] end in
-  here ++
+(* The subterms of e satisfying p, each before its own subterms *)
+Fixpoint subterms_where (p : expr -> bool) (e : expr) : list expr :=
+  (if p e then [e] else []) ++
     match e with
     | EVar _ | ELoc _ | EAtom _ => []
-    | EUnop _ e1 | EACFold _ e1 | EACIFold _ e1 | EAccess e1 _ | ESort _ e1 => stored_lookups e1
-    | EBinop _ e1 e2 => stored_lookups e1 ++ stored_lookups e2
-    | ETernop _ e1 e2 e3 | EIf e1 e2 e3 => stored_lookups e1 ++ stored_lookups e2 ++ stored_lookups e3
-    | ELet e1 _ e2 | EFlatmap _ e1 _ e2 => stored_lookups e1 ++ stored_lookups e2
-    | EFold e1 e2 _ _ e3 | EOptMatch e1 e2 _ e3 => stored_lookups e1 ++ stored_lookups e2 ++ stored_lookups e3
-    | ERecord l => List.concat (List.map (fun '(_, e1) => stored_lookups e1) l)
+    | EUnop _ e1 | EACFold _ e1 | EACIFold _ e1 | EAccess e1 _ | ESort _ e1 => subterms_where p e1
+    | EBinop _ e1 e2 => subterms_where p e1 ++ subterms_where p e2
+    | ETernop _ e1 e2 e3 | EIf e1 e2 e3 => subterms_where p e1 ++ subterms_where p e2 ++ subterms_where p e3
+    | ELet e1 _ e2 | EFlatmap _ e1 _ e2 => subterms_where p e1 ++ subterms_where p e2
+    | EFold e1 e2 _ _ e3 | EOptMatch e1 e2 _ e3 => subterms_where p e1 ++ subterms_where p e2 ++ subterms_where p e3
+    | ERecord l => List.concat (List.map (fun '(_, e1) => subterms_where p e1) l)
     end.
 
+(* A lookup in a stored dictionary *)
 Definition stored_lookup (s : expr) : bool :=
   match s with EBinop OLookup d _ => is_store_path d | _ => false end.
 
-(* A name not in l, from _found by primes *)
+(* A stored dictionary, restricted to a range or left as it is in one case of a match *)
+Fixpoint from_stored (e : expr) : bool :=
+  match e with
+  | ETernop ODictRange d _ _ | EOptMatch _ d _ _ => from_stored d
+  | _ => is_store_path e
+  end.
+
+Definition stored_update (s : expr) : bool := from_stored s && negb (is_store_path s).
+
+(* A name not in l, from x by primes *)
 Fixpoint fresh_from (fuel : nat) (x : string) (l : list string) : string :=
   match fuel with
   | O => x
   | S fuel => if existsb (String.eqb x) l then fresh_from fuel (x ++ "'") l else x
   end.
 
-(* A lookup in a stored dictionary made at least twice in e, once where e always makes it, made once first *)
-Definition share_one (e s : expr) : expr :=
-  let x := fresh_from (List.length (names_in e)) "_found" (names_in e) in
-  if stored_lookup s && negb (free_immut_in x e) && Nat.leb 2 (shared s x e) && evaluates s x e
+(* A subterm s of e satisfying p, made at least twice, once where e always makes it, is made once first *)
+Definition share_one (p : expr -> bool) (name : string) (e s : expr) : expr :=
+  let x := fresh_from (List.length (names_in e)) name (names_in e) in
+  if p s && negb (free_immut_in x e) && Nat.leb 2 (shared s x e) && evaluates s x e
   then ELet s x (share s x e) else e.
 
-Definition share_lookups_head (e : expr) : expr := fold_left share_one (stored_lookups e) e.
+Definition share_head (p : expr -> bool) (name : string) (e : expr) : expr :=
+  fold_left (share_one p name) (subterms_where p e) e.
+
+Definition share_lookups_head : expr -> expr := share_head stored_lookup "_found".
+
+Definition share_updates_head : expr -> expr := share_head stored_update "_updated".
 
 (* The record of a table's new indexes, with the lookup s made once as x, as the rule leaves a write *)
 Definition shared_idxs (s : expr) (x : string) (fs : list (string * expr)) : expr :=
@@ -380,33 +394,67 @@ Section WithMap.
     injection E as <- <- <-. reflexivity.
   Qed.
 
-  Theorem share_one_sound : forall s, expr_rule_sound (locals := locals) (fun e => share_one e s).
+  Lemma from_stored_ty_unique : forall s (Gstore G1 G2 : tenv) t1 t2,
+      from_stored s = true -> type_of Gstore G1 s t1 -> type_of Gstore G2 s t2 -> t1 = t2.
   Proof.
-    unfold expr_rule_sound, share_one; intros s Gstore Genv e t H_Gs H_Ge H_e.
-    set (x := fresh_from (List.length (names_in e)) "_found" (names_in e)).
-    destruct (stored_lookup s && negb (free_immut_in x e) && Nat.leb 2 (shared s x e) && evaluates s x e) eqn:E;
+    induction s; intros * H H1 H2; cbn [from_stored] in H; try discriminate;
+      try (eapply store_path_ty_unique; eassumption).
+    1:{ destruct o; try discriminate. inversion H1; inversion H2; subst.
+        repeat lazymatch goal with H : type_of_ternop ODictRange _ _ _ _ |- _ => inversion H; subst; clear H end.
+        eapply IHs1; eassumption. }
+    inversion H1; inversion H2; subst. eapply IHs2; eassumption.
+  Qed.
+
+  Lemma stored_update_ty_unique : forall s (Gstore G1 G2 : tenv) t1 t2,
+      stored_update s = true -> type_of Gstore G1 s t1 -> type_of Gstore G2 s t2 -> t1 = t2.
+  Proof.
+    unfold stored_update; intros * H. apply Bool.andb_true_iff in H as [ H _ ].
+    apply from_stored_ty_unique. exact H.
+  Qed.
+
+  (* What p picks has one type, whatever the local variables *)
+  Definition fixes_type (p : expr -> bool) : Prop :=
+    forall s (Gstore G1 G2 : tenv) t1 t2, p s = true -> type_of Gstore G1 s t1 -> type_of Gstore G2 s t2 -> t1 = t2.
+
+  Theorem share_one_sound : forall p name s,
+      fixes_type p -> expr_rule_sound (locals := locals) (fun e => share_one p name e s).
+  Proof.
+    unfold expr_rule_sound, share_one; intros p name s H_p Gstore Genv e t H_Gs H_Ge H_e.
+    set (x := fresh_from (List.length (names_in e)) name (names_in e)).
+    destruct (p s && negb (free_immut_in x e) && Nat.leb 2 (shared s x e) && evaluates s x e) eqn:E;
       [ | split; [ exact H_e | intros; reflexivity ] ].
     repeat rewrite Bool.andb_true_iff in E. destruct E as [ [ [ H_s H_x ] H_n ] _ ].
     apply Bool.negb_true_iff in H_x. apply PeanoNat.Nat.leb_le in H_n.
     destruct (shared_typed s x e Gstore Genv t H_e ltac:(lia)) as [ ts H_ts ].
     split.
     1:{ econstructor; [ exact H_ts | ]. apply share_ty; [ | exact H_x | exact H_e ].
-        intros G t' H'. eapply stored_lookup_ty_unique; [ exact H_s | exact H' | exact H_ts ]. }
+        intros G t' H'. eapply H_p; [ exact H_s | exact H' | exact H_ts ]. }
     intros store env _ _. cbn [interp_expr]. apply share_sem; [ exact H_x | reflexivity ].
   Qed.
 
-  Lemma share_all_sound : forall l, expr_rule_sound (locals := locals) (fun e => fold_left share_one l e).
+  Lemma share_all_sound : forall p name l,
+      fixes_type p -> expr_rule_sound (locals := locals) (fun e => fold_left (share_one p name) l e).
   Proof.
-    induction l as [ | s l IHl ]; cbn [fold_left].
+    intros p name l H_p. induction l as [ | s l IHl ]; cbn [fold_left].
     1: intros ? ? e t _ _ H; split; [ exact H | intros; reflexivity ].
-    change (fun e => fold_left share_one l (share_one e s))
-      with (Basics.compose (fun e => fold_left share_one l e) (fun e => share_one e s)).
-    apply expr_rule_sound_compose; [ exact IHl | apply share_one_sound ].
+    change (fun e => fold_left (share_one p name) l (share_one p name e s))
+      with (Basics.compose (fun e => fold_left (share_one p name) l e) (fun e => share_one p name e s)).
+    apply expr_rule_sound_compose; [ exact IHl | apply share_one_sound; exact H_p ].
+  Qed.
+
+  Lemma share_head_sound : forall p name, fixes_type p -> expr_rule_sound (locals := locals) (share_head p name).
+  Proof.
+    unfold expr_rule_sound, share_head; intros.
+    apply (share_all_sound p name (subterms_where p e)); assumption.
   Qed.
 
   Theorem share_lookups_head_sound : expr_rule_sound (locals := locals) share_lookups_head.
   Proof.
-    unfold expr_rule_sound, share_lookups_head; intros.
-    apply (share_all_sound (stored_lookups e)); assumption.
+    apply share_head_sound. exact stored_lookup_ty_unique.
+  Qed.
+
+  Theorem share_updates_head_sound : expr_rule_sound (locals := locals) share_updates_head.
+  Proof.
+    apply share_head_sound. exact stored_update_ty_unique.
   Qed.
 End WithMap.

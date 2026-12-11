@@ -49,11 +49,11 @@ Variant rule :=
 (* Rewrites that never slow a program down, all run in this order after the chosen rules *)
 Variant cleanup :=
   | ReuseLookup | KeepProbedKey | KeepKey | KeepKeyRows | SameBucket | SingleRow | SingleListRow | UnusedLet | SomeId
-  | AndTrue | IfConst | ShareLookups.
+  | AndTrue | IfConst | ShareUpdates | ShareLookups.
 
 Definition cleanups : list cleanup :=
   ReuseLookup :: KeepProbedKey :: KeepKey :: KeepKeyRows :: SameBucket :: SingleRow :: SingleListRow :: UnusedLet :: SomeId
-    :: AndTrue :: IfConst :: ShareLookups :: nil.
+    :: AndTrue :: IfConst :: ShareUpdates :: ShareLookups :: nil.
 
 (* Each rule comes after the rules that produce its input, and before the more general rules matching the same term *)
 Definition rule_order : list rule :=
@@ -308,6 +308,7 @@ Section WithMap.
     | SomeId => fun _ _ => some_id_head
     | AndTrue => fun _ _ => and_true_head
     | IfConst => fun _ _ e => e
+    | ShareUpdates => fun _ _ => share_updates_head
     | ShareLookups => fun _ _ => share_lookups_head
     end.
 
@@ -401,6 +402,7 @@ Section WithMap.
     1: apply unused_let_head_sound.
     1: apply some_id_head_sound.
     1: apply and_true_head_sound.
+    1: apply share_updates_head_sound.
     1: apply share_lookups_head_sound.
     1: destruct r; cbn [cleanup_cmd_of]; try apply id_cmd_rule_ictx_sound.
        apply pass_ictx_sound__cmd_rule_ictx_sound, if_const_head_sound.

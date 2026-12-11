@@ -290,10 +290,11 @@ for q in queries:
       if q.delay < 1 then out <~ {next: idx2, ready: [r]}
       else
         let _found = idx0[q.data] in
+        let _updated = match _found with none -> idx1 | some _tup -> idx1[_tup.ready_at -= {|_tup|}][sooner(_tup).ready_at += {|sooner(_tup)|}] in
         idx0, idx1, idx2 :=
           match _found with none -> idx0 | some _r -> idx0[_r.data := sooner(_r)],
-          match _found with none -> idx1 | some _tup -> idx1[_tup.ready_at -= {|_tup|}][sooner(_tup).ready_at += {|sooner(_tup)|}],
-          minkey(match _found with none -> idx1 | some _tup -> idx1[_tup.ready_at -= {|_tup|}][sooner(_tup).ready_at += {|sooner(_tup)|}]);
+          _updated,
+          minkey(_updated);
         if bag(idx0[q.data]) == {||} then
           idx0, idx1, idx2 :=
             idx0[q.data := r],
@@ -302,10 +303,11 @@ for q in queries:
     'tick':
       let ready = [p.v | p <- list({| {k: w.ready_at, v: w} | w <- ready_rows |})] in
       if some_ready then
+        let _updated = idx1[q.now + 1 ..) in
         idx0, idx1, idx2 :=
           fold(list(ready_rows), idx0, (_acc, _tup) -> _acc - _tup.data),
-          idx1[q.now + 1 ..),
-          minkey(idx1[q.now + 1 ..));
+          _updated,
+          minkey(_updated);
       out <~ {next: idx2, ready: ready}".
   Proof. vm_compute. reflexivity. Qed.
 End Delaying.

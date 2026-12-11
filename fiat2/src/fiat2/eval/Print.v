@@ -598,17 +598,22 @@ Definition op_case (e : expr) : option (expr * string) :=
   | _ => None
   end.
 
+(* The lets around an expression *)
+Fixpoint lets (e : expr) : list (string * expr) * expr :=
+  match e with
+  | ELet s y e' => let (l, r) := lets e' in ((y, s) :: l, r)
+  | _ => ([], e)
+  end.
+
 Definition assign_lines (ab : list abbrev) (tbls : list string) (x : string) (e : expr) : list line :=
   match e with
-  | ERecord [(f, ERecord fs)] =>
-      if String.eqb f "idx" then
-        assign (List.map (fun g => px ab (EAccess (EAccess (ELoc x) "idx") (fst g))) fs) (List.map (fun g => px ab (snd g)) fs)
-      else [(O, x ++ " := " ++ px ab e)]
-  | ERecord [(f, ELet s y (ERecord fs))] =>
-      if String.eqb f "idx" then
-        (O, "let " ++ y ++ " = " ++ px ab s ++ " in")
-          :: assign (List.map (fun g => px ab (EAccess (EAccess (ELoc x) "idx") (fst g))) fs) (List.map (fun g => px ab (snd g)) fs)
-      else [(O, x ++ " := " ++ px ab e)]
+  | ERecord [(f, e')] =>
+      match String.eqb f "idx", lets e' with
+      | true, (ls, ERecord fs) =>
+          app (List.map (fun l => (O, "let " ++ fst l ++ " = " ++ px ab (snd l) ++ " in")) ls)
+            (assign (List.map (fun g => px ab (EAccess (EAccess (ELoc x) "idx") (fst g))) fs) (List.map (fun g => px ab (snd g)) fs))
+      | _, _ => [(O, x ++ " := " ++ px ab e)]
+      end
   | EBinop OCons e' (ELoc x') => if String.eqb x x' && negb (mem x tbls) then [(O, x ++ " <~ " ++ px ab e')] else [(O, x ++ " := " ++ px ab e)]
   | _ => [(O, x ++ " := " ++ px ab e)]
   end.

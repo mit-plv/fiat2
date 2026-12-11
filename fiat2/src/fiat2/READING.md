@@ -206,7 +206,7 @@ Guard (`guard_rule`, above) is not chosen: `guard_pass` (`pipeline/Pipeline.v:27
 - **SingleRow** (`:35`) and **SingleListRow** (`:44`): a fold over a probe, as a bag or a list, becomes a match.
 - **UnusedLet** (`:52`) drops a let whose variable is unused, and **SomeId** (`:59`) a match that rebuilds its option.
 - **AndTrue** and **IfConst**.
-- **ShareLookups** (`ShareLookup.v:109`): a lookup in a stored dictionary made twice or more in an expression, once where it is always made, is made once first, bound by a let. An unverified search picks the lookups, and `share` (`:16`), the replacement, is proved sound in general (`share_sem`, `share_ty`).
+- **ShareUpdates** and **ShareLookups** (`ShareLookup.v:123` and `:121`): an update of a stored dictionary, then a lookup in one, made twice or more in an expression, once where it is always made, is made once first, bound by a let. An unverified search picks what to share, and `share` (`:16`), the replacement, is proved sound in general (`share_sem`, `share_ty`).
 
 **Pipeline** (`pipeline/Pipeline.v`). `compile_anno` runs:
 1. Guard;

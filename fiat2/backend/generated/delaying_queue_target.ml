@@ -60,21 +60,8 @@ let step s_waiting (v_q : query) (emit : answer -> unit) =
          let v__found =
            M0.find_opt (match v_q with f, _, _, _ -> f) (match !s_waiting with f, _, _ -> f)
          in
-         ( (match v__found with
-           | None -> ( match !s_waiting with f, _, _ -> f)
-           | Some v__r ->
-               let v__acc = match !s_waiting with f, _, _ -> f in
-               let v__tup =
-                 let v_w = v__r in
-                 ( (match v_w with f, _ -> f),
-                   if
-                     ((match v_q with _, _, f, _ -> f) + match v_q with _, f, _, _ -> f)
-                     < match v_w with _, f -> f
-                   then (match v_q with _, _, f, _ -> f) + match v_q with _, f, _, _ -> f
-                   else match v_w with _, f -> f )
-               in
-               M0.add (match v__tup with f, _ -> f) v__tup v__acc),
-           (match v__found with
+         let v__updated =
+           match v__found with
            | None -> ( match !s_waiting with _, f, _ -> f)
            | Some v__tup ->
                let v__acc = match !s_waiting with _, f, _ -> f in
@@ -101,39 +88,24 @@ let step s_waiting (v_q : query) (emit : answer -> unit) =
                  (match v__tup with _, f -> f)
                  (fun v__old ->
                    Some (M2.update v__tup Rt.incr (match v__old with None -> M2.empty | Some v__b -> v__b)))
-                 v__acc),
-           Option.map fst
-             (M1.min_binding_opt
-                (match v__found with
-                | None -> ( match !s_waiting with _, f, _ -> f)
-                | Some v__tup ->
-                    let v__acc = match !s_waiting with _, f, _ -> f in
-                    let v__acc =
-                      M1.update
-                        (match v__tup with _, f -> f)
-                        (function
-                          | None -> None
-                          | Some v__b ->
-                              let v__b = M2.update v__tup (Rt.decr 1) v__b in
-                              if M2.is_empty v__b then None else Some v__b)
-                        v__acc
-                    in
-                    let v__tup =
-                      let v_w = v__tup in
-                      ( (match v_w with f, _ -> f),
-                        if
-                          ((match v_q with _, _, f, _ -> f) + match v_q with _, f, _, _ -> f)
-                          < match v_w with _, f -> f
-                        then (match v_q with _, _, f, _ -> f) + match v_q with _, f, _, _ -> f
-                        else match v_w with _, f -> f )
-                    in
-                    M1.update
-                      (match v__tup with _, f -> f)
-                      (fun v__old ->
-                        Some
-                          (M2.update v__tup Rt.incr
-                             (match v__old with None -> M2.empty | Some v__b -> v__b)))
-                      v__acc)) ));
+                 v__acc
+         in
+         ( (match v__found with
+           | None -> ( match !s_waiting with f, _, _ -> f)
+           | Some v__r ->
+               let v__acc = match !s_waiting with f, _, _ -> f in
+               let v__tup =
+                 let v_w = v__r in
+                 ( (match v_w with f, _ -> f),
+                   if
+                     ((match v_q with _, _, f, _ -> f) + match v_q with _, f, _, _ -> f)
+                     < match v_w with _, f -> f
+                   then (match v_q with _, _, f, _ -> f) + match v_q with _, f, _, _ -> f
+                   else match v_w with _, f -> f )
+               in
+               M0.add (match v__tup with f, _ -> f) v__tup v__acc),
+           v__updated,
+           Option.map fst (M1.min_binding_opt v__updated) ));
       if
         let v__pk_row =
           ( (match v_q with f, _, _, _ -> f),
@@ -214,6 +186,12 @@ let step s_waiting (v_q : query) (emit : answer -> unit) =
         | Some v__m -> v__m < (match v_q with _, _, f, _ -> f) + 1
       then begin
         s_waiting :=
+          let v__updated =
+            Rt.dict_range M1.split M1.add
+              (match !s_waiting with _, f, _ -> f)
+              (Some ((match v_q with _, _, f, _ -> f) + 1))
+              None
+          in
           ( List.fold_left
               (fun v__acc v__tup -> M0.remove (match v__tup with f, _ -> f) v__acc)
               (match !s_waiting with f, _, _ -> f)
@@ -236,16 +214,8 @@ let step s_waiting (v_q : query) (emit : answer -> unit) =
                                (Some ((match v_q with _, _, f, _ -> f) + 1)))
                             [])
                      else []))),
-            Rt.dict_range M1.split M1.add
-              (match !s_waiting with _, f, _ -> f)
-              (Some ((match v_q with _, _, f, _ -> f) + 1))
-              None,
-            Option.map fst
-              (M1.min_binding_opt
-                 (Rt.dict_range M1.split M1.add
-                    (match !s_waiting with _, f, _ -> f)
-                    (Some ((match v_q with _, _, f, _ -> f) + 1))
-                    None)) )
+            v__updated,
+            Option.map fst (M1.min_binding_opt v__updated) )
       end
       else begin
         ()

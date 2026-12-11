@@ -157,11 +157,9 @@ Definition sorted_ready :=
     "p" (EBinop OCons (attr "p" "v") (EAtom (ANil row_t))).
 
 
-(* A write whose lookup s the cleanup makes once, as _found *)
-Definition shared_write (s : expr) (i0 i1 i2 : expr) :=
-  CAssign "waiting" (shared_idxs s "_found" [("idx0", i0); ("idx1", i1); ("idx2", i2)]).
-
-Definition sooner_by_time := by_item "idx1" "_tup" (dict_update_body "ready_at" "w" sooner_row).
+(* The indexes after a write that leaves the ranged index d, which the cleanup computes once, as _updated *)
+Definition idxs_after (i0 d : expr) :=
+  ELet d "_updated" (ERecord [("idx0", i0); ("idx1", EVar "_updated"); ("idx2", EUnop ODictMinKey (EVar "_updated"))]).
 
 (* let mut waiting = {idx0 = unique_index(data), idx1 = range_index(ready_at), idx2 = min_index(ready_at)} in
    for q in queries:
@@ -178,10 +176,10 @@ Definition sooner_by_time := by_item "idx1" "_tup" (dict_update_body "ready_at" 
        'tick':
          let ready = [p.v | p <- list({| {k: w.ready_at, v: w} | w <- ready_rows |})] in
          if some_ready then
-           idx0, idx1, idx2 := fold(list(ready_rows), idx0, (d, r) -> d - r.data), idx1[q.now + 1 ..),
-                               minkey(idx1[q.now + 1 ..));
+           let d = idx1[q.now + 1 ..) in
+           idx0, idx1, idx2 := fold(list(ready_rows), idx0, (d', r) -> d' - r.data), d, minkey(d);
          out <~ {next: idx2, ready: ready}
-   where r and sooner(w) are as in the source, and d is written out at each use,
+   where r and sooner(w) are as in the source,
          some_ready = match idx2 with none -> false | some m -> m < q.now + 1,
          ready_rows = if some_ready then {| r | b <- values(idx1[.. q.now + 1)), r <- b |} else {||} *)
 Definition target : command :=
@@ -197,9 +195,11 @@ Definition target : command :=
           (CIf is_due
              (CAssign "out" (EBinop OCons (ERecord [("next", idx_at "idx2"); ("ready", now_ready)]) (ELoc "out")))
           (CSeq
-             (shared_write (EBinop OLookup (idx_at "idx0") (field "data"))
-                (by_item "idx0" "_r" (ELet (ELet (EVar "_r") "w" sooner_row) "_tup" (uniq_body ["data"] "_tup" "_acc")))
-                sooner_by_time (EUnop ODictMinKey sooner_by_time))
+             (CAssign "waiting"
+                (ERecord [("idx", let found := EBinop OLookup (idx_at "idx0") (field "data") in
+                                  ELet found "_found" (share found "_found" (idxs_after
+                                    (by_item "idx0" "_r" (ELet (ELet (EVar "_r") "w" sooner_row) "_tup" (uniq_body ["data"] "_tup" "_acc")))
+                                    (by_item "idx1" "_tup" (dict_update_body "ready_at" "w" sooner_row)))))]))
              (CIf key_guard
                 (write (insert_into "idx0" (uniq_body ["data"] "_tup" "_acc"))
                    (insert_into "idx1" (dict_body "ready_at" "_tup" "_acc" "_b" None))
@@ -209,8 +209,9 @@ Definition target : command :=
           (CLet sorted_ready "ready"
              (CSeq
                 (CIf some_ready
-                   (write (EFold (ESort LikeBag (ready_rows row_t)) (idx_at "idx0") "_tup" "_acc" (uniq_remove_body ["data"]))
-                      later (EUnop ODictMinKey later))
+                   (CAssign "waiting"
+                      (ERecord [("idx", idxs_after
+                         (EFold (ESort LikeBag (ready_rows row_t)) (idx_at "idx0") "_tup" "_acc" (uniq_remove_body ["data"])) later)]))
                    CSkip)
                 (CAssign "out"
                    (EBinop OCons (ERecord [("next", idx_at "idx2"); ("ready", EVar "ready")]) (ELoc "out")))))
