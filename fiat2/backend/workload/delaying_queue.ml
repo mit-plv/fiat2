@@ -1,7 +1,8 @@
 (* Random DelayingQueue workloads, shaped like a controller's retries: n items added first, waiting, then m
    operations drawn from a mix. A tick advances the clock by one; delays are uniform up to a bound that keeps
-   about n items waiting at the rate the mix adds them. A fraction dup of adds names a waiting item again, as
-   a controller requeues an object, and a fraction now of adds has no delay. *)
+   about n items waiting at the rate the mix adds new ones, the first items having waited a while already. A
+   fraction dup of adds names a waiting item again, as a controller requeues an object, and a fraction now
+   of adds has no delay. *)
 
 type query = Generated.Delaying_queue_source.query
 
@@ -44,7 +45,9 @@ end)
 let generate p : query list * query list =
   let rs = Random.State.make [| p.seed |] in
   let chance f = Random.State.float rs 1. < f in
-  let max_delay = max 1 (2 * p.n * p.mix.tick / max 1 p.mix.add) in
+  let new_per_tick = (1. -. p.dup) *. (1. -. p.now) *. float (max 1 p.mix.add) /. float (max 1 p.mix.tick) in
+  let max_delay = max 1 (int_of_float (2. *. float p.n /. new_per_tick)) in
+  let a_delay () = 1 + Random.State.int rs max_delay in
   (* The waiting items as (id, ready time), by id, and by ready time *)
   let waiting = Pool.create fst in
   let due = ref W.empty in
@@ -55,7 +58,7 @@ let generate p : query list * query list =
   in
   let add () =
     let data = match Pool.choose rs waiting with Some (d, _) when chance p.dup -> d | _ -> item () in
-    let delay = if chance p.now then 0 else 1 + Random.State.int rs max_delay in
+    let delay = if chance p.now then 0 else a_delay () in
     let ready = !clock + delay in
     (if delay >= 1 then
        match Pool.find waiting data with
@@ -87,5 +90,12 @@ let generate p : query list * query list =
     in
     go (Random.State.int rs total) ops ()
   in
-  let setup = List.init p.n (fun _ -> add ()) in
+  let setup =
+    List.init p.n (fun _ ->
+        (* What is left of a delay, of which some has passed: the less the likelier *)
+        let data = item () and delay = min (a_delay ()) (a_delay ()) in
+        Pool.add waiting (data, delay);
+        due := W.add (delay, data) !due;
+        (data, delay, 0, "add_after"))
+  in
   (setup, List.init p.m (fun _ -> pick ()))
