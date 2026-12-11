@@ -267,7 +267,7 @@ End Area.
 
 Module Delaying.
   Import DelayingQueue.
-  Definition ab : list abbrev := (idxs "waiting" "idx" 2 ++ [("r", None, row_of_query); ("least([w.ready_at | w <- waiting])", None, next); ("sooner", Some "w", sooner_row); ("ready_rows", None, ready_rows)])%list.
+  Definition ab : list abbrev := (idxs "waiting" "idx" 3 ++ [("r", None, row_of_query); ("least([w.ready_at | w <- waiting])", None, next); ("sooner", Some "w", sooner_row); ("some_ready", None, some_ready); ("ready_rows", None, ready_rows None); ("ready_rows", None, ready_rows row_t)])%list.
   Example printed_source : print_scommand ab source =
 "table waiting : list {data: string, ready_at: int} where unique(data) in
 for q in queries:
@@ -283,26 +283,30 @@ for q in queries:
       out <~ {next: least([w.ready_at | w <- waiting]), ready: ready}".
   Proof. vm_compute. reflexivity. Qed.
   Example printed_target : print_command ab target =
-"let mut waiting = {idx0 = unique_index(data), idx1 = range_index(ready_at)} in
+"let mut waiting = {idx0 = unique_index(data), idx1 = range_index(ready_at), idx2 = min({ _tup.ready_at | _tup <- ∅ })} in
 for q in queries:
   switch q.op:
     'add_after':
-      if q.delay < 1 then out <~ {next: minkey(idx1), ready: [r]}
+      if q.delay < 1 then out <~ {next: idx2, ready: [r]}
       else
         let _found = idx0[q.data] in
-        idx0, idx1 :=
+        idx0, idx1, idx2 :=
           match _found with none -> idx0 | some _r -> idx0[_r.data := sooner(_r)],
-          match _found with none -> idx1 | some _tup -> idx1[_tup.ready_at -= {|_tup|}][sooner(_tup).ready_at += {|sooner(_tup)|}];
+          match _found with none -> idx1 | some _tup -> idx1[_tup.ready_at -= {|_tup|}][sooner(_tup).ready_at += {|sooner(_tup)|}],
+          minkey(match _found with none -> idx1 | some _tup -> idx1[_tup.ready_at -= {|_tup|}][sooner(_tup).ready_at += {|sooner(_tup)|}]);
         if bag(idx0[q.data]) == {||} then
-          idx0, idx1 :=
+          idx0, idx1, idx2 :=
             idx0[q.data := r],
-            idx1[r.ready_at += {|r|}]
+            idx1[r.ready_at += {|r|}],
+            let _new = r.ready_at in match idx2 with none -> some(_new) | some _m -> if _new < _m then some(_new) else some(_m)
     'tick':
       let ready = [p.v | p <- list({| {k: w.ready_at, v: w} | w <- ready_rows |})] in
-      idx0, idx1 :=
-        fold(list(ready_rows), idx0, (_acc, _tup) -> _acc - _tup.data),
-        idx1[q.now + 1 ..);
-      out <~ {next: minkey(idx1), ready: ready}".
+      if some_ready then
+        idx0, idx1, idx2 :=
+          fold(list(ready_rows), idx0, (_acc, _tup) -> _acc - _tup.data),
+          idx1[q.now + 1 ..),
+          minkey(idx1[q.now + 1 ..));
+      out <~ {next: idx2, ready: ready}".
   Proof. vm_compute. reflexivity. Qed.
 End Delaying.
 

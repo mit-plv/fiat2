@@ -134,6 +134,7 @@ Definition single (ks : list string) : option string := match ks with [a] => Som
    names; the trigram index is keyed by the first single-attribute key. A range with an equality on a
    non-key wants a nested index, which also serves the ranges on its outer attribute but not their least
    value; with an equality on a key it wants a ranged index, the key's unique index serving the equality.
+   A least value wants a min index, and a ranged index to keep it up to date.
    The order of kinds only names them. *)
 Definition choices_of (keys : list (list string)) (ds : list demand) : list index_choice :=
   let is_key ks := existsb (names_eqb ks) keys in
@@ -153,7 +154,7 @@ Definition choices_of (keys : list (list string)) (ds : list demand) : list inde
   let counts := dedup names_eqb (flat_map (fun d => match d with DCount ks => [ks] | _ => [] end) ds) in
   let nested := dedup (fun p q => String.eqb (fst p) (fst q) && String.eqb (snd p) (snd q))
                   (flat_map (fun d => match d with DRangeEq a b => if is_key [b] then [] else [(a, b)] | _ => [] end) ds) in
-  let mins := flat_map (fun d => match d with DMin a => [a] | _ => [] end) ds in
+  let mins := dedup String.eqb (flat_map (fun d => match d with DMin a => [a] | _ => [] end) ds) in
   let ranges := filter (fun a => existsb (String.eqb a) mins || negb (existsb (fun p => String.eqb a (fst p)) nested))
                   (dedup String.eqb (flat_map (fun d => match d with
                                                          | DRange a | DMin a => [a]
@@ -167,7 +168,7 @@ Definition choices_of (keys : list (list string)) (ds : list demand) : list inde
   ++ (match pk with Some k => List.map (fun '(a, seps) => TriIdx a k seps) texts | None => [] end)
   ++ List.map DictIdx bagged ++ List.map CountIdx counts ++ List.map RangeIdx ranges
   ++ (match near with Some (ax, ay, r) => [GridIdx ax ay (2 * r)] | None => [] end)
-  ++ List.map (fun p => NestIdx (fst p) (snd p)) nested.
+  ++ List.map (fun p => NestIdx (fst p) (snd p)) nested ++ List.map MinIdx mins.
 
 Section WithMap.
   Context {tenv : map.map string type} {tenv_ok : map.ok tenv}.

@@ -7,12 +7,13 @@
      ready time, and sets a timer for the least ready time left. The map keeps one entry per item; here the
      item is a declared key.
    Patterns: unique-key check on insert; update by a unique attribute; range lookup by an attribute; delete by
-     a range of an attribute; min lookup by an attribute; several indexes on one table; table replaced by its
-     indexes.
+     a range of an attribute; min lookup by an attribute; several indexes on one table; one index maintained by
+     reading another; table replaced by its indexes.
    Expected: the ready entries are the buckets of a ranged index on the ready time up to the current time,
-     sorted, taking them out restricts that index and deletes their keys from the index on item, the least
-     ready time is the least key of the ranged index, also on an add with no delay, which writes nothing,
-     every write maintains both indexes incrementally, and the list is erased. *)
+     sorted, and taking them out restricts that index and deletes their keys from the index on item; the least
+     ready time is stored in a min index, compared with the time of an item added, read off the ranged index
+     after other writes, and tested first at a tick, which neither reads nor writes the others unless an item
+     is ready; every write maintains all three indexes incrementally, and the list is erased. *)
 
 Require Import fiat2.Language fiat2.Value fiat2.Interpret fiat2.TypeSystem fiat2.TypeSound fiat2.Utils fiat2.Invariant
   fiat2.constraint.Surface fiat2.constraint.KeyCheck fiat2.index.UniqueIndex fiat2.index.DictIndex fiat2.FlatmapForms
@@ -106,7 +107,7 @@ Definition source : scommand :=
 
 Definition annotated :=
   {| program := source;
-     indexes := [("waiting", [UniqIdx ["data"]; RangeIdx "ready_at"])] |}.
+     indexes := [("waiting", [UniqIdx ["data"]; RangeIdx "ready_at"; MinIdx "ready_at"])] |}.
 
 Example selected : select Gstore Genv source = Success annotated.
 Proof. reflexivity. Qed.
@@ -117,7 +118,8 @@ Definition row_t := Some row_ty.
 
 Definition dispatch (op : string) (c1 c2 : command) := CIf (op_is op) c1 c2.
 
-Definition write (i0 i1 : expr) := CAssign "waiting" (ERecord [("idx", ERecord [("idx0", i0); ("idx1", i1)])]).
+Definition write (i0 i1 i2 : expr) :=
+  CAssign "waiting" (ERecord [("idx", ERecord [("idx0", i0); ("idx1", i1); ("idx2", i2)])]).
 
 Definition key_guard :=
   ELet row_of_query "_pk_row"
@@ -133,61 +135,85 @@ Definition by_item (tag : string) (x : string) (body : expr) :=
 
 Definition up_to_now := ETernop ODictRange (idx_at "idx1") (EAtom (ANone (Some TInt))) (EUnop OSome until_now).
 
-Definition ready_rows := EFlatmap LikeBag (EUnop ODictValues up_to_now) "_b" (EVar "_b").
+(* Whether some item is ready: the least ready time has come *)
+Definition some_ready :=
+  EOptMatch (idx_at "idx2") (EAtom (ABool false)) "_m" (EBinop OLess (EVar "_m") until_now).
+
+Definition ready_rows (t : option type) :=
+  EIf some_ready (EFlatmap LikeBag (EUnop ODictValues up_to_now) "_b" (EVar "_b")) (EAtom (AEmptyBag t)).
+
+Definition later := ETernop ODictRange (idx_at "idx1") (EUnop OSome until_now) (EAtom (ANone (Some TInt))).
+
+Definition least_with (r : expr) :=
+  ELet (EAccess r "ready_at") "_new"
+    (EOptMatch (idx_at "idx2") (EUnop OSome (EVar "_new")) "_m"
+       (EIf (EBinop OLess (EVar "_new") (EVar "_m")) (EUnop OSome (EVar "_new")) (EUnop OSome (EVar "_m")))).
 
 Definition sorted_ready :=
   EFlatmap LikeList
     (ESort LikeBag
-       (flatmap_proj_bag ready_rows "w" (ERecord [("k", attr "w" "ready_at"); ("v", EVar "w")])
+       (flatmap_proj_bag (ready_rows None) "w" (ERecord [("k", attr "w" "ready_at"); ("v", EVar "w")])
           (Some (TRecord [("k", TInt); ("v", row_ty)]))))
     "p" (EBinop OCons (attr "p" "v") (EAtom (ANil row_t))).
 
 
 (* A write whose lookup s the cleanup makes once, as _found *)
-Definition shared_write (s : expr) (i0 i1 : expr) := CAssign "waiting" (shared_idxs s "_found" [("idx0", i0); ("idx1", i1)]).
+Definition shared_write (s : expr) (i0 i1 i2 : expr) :=
+  CAssign "waiting" (shared_idxs s "_found" [("idx0", i0); ("idx1", i1); ("idx2", i2)]).
 
-(* let mut waiting = {idx0 = unique_index(data), idx1 = range_index(ready_at)} in
+Definition sooner_by_time := by_item "idx1" "_tup" (dict_update_body "ready_at" "w" sooner_row).
+
+(* let mut waiting = {idx0 = unique_index(data), idx1 = range_index(ready_at), idx2 = min_index(ready_at)} in
    for q in queries:
      switch q.op:
        'add_after':
-         if q.delay < 1 then out <~ {next: minkey(idx1), ready: [r]}
+         if q.delay < 1 then out <~ {next: idx2, ready: [r]}
          else
            let found = idx0[q.data] in
-           idx0, idx1 :=
-             match found with none -> idx0 | some w -> idx0[w.data := sooner(w)],
-             match found with none -> idx1 | some w -> idx1[w.ready_at -= {|w|}][sooner(w).ready_at += {|sooner(w)|}];
-           if bag(idx0[q.data]) == {||} then idx0, idx1 := idx0[r.data := r], idx1[r.ready_at += {|r|}]
+           let d = match found with none -> idx1 | some w -> idx1[w.ready_at -= {|w|}][sooner(w).ready_at += {|sooner(w)|}] in
+           idx0, idx1, idx2 := match found with none -> idx0 | some w -> idx0[w.data := sooner(w)], d, minkey(d);
+           if bag(idx0[q.data]) == {||} then
+             idx0, idx1, idx2 := idx0[r.data := r], idx1[r.ready_at += {|r|}],
+                                 match idx2 with none -> some(r.ready_at) | some m -> some(min(r.ready_at, m))
        'tick':
          let ready = [p.v | p <- list({| {k: w.ready_at, v: w} | w <- ready_rows |})] in
-         idx0, idx1 := fold(list(ready_rows), idx0, (d, r) -> d - r.data), idx1[q.now + 1 ..);
-         out <~ {next: minkey(idx1), ready: ready}
-   where r and sooner(w) are as in the source,
-         ready_rows = {| r | b <- values(idx1[.. q.now + 1)), r <- b |} *)
+         if some_ready then
+           idx0, idx1, idx2 := fold(list(ready_rows), idx0, (d, r) -> d - r.data), idx1[q.now + 1 ..),
+                               minkey(idx1[q.now + 1 ..));
+         out <~ {next: idx2, ready: ready}
+   where r and sooner(w) are as in the source, and d is written out at each use,
+         some_ready = match idx2 with none -> false | some m -> m < q.now + 1,
+         ready_rows = if some_ready then {| r | b <- values(idx1[.. q.now + 1)), r <- b |} else {||} *)
 Definition target : command :=
   CLetMut
     (ERecord [("idx", ERecord [("idx0", uniq_fold ["data"] (EAtom (ANil row_t)));
-                               ("idx1", dict_fold Ranged "ready_at" (EAtom (ANil row_t)))])])
+                               ("idx1", dict_fold Ranged "ready_at" (EAtom (ANil row_t)));
+                               ("idx2", EACIFold AGMin (flatmap_proj_set (EAtom (AEmptySet row_t)) "_tup" (attr "_tup" "ready_at") None))])])
     "waiting"
-    (Some (TRecord [("idx", TRecord [("idx0", uniq_ty TString row_tl); ("idx1", dict_ty Ranged TInt row_tl)])]))
+    (Some (TRecord [("idx", TRecord [("idx0", uniq_ty TString row_tl); ("idx1", dict_ty Ranged TInt row_tl); ("idx2", TOption TInt)])]))
     nil
     (CForeach (EVar "queries") "q"
        (dispatch "add_after"
           (CIf is_due
-             (CAssign "out" (EBinop OCons (ERecord [("next", EUnop ODictMinKey (idx_at "idx1")); ("ready", now_ready)]) (ELoc "out")))
+             (CAssign "out" (EBinop OCons (ERecord [("next", idx_at "idx2"); ("ready", now_ready)]) (ELoc "out")))
           (CSeq
-             (shared_write (EBinop OLookup (idx_at "idx0") (field "data")) (by_item "idx0" "_r" (ELet (ELet (EVar "_r") "w" sooner_row) "_tup" (uniq_body ["data"] "_tup" "_acc")))
-                (by_item "idx1" "_tup" (dict_update_body "ready_at" "w" sooner_row)))
+             (shared_write (EBinop OLookup (idx_at "idx0") (field "data"))
+                (by_item "idx0" "_r" (ELet (ELet (EVar "_r") "w" sooner_row) "_tup" (uniq_body ["data"] "_tup" "_acc")))
+                sooner_by_time (EUnop ODictMinKey sooner_by_time))
              (CIf key_guard
                 (write (insert_into "idx0" (uniq_body ["data"] "_tup" "_acc"))
-                   (insert_into "idx1" (dict_body "ready_at" "_tup" "_acc" "_b" None)))
+                   (insert_into "idx1" (dict_body "ready_at" "_tup" "_acc" "_b" None))
+                   (least_with row_of_query))
                 CSkip)))
        (dispatch "tick"
           (CLet sorted_ready "ready"
              (CSeq
-                (write (EFold (ESort LikeBag ready_rows) (idx_at "idx0") "_tup" "_acc" (uniq_remove_body ["data"]))
-                   (ETernop ODictRange (idx_at "idx1") (EUnop OSome until_now) (EAtom (ANone (Some TInt)))))
+                (CIf some_ready
+                   (write (EFold (ESort LikeBag (ready_rows row_t)) (idx_at "idx0") "_tup" "_acc" (uniq_remove_body ["data"]))
+                      later (EUnop ODictMinKey later))
+                   CSkip)
                 (CAssign "out"
-                   (EBinop OCons (ERecord [("next", EUnop ODictMinKey (idx_at "idx1")); ("ready", EVar "ready")]) (ELoc "out")))))
+                   (EBinop OCons (ERecord [("next", idx_at "idx2"); ("ready", EVar "ready")]) (ELoc "out")))))
           CSkip))).
 
 Example compiled : compile_anno Gstore Genv annotated = Success target.

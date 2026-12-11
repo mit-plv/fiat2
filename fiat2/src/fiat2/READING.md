@@ -12,7 +12,7 @@ Paths are relative to `src/fiat2/`. Line numbers are as of commit a579477; the g
 | 4 | `constraint/` | 2.2k | declared constraints, elaboration to guards, the guard rewrites |
 | 5 | `index/IndexInterface.v`, `IndexTransf.v`, `CompoIndex.v`, `IndexUtils.v` | 1.7k | how an index is created and its invariant installed |
 | 6 | `index/DictIndex.v`, `ListIndex.v`, `RangeIndex.v`, `UniqueIndex.v` | 3.6k | the main index kinds and their rules |
-| 7 | `index/CountIndex.v`, `TrigramIndex.v`, `Cleanup.v`, `ShareLookup.v` | 3.8k | the remaining kinds; cleanups |
+| 7 | `index/CountIndex.v`, `MinIndex.v`, `TrigramIndex.v`, `Cleanup.v`, `ShareLookup.v` | 3.8k | the remaining kinds; cleanups |
 | 8 | `rules/CollectionTransf.v`, `FlatmapTransf.v`, `KeyRecord.v`, `OrientEq.v`, `SplitAnd.v`, `BoolTransf.v`, `EraseField.v` | 2k | the rules that are not about one index kind |
 | 9 | `pipeline/Pipeline.v` | 0.3k | how the pieces compose, and the top theorem |
 | 10 | `eval/` | 2k | the examples |
@@ -120,7 +120,7 @@ You can skim `Utils.v`, `TypeSound.v`, `StringFacts.v` and `Substitute.v`. They 
 2. A *Read rule* replaces each `to_idx tbl` with the stored `tbl.idx_i`, justified by the `IndexInv` in the context.
    - Then `EraseField` drops `tbl.tbl` if nothing reads it.
 
-**Representations.** All index kinds are dictionaries; they differ in key and bucket.
+**Representations.** All index kinds but min are dictionaries; they differ in key and bucket.
 
 | kind | `index_choice` | key | bucket | fold | file |
 |---|---|---|---|---|---|
@@ -130,6 +130,7 @@ You can skim `Utils.v`, `TypeSound.v`, `StringFacts.v` and `Substitute.v`. They 
 | unique | `UniqIdx ks` | `key_at ks x` (attribute, or record of attributes) | one row | `uniq_fold ks` | `UniqueIndex.v` |
 | trigram | `TriIdx a pk seps` | each trigram of each word of `x.a` | set of primary keys | `tri_fold` | `TrigramIndex.v:29` |
 | count | `CountIdx ks` | `key_at ks x`; `nil` gives the total | number of rows | `count_fold ks` | `CountIndex.v:20` |
+| min | `MinIdx a` | not a dictionary | the least `x.a` (int), or none | `least a` | `MinIndex.v:13` |
 | grid | `GridIdx ax ay cs` | the cell `{cx: x.ax / cs, cy: x.ay / cs}` | bag of rows | `grid_fold` | `GridIndex.v` |
 
 The dictionary and grid indexes share their insert, remove and update steps (`key_body`, `key_remove_body`, `key_update_body` in `DictIndex.v`), which are parametrized by the key expression; the value-level lemmas take the key as a function `kf`.
@@ -174,6 +175,9 @@ Guard (`guard_rule`, above) is not chosen: `guard_pass` (`pipeline/Pipeline.v:27
 | CountDelete | `count_delete_head` (`CountIndex.v:112`) | count index of a delete by its own key → `ODelete` | — |
 | CountKeyDelete | `count_key_delete_head` (`:137`) | count index of a delete by a unique key → decrement the row's key, found through the unique index | key declared |
 | CountSub | `count_sub_head` (`:163`) | total count of any delete → total minus the count of the removed rows | — |
+| MinCons | `min_cons_head` (`MinIndex.v:48`) | min index of `r :: l` → `r.a` compared with the min index of `l` | — |
+| MinWrite | `min_write_rule` (`:166`) | min index after any other write → `ODictMinKey` of the ranged index after that write, as MinKey | stored ranged index on `a` |
+| MinSkipDelete | `min_skip_delete` (`:89`, command) | delete of the rows with `x.a < hi` → the same, if the least `x.a` is below `hi`; before CreateIdxs | — |
 | GridRemove, GridUpdate | `grid_remove_head`, `grid_update_head` (`GridIndex.v`) | grid index of a delete or update → move each touched row out of, or between, cells | `rows_served` |
 
 **Reads**
@@ -184,6 +188,7 @@ Guard (`guard_rule`, above) is not chosen: `guard_pass` (`pipeline/Pipeline.v:27
 | ListLookup | `list_lookup_rule` (`ListIndex.v:670`, head at `:117`) | list filter `x.a = k`, or its bag → bucket lookup, in order | stored list index on `a` |
 | RangeLookup | `range_lookup_rule` (`RangeIndex.v:538`) | bag filter on a range of `x.a` → values of `ODictRange` | stored ranged index |
 | MinKey | `min_key_rule` (`:524`) | `min {x.a}` → `ODictMinKey` | stored ranged index |
+| MinSkip | `min_skip_rule` (`MinIndex.v:173`) | bag filter `x.a < hi` → the same if the least `x.a` is below `hi`, else empty | stored min index |
 | UniqLookup | `uniq_lookup_rule` (`UniqueIndex.v:964`) | key filter → probe | key declared and stored |
 | UniqScan | `uniq_scan_rule` (`:634` head) | `OBagOfList l` → `ODictValues` of a stored unique index | key declared and stored |
 | TriLookup | `tri_lookup_rule` (`TrigramIndex.v:950`) | word-similarity filter → count prefilter over buckets, recheck | stored trigram index + key |
@@ -191,7 +196,7 @@ Guard (`guard_rule`, above) is not chosen: `guard_pass` (`pipeline/Pipeline.v:27
 | CountLookup | `count_lookup_rule` (`CountIndex.v:606`) | count of a key filter, or of all rows → lookup | stored count index |
 | GridNear | `grid_near_rule` (`GridIndex.v`) | rows within distance r of a point → the 2x2 cells from the cell of the point less r, rechecked | stored grid index with cells at least 2r wide |
 
-**Index reads** (the second stage): DictRead, ListRead, UniqRead, TriRead, CountRead and GridRead replace each fold with the stored aux.
+**Index reads** (the second stage): DictRead, ListRead, UniqRead, TriRead, CountRead, GridRead and MinRead replace each fold with the stored aux; MinRead runs with the lookups, before MinKey.
 
 **Cleanups** (`index/Cleanup.v`, `BoolTransf.v`). These run after the chosen rules, always, in a fixed order. Each saves a constant amount of work:
 - **ReuseLookup** (`:213`): reuses a repeated lookup.
@@ -205,7 +210,7 @@ Guard (`guard_rule`, above) is not chosen: `guard_pass` (`pipeline/Pipeline.v:27
 
 **Pipeline** (`pipeline/Pipeline.v`). `compile_anno` runs:
 1. Guard;
-2. KeyRecord, OrientEq, each table's CreateIdxs, then `rule_order`, each as a pass over the whole program;
+2. KeyRecord, OrientEq, MinSkipDelete for each min index, each table's CreateIdxs, then `rule_order`, each as a pass over the whole program;
 3. the cleanups;
 4. the erasures.
 
@@ -225,13 +230,14 @@ other rules that fire, those whose removal changes the compiled program.
 | WindowStore | Range start | RangeWrite, IfIntoFlatmap, AnnotateCollection, SplitAnd, RangeLookup, DictRead |
 | FuzzySearch | Uniq id, Tri title | UniqDelete, TriDelete, TriLookup, UniqRead, TriRead |
 | UserSearch | Uniq id, Tri name, Dict name | UniqDelete, DictRemove, TriDelete, IfIntoFlatmap, AnnotateCollection, TriContains, SetFilterBag, UniqLookup, DictLookup, UniqScan, UniqRead, DictRead, TriRead |
-| DelayingQueue | Uniq data, Range ready_at | UniqUpdate, RangeWrite, UniqDeleteWhere, DictUpdate, IfIntoFlatmap, AnnotateCollection, MinKey, UniqLookup, RangeLookup, UniqRead, DictRead |
+| DelayingQueue | Uniq data, Range ready_at, Min ready_at | MinSkipDelete, UniqUpdate, MinCons, MinWrite, RangeWrite, UniqDeleteWhere, DictUpdate, IfIntoFlatmap, AnnotateCollection, MinSkip, MinRead, UniqLookup, RangeLookup, UniqRead, DictRead |
 | InFlightRequests | Uniq id, List node, Count node, Count total, Range deadline | UniqDelete, UniqDeleteWhere, DictRemove, ListDelete, ListRemove, CountDelete, CountKeyDelete, CountSub, IfIntoFlatmap, AnnotateCollection, SetFilterBag, CountLookup, UniqLookup, ListLookup, RangeLookup, UniqRead, DictRead, ListRead, CountRead |
 | MarkerGrid | Uniq id, Grid (x, y) with cells 160 wide | UniqUpdate, UniqDelete, GridRemove, GridUpdate, UniqLookup, GridNear, UniqRead, GridRead |
 
 `rule_order` puts each rule after the rules that produce its input, and before the more general rules matching
 the same term, in five groups:
-1. updates and inserts (UniqUpdate, UniqUpdateWhere, DictSnoc, FoldCons);
+1. updates and inserts (UniqUpdate, UniqUpdateWhere, MinCons, MinWrite, DictSnoc, FoldCons), the min index's
+   before the rules that rewrite the ranged index it reads;
 2. deletes, the specific before the general (RangeWrite before DictRemove, UniqDelete before UniqCrossDelete before
    UniqDeleteWhere, DictDelete before DictRemove, ListDelete before ListRemove);
 3. normalizing reads (SwapFlatmapIf, IfIntoFlatmap, AnnotateCollection, PushDownCollection, then TriLookup and
@@ -243,7 +249,7 @@ the same term, in five groups:
 
 These bear on the selector and the OCaml backend.
 
-- **Rules no example uses:** DictSnoc and OrientEq, which appear only in tests.
+- **Rules no example uses:** DictSnoc and OrientEq, which appear only in tests, and MinKey, whose head MinWrite applies.
 - **Rule order:** fixed by `rule_order`; each constraint in it is one rule producing another's input, or a specific rule
   preceding a more general one matching the same term.
 - **Silent rules:** a rule that does not match leaves the program unchanged. A selector can measure whether a rule fired only by comparing outputs.
