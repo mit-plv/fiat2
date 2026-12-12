@@ -1,6 +1,6 @@
 # Results
 
-The timings of `sh bench/run_all.sh` with default options, at commit 9b1a2af, or e774df0 for InFlightRequests, 9b60c72 for DelayingQueue and 345b2c9 for UserSearch, EntityRegistry, AreaRegistry and FuzzySearch, on an Apple M2 Max (each example's `.txt` gives the commit, compiler and machine). Each example runs on a read-heavy and a write-heavy mix: n rows set up, then m = 10,000 operations, for n from 1,000 doubling to 512,000. A program stops growing once one run of it takes over 60 s, so the source has only the smallest sizes and some baselines stop early.
+The timings of `sh bench/run_all.sh` with default options, at commit 9b1a2af, or e774df0 for InFlightRequests, f68d0a3 for DelayingQueue and 345b2c9 for UserSearch, EntityRegistry, AreaRegistry and FuzzySearch, on an Apple M2 Max (each example's `.txt` gives the commit, compiler and machine). Each example runs on a read-heavy and a write-heavy mix: n rows set up, then m = 10,000 operations, for n from 1,000 doubling to 512,000. A program stops growing once one run of it takes over 60 s, so the source has only the smallest sizes and some baselines stop early.
 
 Setup and operations are reported separately. Since m is fixed, a run's total at large n is mostly setup and hides the operations.
 
@@ -19,7 +19,7 @@ Ratios are the baseline's time over the target's: above 1× the target is faster
 | AreaRegistry | unique id, unique name, dict by floor | 1.28× → 1.27× | 0.88× → 0.82× (0.72–1.19×) | 0.97–1.15× | 0.27 / 0.27 |
 | FuzzySearch | unique id, trigrams of title | 0.98× → 0.77× (128k) | 1.14× → 0.75× (256k) | 1.50× → 1.15× | 1.21 / 1.15 |
 | MarkerGrid | unique id, grid on x, y | 0.31× → 1.07× | 0.55× → 0.96× | 0.63–0.88× | 0.19 / 0.38 |
-| DelayingQueue | unique item, range by ready time | 0.45× → 0.34× | 0.65× → 0.42× | 0.30–0.67× | 0.24 / 0.21 |
+| DelayingQueue | unique item, range by ready time, min ready time | 0.53× → 0.37× | 0.65× → 0.42× | 0.30–0.66× | 0.25 / 0.21 |
 
 No target is in a worse complexity class than its baseline.
 - Where both scan, per op (UserSearch, FuzzySearch, WindowStore), the fitted k agree within 0.06.
