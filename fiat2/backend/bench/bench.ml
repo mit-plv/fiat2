@@ -1,8 +1,9 @@
 (* Times each example's programs (source, compiled target, original design) on the same random workloads,
-   the setup phase (filling the table) and the operations phase separately. At each table size, it samples
-   each program on workloads of successive seeds until the 95% confidence intervals of both phases' means are
-   within a fraction of the means, or a cap is reached; then it doubles the size (or adds -step), dropping the
-   programs a run of which exceeded the time limit. Writes one CSV row per sample. *)
+   the setup phase (filling the table) and the operations phase separately. At each table size, after one
+   untimed run of each program, it samples each program on workloads of successive seeds until the 95%
+   confidence intervals of both phases' means are within a fraction of the means, or a cap is reached; then it
+   doubles the size (or adds -step), dropping the programs a run of which exceeded the time limit. Writes one
+   CSV row per sample. *)
 
 (* One run of a program on a workload: the seconds its setup and its operations took, and its answer count *)
 type run = unit -> float * float * int
@@ -263,6 +264,10 @@ let () =
         (fun p -> { name = p; setups = []; opss = []; spent = 0.; over = false; finished = false })
         !active
     in
+    (* One untimed run of each program first: the first run after starting or changing size grows the heap,
+       and so does more GC work than the runs after it *)
+    let _, runs = programs !seed !n !m in
+    List.iter (fun (p, r) -> if List.mem p !active then ignore (r ())) runs;
     let i = ref 0 in
     while List.exists (fun a -> not a.finished) accs do
       let g, runs = programs (!seed + !i) !n !m in
