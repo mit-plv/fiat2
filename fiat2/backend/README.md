@@ -9,8 +9,8 @@ Compiles the examples' source and compiled programs to OCaml.
 - `conv/`: the generated conversions between each program's queries and answers and the extracted Rocq values, used only for checking.
 - `workload/`: seeded random query streams for each example, with `show` printing one's statistics and whether the source and target answer it alike.
 - `baseline/`: each example's original design, written by hand on the same representations, with the same query and answer types.
-- `bench/`: times each example's source, target and baseline on the same workloads, the setup and the operations separately, sampling each, after one untimed run, on successive seeds until the means' 95% confidence intervals are tight, and doubling the table size until a program exceeds a time limit; writes one CSV row per sample.
-- `results/`: the timings, one CSV per example at a 50% read share, with the commit, compiler and machine they came from, and as supplementary material the sweep of read shares in `ratios/` and the read-heavy and write-heavy mixes in `mixes/`; its README summarizes them and the causes of the gaps between target and baseline.
+- `bench/`: times each example's source, target and baseline on the same workloads, the setup and the operations separately, sampling each, after one untimed run, on successive seeds until the means' 95% confidence intervals are tight, and growing the table from 1,000 rows by 1,000 up to 12,000, or until a program exceeds a time limit; writes one CSV row per sample.
+- `results/`: the timings, one CSV per example at a 50% read share, with the commit, compiler and machine they came from, and as supplementary material the sweep of read shares in `ratios/`; its README summarizes them and the causes of the gaps between target and baseline.
 - `check/`: compares the generated programs' and the baselines' answers with the ones the Rocq examples pin, and on random workloads with the extracted interpreter's runs of the source and the target.
 
 Build with `make` at the root, then `dune build` here, which regenerates, formats and promotes `generated/` and `conv/`; check with `dune exec ./check/check.exe`.
