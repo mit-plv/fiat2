@@ -27,7 +27,7 @@ Against the source, the target is 13× faster on WindowStore at 512k, and 167× 
 
 No target is in a worse complexity class than its baseline.
 - Where both scan, per op (UserSearch, FuzzySearch, WindowStore), the fitted k agree within 0.06.
-- Elsewhere both are O(log n) per op. A k of 0.2–0.4 over this range, against about 0.1 for log n alone, comes from cache misses, so differences there reflect how many tree nodes an operation touches.
+- Elsewhere both are O(log n) per op. A k of 0.2–0.4 over this range, against about 0.1 for log n alone, comes from cache misses: between 16k and 512k the heaps grow from tens to hundreds of MB and leave the caches. How fast an operation's misses grow depends on how it reaches memory (tree depth, nested or flat maps, rows in buckets, rows scattered over the heap), not on its complexity class, so the ratio drifts over this range. Past it, the ratio stops drifting and stays within a band with no trend ([large n](#large-n)), so k over 1k–512k measures this transition, not the complexity.
 - The large wins are the asymptotic gaps the indexes were chosen for.
 
 ## The gaps
@@ -39,9 +39,23 @@ Three causes recur:
 
 Two gaps are in the generated code:
 - FuzzySearch's search keeps its counts per candidate as records holding the id as well as the count, because a dictionary can be read only by its values (`count_keys`, `src/fiat2/index/TrigramIndex.v:572`). The map of counts grows with n and is promoted out of the minor heap, so the ratio falls with n.
-- MarkerGrid's near query makes three passes over the nearby markers, as the program does, where the original makes one. This cost does not grow with n, so it dominates at small n only.
+- MarkerGrid's near query makes three passes over the nearby markers, as the program does, where the original makes one. This cost does not grow with n, so it dominates at small n only. The ratio's rise up to 512k also comes from the baseline's cache misses: its cells link to markers scattered over the heap, so its near query slows as the heap outgrows the cache (adding the setup in cell order halves its time at 512k).
 
 ## Supplementary
+
+### Large n
+
+`large/` times the target and the baseline of the O(log n) examples whose ratio drifts up to 512k, at 50% reads from n = 256k doubling to 4M (8M for MarkerGrid), at commit f88f84e. EntityRegistry stops at 2M: the harness overflows the stack building the 4M run. The ops ratio:
+
+| example | 1k → 512k (main run) | 1M | 2M | 4M |
+|---|---|---|---|---|
+| InformerCache | 3.7× → 1.52× | 1.29× | 2.19× | 1.63× |
+| EntityRegistry | 1.04× → 1.50× | 1.15× | 1.38× | — |
+| AreaRegistry | 0.92× → 0.84× | 0.73× | 0.95× | 0.83× |
+| MarkerGrid | 0.36× → 0.94× | 0.93× | 1.18× | 1.12× (8M: 0.95×) |
+| DelayingQueue | 0.54× → 0.38× | 0.46× | 0.43× | 0.57× |
+
+Past 512k none of the ratios keeps drifting. A single size varies by 20–40% from its neighbours, though the samples at one size agree within a few percent, so the band means more than any one value.
 
 ### The read share
 

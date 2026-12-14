@@ -1,0 +1,5 @@
+date: 2026-12-13T18:39 (local, file time)
+commit: f88f84e
+ocaml: 4.14.2
+machine: Mac14,5 Apple M2 Max, 32 GB
+options: -mix 50 -programs target,baseline -n0 256000 -nmax 4096000 -max 3
