@@ -1,8 +1,8 @@
 (* Times each example's programs (source, compiled target, original design) on the same random workloads,
    the setup phase (filling the table) and the operations phase separately. At each table size, it samples
    each program on workloads of successive seeds until the 95% confidence intervals of both phases' means are
-   within a fraction of the means, or a cap is reached; then it doubles the size, dropping the programs a run
-   of which exceeded the time limit. Writes one CSV row per sample. *)
+   within a fraction of the means, or a cap is reached; then it doubles the size (or adds -step), dropping the
+   programs a run of which exceeded the time limit. Writes one CSV row per sample. *)
 
 (* One run of a program on a workload: the seconds its setup and its operations took, and its answer count *)
 type run = unit -> float * float * int
@@ -230,7 +230,7 @@ let () =
   let example = ref "provider_registry" and mix = ref "read" and seed = ref 1 and m = ref 10000 in
   let n0 = ref 1000 and n_max = ref 1_000_000 and limit = ref 60. and batch = ref 0.01 in
   let rel = ref 0.05 and min_samples = ref 5 and max_samples = ref 30 and budget = ref 60. in
-  let group = ref 0 and only = ref "" in
+  let group = ref 0 and only = ref "" and step = ref 0 in
   Arg.parse
     [
       ("-example", Arg.Set_string example, " example name");
@@ -239,6 +239,7 @@ let () =
       ("-m", Arg.Set_int m, " operations after the setup");
       ("-n0", Arg.Set_int n0, " first table size");
       ("-nmax", Arg.Set_int n_max, " largest table size");
+      ("-step", Arg.Set_int step, " added to the table size after each size (default: the size doubles)");
       ("-limit", Arg.Set_float limit, " seconds of a run after which a program stops growing");
       ("-batch", Arg.Set_float batch, " seconds a sample repeats a short run for");
       ("-rel", Arg.Set_float rel, " confidence half-width, as a fraction of the mean, at which sampling stops");
@@ -300,5 +301,5 @@ let () =
           (pct a.setups) (pct a.opss))
       accs;
     active := List.filter (fun p -> not (List.exists (fun a -> a.name = p && a.over) accs)) !active;
-    n := 2 * !n
+    n := if !step > 0 then !n + !step else 2 * !n
   done

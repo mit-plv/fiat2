@@ -417,6 +417,7 @@ let generate p : query list * query list =
           insert e;
           create_query e (area_for_entity ()))
     in
-    entries_q @ devices_q @ entities_q
+    (* Not @, which overflows the stack on a list of about 800k *)
+    List.rev_append (List.rev entries_q) (List.rev_append (List.rev devices_q) entities_q)
   in
   (setup, List.init p.m (fun _ -> pick_op ()))
