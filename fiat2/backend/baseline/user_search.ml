@@ -1,10 +1,10 @@
 (* Jenkins' design (jenkinsci/jenkins @ 81dc9a3e): the users in a map by id, added only if their id is free
-   (core/src/main/java/hudson/model/User.java:1106). A suggestion scans all users in id order for the display
-   names containing the token (hudson/search/CollectionSearchIndex.java:64); a find takes the user with the
-   token as id, or else scans them in id order for the first with the token as full name (User.java:1294).
-   Both scan User.getAll, which copies the users out of a hash map and sorts them by id (User.java:693); the
-   map here is ordered by id and immutable, so the scans walk it directly. The original compares names
-   ignoring case unless configured not to; here case counts, as the program has it. *)
+   (core/src/main/java/hudson/model/User.java:1106, :1198). A suggestion scans all users in id order for the
+   display names containing the token (hudson/search/CollectionSearchIndex.java:64); a find takes the user
+   with the token as id, or else scans them in id order for the first with the token as full name
+   (User.java:1294). Both scan User.getAll, which copies the users out of a hash map and sorts them by id
+   (User.java:693); the map here is ordered by id and immutable, so the scans walk it directly. The original
+   compares names ignoring case unless configured not to; here case counts, as the program has it. *)
 
 open Generated.User_search_source
 module M = Map.Make (String)

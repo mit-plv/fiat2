@@ -1,9 +1,9 @@
 (* client-go's design (kubernetes/client-go @ 96596e7a): objects in a map by key, with an index from each
    namespace to the set of its objects' keys (tools/cache/thread_safe_store.go:257, index.go:85). A write
-   replaces the object and moves its key between the index's sets only if its namespace changed, dropping a set
-   that empties (thread_safe_store.go:175, :242). A read by namespace looks up each key of the namespace's set
-   (:466), and the quota controller counts a namespace's objects by listing them so (kubernetes/kubernetes
-   staging/src/k8s.io/apiserver/pkg/quota/v1/generic/evaluator.go:185). *)
+   replaces the object and moves its key between the index's sets only if its namespace changed, dropping a
+   set that empties (thread_safe_store.go:175, :242). A read by namespace looks up each key of the namespace's
+   set (:423, tools/cache/listers.go:70), and the quota controller counts a namespace's objects by listing
+   them so (kubernetes/kubernetes staging/src/k8s.io/apiserver/pkg/quota/v1/generic/evaluator.go:185). *)
 
 open Generated.Informer_cache_source
 module M = Map.Make (String)

@@ -1,7 +1,7 @@
-(* Home Assistant's design (home-assistant/core @ e751cd2b): config entries in a dict by id; devices in a dict by
-   id, indexed by area (helpers/device_registry.py:1505); entities in a dict by entity id, indexed by (domain,
-   platform, unique id) and by config entry, device and area, each of the last three to the set of the
-   entities' ids (helpers/entity_registry.py:982). Every write goes through __setitem__ or __delitem__
+(* Home Assistant's design (home-assistant/core @ e751cd2b): config entries in a dict by id; devices in a dict
+   by id, indexed by area (helpers/device_registry.py:1505); entities in a dict by entity id, indexed by
+   (domain, platform, unique id) and by config entry, device and area, each of the last three to the set of
+   the entity ids (helpers/entity_registry.py:982). Every write goes through __setitem__ or __delitem__
    (registry.py:38, :61), which unindex the old entry and index the new one. A create answers the entity
    registered under the triple, else validates the config entry and the device (entity_registry.py:1443,
    :1164); removing a config entry removes each of its entities (:2449); removing a device removes each of its
@@ -9,9 +9,9 @@
    of its devices and entities (device_registry.py:4578, entity_registry.py:2507); an area's targets are its
    entities and the entities with no area of its devices (target.py:289). A read through an index builds a new
    list of the entries of its ids, and the caller collects their ids into a new set (entity_registry.py:1108,
-   :1121, device_registry.py:1556). The indexes skip absent values, which
-   the original never asks for; a read of them here scans. Labels, disabled entities and the records of deleted
-   ones are left out, as in the program. *)
+   :1121, device_registry.py:1556). The indexes skip absent values, which the original never asks for; a read
+   of them here scans. Labels, disabled entities and the records of deleted ones are left out, as in the
+   program. *)
 
 open Generated.Entity_registry_source
 module M = Map.Make (String)

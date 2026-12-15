@@ -1,10 +1,11 @@
-(* Home Assistant's design (home-assistant/core @ e751cd2b): areas in a dict by id, indexed by name and, for
-   each floor, by the set of its areas' ids (helpers/area_registry.py:169, normalized_name_base_registry.py:48).
-   Every write goes through __setitem__ or __delitem__ (registry.py:38, :61), which unindex the old entry,
-   refusing a name in use by another area, and index the new one. Removing a floor updates each of its areas
-   (area_registry.py:520). A read by floor builds a new list of the floor's areas from its ids, and its caller
-   collects their ids into a new set (area_registry.py:211, target.py:264). Floorless areas are not indexed;
-   the original never asks for them, and a read of them here scans. *)
+(* Home Assistant's design (home-assistant/core @ e751cd2b): areas in a dict by id, indexed by normalized
+   name, to the area itself, and, for each floor, by the set of its areas' ids (helpers/area_registry.py:169,
+   normalized_name_base_registry.py:45). Every write goes through __setitem__ or __delitem__ (registry.py:38,
+   :61), which unindex the old entry, refusing a name in use by another area, and index the new one. Removing
+   a floor updates each of its areas (area_registry.py:520). A read by floor builds a new list of the floor's
+   areas from its ids, and its caller collects their ids into a new set (area_registry.py:211, target.py:264).
+   Floorless areas are not indexed; the original never asks for them, and a read of them here scans. The
+   program's names are taken as normalized already, so the name is the index's key. *)
 
 open Generated.Area_registry_source
 module M = Map.Make (String)

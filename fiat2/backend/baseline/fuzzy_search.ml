@@ -1,10 +1,13 @@
-(* PostgreSQL's design, which Wagtail's search uses (wagtail/modelsearch @ 1.3.2,
-   modelsearch/backends/database/postgres/postgres.py:744; pg_trgm's trgm_gin.c): the entries by id, under
-   their unique key, and a GIN index on the title, from each trigram of each padded word to the ids of the
-   entries with it. A save replaces the entry and its postings, and a removal drops them. A search looks up
-   the postings of the query's trigrams, counts how many each id is in, keeps the ids in at least the
-   threshold's share of them, as GIN's consistent function does for word similarity, and rechecks those
-   entries. The similarity is the program's, by whole words. *)
+(* PostgreSQL's design for trigram search (pg_trgm's trgm_gin.c), which Wagtail's database search can set up
+   (wagtail/modelsearch @ 1.3.2, management/commands/enable_trigram.py:54): the entries by id, under their
+   unique key, and a GIN index on the title, from each trigram of each padded word to the ids of the entries
+   with it. A save replaces the entry and its postings, and a removal drops them. A search looks up the
+   postings of the query's trigrams, counts how many each id is in, keeps the ids in at least the threshold's
+   share of them, as GIN's consistent function does for word similarity (trgm_gin.c:190), and rechecks those
+   entries. Wagtail's own fuzzy query compares word_similarity with the threshold
+   (backends/database/postgres/postgres.py:775), which PostgreSQL cannot answer from the index, and indexes
+   the body too; here the search probes the index, as pg_trgm's word-similarity operator does. The similarity
+   is the program's, by whole words. *)
 
 open Generated.Fuzzy_search_source
 module M = Map.Make (String)
