@@ -1,6 +1,6 @@
 # Results
 
-The timings of `sh bench/run_all.sh` with default options, at commit d760bc7, on an Apple M2 Max (each example's `.txt` gives the commit, compiler and machine). Each example runs at a 50% read share: n rows set up, then m = 10,000 operations, half of them reads, for n from 1,000 to 12,000 in steps of 1,000. At each size, each program runs once untimed, then is sampled on successive seeds until the 95% confidence intervals of its means are within 5% of them, or 30 samples. A program stops growing once one run of it takes over 60 s, so the source has only the smallest sizes.
+The timings of `sh bench/run_all.sh` with default options, at commit d760bc7 (InformerCache rerun at e81d87d, after a disturbance outside the process slowed one sample), on an Apple M2 Max (each example's `.txt` gives the commit, compiler and machine). Each example runs at a 50% read share: n rows set up, then m = 10,000 operations, half of them reads, for n from 1,000 to 12,000 in steps of 1,000. At each size, each program runs once untimed, then is sampled on successive seeds until the 95% confidence intervals of its means are within 5% of them, or 30 samples. A program stops growing once one run of it takes over 60 s, so the source has only the smallest sizes.
 
 Setup and operations are reported separately. Since m is fixed, a run's total at large n is mostly setup and hides the operations.
 
@@ -17,7 +17,7 @@ Ratios are the baseline's time over the target's: above 1× the target is faster
 | ProviderRegistry | unique id, unique alias | 190× → 2,430× | 6.0× → 66× | 0.26 / 1.28 |
 | InFlightRequests | unique id, list by node, count by node, count, range by deadline | 2.3× → 15× | 0.47–0.60× | 0.27 / 1.06 |
 | UserSearch | unique id, trigrams of name, dict by name | 3.4× → 5.4× | 0.04–0.05× | 1.06 / 1.25 |
-| InformerCache | unique key, dict by namespace, count by namespace | 3.7× → 2.5× | 0.69–0.96× | 0.29 / 0.15 |
+| InformerCache | unique key, dict by namespace, count by namespace | 3.7× → 2.5× | 0.71–0.96× | 0.29 / 0.15 |
 | WindowStore | nested by start, then key | 1.33× → 1.76× (peak 1.89×) | 0.94–1.22× | 0.89 / 1.03 |
 | EntityRegistry | unique and dict indexes on three tables | 1.04× → 1.06× (1.02–1.10×) | 0.74–0.95× | 0.27 / 0.28 |
 | AreaRegistry | unique id, unique name, dict by floor | 0.93× → 0.96× (0.93–1.04×) | 0.97–1.20× | 0.26 / 0.28 |
@@ -47,7 +47,7 @@ Two gaps are in the generated code:
 
 ## The read share
 
-`ratios/` times the target and the baseline at read shares 95, 75, 50, 25 and 5 (`sh bench/run_ratios.sh`), also at commit d760bc7. Each kind of read and of write keeps its share among the reads and among the writes. The ops ratio at 12k:
+`ratios/` times the target and the baseline at read shares 95, 75, 50, 25 and 5 (`sh bench/run_ratios.sh`), at commit d760bc7. Each kind of read and of write keeps its share among the reads and among the writes. The ops ratio at 12k:
 
 | example | 5% | 25% | 50% | 75% | 95% |
 |---|---|---|---|---|---|
