@@ -1,9 +1,10 @@
 (* Keycloak's design (keycloak/keycloak @ dd4ae31d): the database holds the rows by primary key; reads go to a
    cache of two maps, by id and by alias, built from the rows in one pass (CachedRealm.java:301); every write
    goes to the database and invalidates the cache, even if it then fails, and the next read rebuilds it. The
-   alias check scans the rows (jpa/RealmAdapter.java:1954, :2046), and so does the check this example adds to
-   rename; Keycloak also sorts them first, which is omitted. A duplicate id violates the database's primary key,
-   which Keycloak reports as a duplicate resource (EntityManagerProxy.java:250). *)
+   alias check scans the rows up to the first with the alias (jpa/RealmAdapter.java:1954, :2046), and so does
+   the check this example adds to rename; Keycloak also sorts them first, which is omitted. A duplicate id
+   violates the database's primary key, which Keycloak reports as a duplicate resource
+   (EntityManagerProxy.java:250). *)
 
 open Generated.Provider_registry_source
 module M = Map.Make (String)
@@ -25,8 +26,7 @@ let cached s =
       s.cache <- Some c;
       c
 
-let by_alias_scan s alias =
-  M.fold (fun _ ((a, _, _) as r) found -> if a = alias then Some r else found) s.db None
+let by_alias_scan s alias = Seq.find (fun (a, _, _) -> a = alias) (Seq.map snd (M.to_seq s.db))
 
 let step s ((alias, id, name, op) : query) (emit : answer -> unit) =
   (* A write invalidates the cache before it is checked, as getDelegateForUpdate does *)
