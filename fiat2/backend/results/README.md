@@ -1,10 +1,10 @@
 # Results
 
-The timings of `sh bench/run_all.sh` with default options, at commit d760bc7 (InformerCache rerun at e81d87d, after a disturbance outside the process slowed one sample), on an Apple M2 Max (each example's `.txt` gives the commit, compiler and machine). Each example runs at a 50% read share: n rows set up, then m = 10,000 operations, half of them reads, for n from 1,000 to 12,000 in steps of 1,000. At each size, each program runs once untimed, then is sampled on successive seeds until the 95% confidence intervals of its means are within 5% of them, or 30 samples. A program stops growing once one run of it takes over 60 s, so the source has only the smallest sizes.
+The timings of `sh bench/run_all.sh` with default options, at commits d760bc7 to da0c9c4, which differ only in the results and their READMEs, on an Apple M2 Max (each example's `.txt` gives the commit, compiler and machine). Four examples were rerun after disturbances outside the process had slowed some samples. Each example runs at a 50% read share: n rows set up, then m = 10,000 operations, half of them reads, for n from 1,000 to 12,000 in steps of 1,000. At each size, each program runs once untimed, then is sampled on successive seeds until the 95% confidence intervals of its means are within 5% of them, or 30 samples. A program stops growing once one run of it takes over 60 s, so the source has only the smallest sizes.
 
 Setup and operations are reported separately. Since m is fixed, a run's total at large n is mostly setup and hides the operations.
 
-**Why 50% reads.** An index makes reads cheaper at the cost of writes, so the read share shifts the constant factor between the target and the baseline. In the three examples that keep several indexes on one table (InformerCache, EntityRegistry, AreaRegistry), it changes the ratio 1.8–21× between 5% and 95% reads, and flips which program wins (see [the read share](#the-read-share)). We fix one neutral share for every example rather than pick one per example, which could favour the target. 50% is also YCSB's update-heavy workload A.
+**Why 50% reads.** An index makes reads cheaper at the cost of writes, so the read share shifts the constant factor between the target and the baseline. In the three examples that keep several indexes on one table (InformerCache, EntityRegistry, AreaRegistry), it changes the ratio 1.8–23× between 5% and 95% reads, and flips which program wins (see [the read share](#the-read-share)). We fix one neutral share for every example rather than pick one per example, which could favour the target. 50% is also YCSB's update-heavy workload A.
 
 **Why up to 12,000 rows.** In OCaml the major GC runs in slices between the operations, marking and then sweeping the heap. Marking chases pointers and misses the cache, so operations run slower while it does. Once a cycle takes longer than the m operations, which it does past about 16k rows, a window of m operations falls in one phase, and which one depends on where setup left the cycle. The time per op then jumps between neighbouring sizes and splits into two clusters at one size, whatever the program. Up to 12k a window spans whole cycles, so the GC's cost is averaged in. The untimed run is for the same reason: the first run in a process, or after a change of size, grows the heap and does about 28% more instructions per op than the runs after it. 12k rows is also a realistic size for an in-memory collection.
 
@@ -14,18 +14,18 @@ Ratios are the baseline's time over the target's: above 1× the target is faster
 
 | example | indexes | ops | setup | growth k |
 |---|---|---|---|---|
-| ProviderRegistry | unique id, unique alias | 190× → 2,430× | 6.0× → 66× | 0.26 / 1.28 |
-| InFlightRequests | unique id, list by node, count by node, count, range by deadline | 2.3× → 15× | 0.47–0.60× | 0.27 / 1.06 |
+| ProviderRegistry | unique id, unique alias | 188× → 2,470× | 6.0× → 66× | 0.23 / 1.26 |
+| InFlightRequests | unique id, list by node, count by node, count, range by deadline | 2.3× → 15× | 0.48–0.61× | 0.27 / 1.06 |
 | UserSearch | unique id, trigrams of name, dict by name | 3.4× → 5.4× | 0.04–0.05× | 1.06 / 1.25 |
 | InformerCache | unique key, dict by namespace, count by namespace | 3.7× → 2.5× | 0.71–0.96× | 0.29 / 0.15 |
 | WindowStore | nested by start, then key | 1.33× → 1.76× (peak 1.89×) | 0.94–1.22× | 0.89 / 1.03 |
-| EntityRegistry | unique and dict indexes on three tables | 1.04× → 1.06× (1.02–1.10×) | 0.74–0.95× | 0.27 / 0.28 |
+| EntityRegistry | unique and dict indexes on three tables | 1.03× → 1.07× (1.02–1.10×) | 0.75–0.93× | 0.27 / 0.29 |
 | AreaRegistry | unique id, unique name, dict by floor | 0.93× → 0.96× (0.93–1.04×) | 0.97–1.20× | 0.26 / 0.28 |
 | FuzzySearch | unique id, trigrams of title | 1.06× → 0.89× | 1.48× → 1.28× | 1.01 / 0.94 |
 | DelayingQueue | unique item, range by ready time, min ready time | 0.53× → 0.46× (0.42–0.53×) | 0.51–0.64× | 0.24 / 0.15 |
 | MarkerGrid | unique id, grid on x, y | 0.36× → 0.48× | 0.71–0.88× | 0.11 / 0.22 |
 
-Against the source, the target is 9.2× faster on WindowStore at 12k, and 171× to 38,180× faster on the others at the largest n the source finished (1k or 2k).
+Against the source, the target is 9.2× faster on WindowStore at 12k, and 171× to 36,920× faster on the others at the largest n the source finished (1k or 2k).
 
 No target is in a worse complexity class than its baseline.
 - Where both scan, per op (UserSearch, FuzzySearch, WindowStore), the fitted k agree within 0.2.
@@ -47,19 +47,19 @@ Two gaps are in the generated code:
 
 ## The read share
 
-`ratios/` times the target and the baseline at read shares 95, 75, 50, 25 and 5 (`sh bench/run_ratios.sh`), at commit d760bc7. Each kind of read and of write keeps its share among the reads and among the writes. The ops ratio at 12k:
+`ratios/` times the target and the baseline at read shares 95, 75, 50, 25 and 5 (`sh bench/run_ratios.sh`), at commit da0c9c4. Each kind of read and of write keeps its share among the reads and among the writes. The ops ratio at 12k:
 
 | example | 5% | 25% | 50% | 75% | 95% |
 |---|---|---|---|---|---|
-| ProviderRegistry | 385× | 1,440× | 2,470× | 2,760× | 1,310× |
-| InFlightRequests | 1.4× | 6.0× | 16× | 42× | 117× |
-| UserSearch | 3.4× | 4.8× | 5.4× | 5.4× | 5.8× |
-| InformerCache | 0.68× | 1.26× | 2.4× | 5.3× | 14.5× |
-| WindowStore | 1.48× | 1.70× | 1.78× | 1.79× | 1.77× |
-| EntityRegistry | 0.81× | 0.89× | 1.07× | 1.43× | 1.91× |
-| AreaRegistry | 0.90× | 0.95× | 0.94× | 1.27× | 1.62× |
-| FuzzySearch | 1.03× | 0.92× | 0.87× | 0.84× | 0.87× |
-| DelayingQueue | 0.59× | 0.52× | 0.45× | 0.44× | 0.48× |
-| MarkerGrid | 0.87× | 0.55× | 0.47× | 0.37× | 0.34× |
+| ProviderRegistry | 384× | 1,460× | 2,450× | 2,980× | 1,110× |
+| InFlightRequests | 1.4× | 6.1× | 16× | 41× | 117× |
+| UserSearch | 3.5× | 5.1× | 5.6× | 5.7× | 5.7× |
+| InformerCache | 0.64× | 1.29× | 2.5× | 5.9× | 14.5× |
+| WindowStore | 1.48× | 1.72× | 1.79× | 1.80× | 1.76× |
+| EntityRegistry | 0.78× | 0.89× | 1.08× | 1.44× | 1.93× |
+| AreaRegistry | 0.90× | 0.95× | 0.95× | 1.11× | 1.66× |
+| FuzzySearch | 1.01× | 0.91× | 0.87× | 0.87× | 0.86× |
+| DelayingQueue | 0.58× | 0.52× | 0.47× | 0.43× | 0.47× |
+| MarkerGrid | 0.82× | 0.60× | 0.47× | 0.38× | 0.34× |
 
-At 50%, these agree with the main run within 0.94–1.07× at every size.
+At 50%, these agree with the main run within 0.96–1.06× at every size.
