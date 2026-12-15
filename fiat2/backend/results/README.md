@@ -63,3 +63,5 @@ Two gaps are in the generated code:
 | MarkerGrid | 0.82× | 0.60× | 0.47× | 0.38× | 0.34× |
 
 At 50%, these agree with the main run within 0.96–1.06× at every size.
+
+At 95% reads, AreaRegistry's and DelayingQueue's ratios jump between neighbouring sizes, the same at every rerun. Only one operation in twenty writes, so little is promoted, and one major GC cycle spans many windows of m operations even at these sizes; each window then pays for whichever phase setup left the cycle in. Without collections (`OCAMLRUNPARAM=s=64M`, a minor heap the window never fills), DelayingQueue's target takes 68–74 ns per op from 6k to 10k, against 85–161 ns with them. The conclusions hold at every size: AreaRegistry's 95% ratio stays above its other shares', and DelayingQueue's ratio stays below 1 at every share.
