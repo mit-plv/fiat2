@@ -26,7 +26,11 @@ let cached s =
       s.cache <- Some c;
       c
 
-let by_alias_scan s alias = Seq.find (fun (a, _, _) -> a = alias) (Seq.map snd (M.to_seq s.db))
+let by_alias_scan s alias =
+  let exception Found of row in
+  match M.iter (fun _ ((a, _, _) as r) -> if a = alias then raise_notrace (Found r)) s.db with
+  | () -> None
+  | exception Found r -> Some r
 
 let step s ((alias, id, name, op) : query) (emit : answer -> unit) =
   (* A write invalidates the cache before it is checked, as getDelegateForUpdate does *)

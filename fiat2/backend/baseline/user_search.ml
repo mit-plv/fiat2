@@ -21,7 +21,11 @@ let step s ((id, name, op, token) : query) (emit : answer -> unit) =
       let row =
         match M.find_opt token s.users with
         | Some n -> Some (token, n)
-        | None -> Seq.find (fun (_, n) -> n = token) (M.to_seq s.users)
+        | None -> (
+            let exception Found of string * string in
+            match M.iter (fun id n -> if n = token then raise_notrace (Found (id, n))) s.users with
+            | () -> None
+            | exception Found (id, n) -> Some (id, n))
       in
       emit (row, S0.empty)
   | "suggest" ->
