@@ -19,7 +19,7 @@ end)
 type state = { mutable segments : int R.t T.t }
 
 let init () = { segments = T.empty }
-let in_range s from until = Seq.take_while (fun (t, _) -> t < until) (T.to_seq_from from s.segments)
+let in_range s from until = Rt.dict_range T.split T.add s.segments (Some from) (Some until)
 
 let records start seg acc =
   Seq.fold_left (fun acc ((k, v), n) -> List.init n (fun _ -> (k, start, v)) @ acc) acc seg
@@ -33,9 +33,7 @@ let step s ((from, key, min_live, op, start, until, value) : query) (emit : answ
           (R.update (key, value) (function None -> Some 1 | Some n -> Some (n + 1)) seg)
           s.segments
   | "fetch_all" ->
-      emit
-        (List.rev
-           (Seq.fold_left (fun acc (t, seg) -> records t (R.to_seq seg) acc) [] (in_range s from until)))
+      emit (List.rev (T.fold (fun t seg acc -> records t (R.to_seq seg) acc) (in_range s from until) []))
   | "fetch" ->
       let of_key seg =
         match R.find_first_opt (fun (k, _) -> String.compare k key >= 0) seg with
@@ -43,8 +41,7 @@ let step s ((from, key, min_live, op, start, until, value) : query) (emit : answ
             Seq.take_while (fun ((k, _), _) -> k = key) (R.to_seq_from (key, "") seg)
         | _ -> Seq.empty
       in
-      emit
-        (List.rev (Seq.fold_left (fun acc (t, seg) -> records t (of_key seg) acc) [] (in_range s from until)))
+      emit (List.rev (T.fold (fun t seg acc -> records t (of_key seg) acc) (in_range s from until) []))
   | "expire" ->
       let _, at, later = T.split min_live s.segments in
       s.segments <- (match at with Some seg -> T.add min_live seg later | None -> later)
