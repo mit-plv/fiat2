@@ -1,6 +1,6 @@
 # Results
 
-The timings of `sh bench/run_all.sh` with default options, at commits d760bc7 to ef51d3a, which differ only in the results, their READMEs, and the baselines of UserSearch and ProviderRegistry, both rerun at ef51d3a, on an Apple M2 Max (each example's `.txt` gives the commit, compiler and machine). Four examples were rerun after disturbances outside the process had slowed some samples. Each example runs at a 50% read share: n rows set up, then m = 10,000 operations, half of them reads, for n from 1,000 to 12,000 in steps of 1,000. At each size, each program runs once untimed, then is sampled on successive seeds until the 95% confidence intervals of its means are within 5% of them, or 30 samples. A program stops growing once one run of it takes over 60 s, so the source has only the smallest sizes.
+The timings of `sh bench/run_all.sh` with default options, at commits d760bc7 to e28c683, which differ only in the results, their READMEs, and the baselines of UserSearch and ProviderRegistry, both rerun at ef51d3a, and of WindowStore, rerun at e28c683, on an Apple M2 Max (each example's `.txt` gives the commit, compiler and machine). Four examples were rerun after disturbances outside the process had slowed some samples. Each example runs at a 50% read share: n rows set up, then m = 10,000 operations, half of them reads, for n from 1,000 to 12,000 in steps of 1,000. At each size, each program runs once untimed, then is sampled on successive seeds until the 95% confidence intervals of its means are within 5% of them, or 30 samples. A program stops growing once one run of it takes over 60 s, so the source has only the smallest sizes.
 
 The setup only brings the table to n rows, and the operations' writes keep it at about n, so the time per operation is the cost at that size. The setup is reported separately; it runs on a growing table, so its cost per row is not an operation's.
 
@@ -18,7 +18,7 @@ Ratios are the baseline's time over the target's: above 1× the target is faster
 | InFlightRequests | unique id, list by node, count by node, count, range by deadline | 2.3× → 15× | 0.48–0.61× | 0.27 / 1.06 |
 | UserSearch | unique id, trigrams of name, dict by name | 2.00× → 1.91× (1.91–2.24×) | 0.04–0.05× | 1.05 / 1.02 |
 | InformerCache | unique key, dict by namespace, count by namespace | 3.7× → 2.5× | 0.71–0.96× | 0.29 / 0.15 |
-| WindowStore | nested by start, then key | 1.33× → 1.76× (peak 1.89×) | 0.94–1.22× | 0.89 / 1.03 |
+| WindowStore | nested by start, then key | 1.15× → 1.43× (peak 1.49×) | 0.94–1.24× | 0.86 / 0.97 |
 | EntityRegistry | unique and dict indexes on three tables | 1.03× → 1.07× (1.02–1.10×) | 0.75–0.93× | 0.27 / 0.29 |
 | AreaRegistry | unique id, unique name, dict by floor | 0.93× → 0.96× (0.93–1.04×) | 0.97–1.20× | 0.26 / 0.28 |
 | FuzzySearch | unique id, trigrams of title | 1.06× → 0.89× | 1.48× → 1.28× | 1.01 / 0.94 |
@@ -49,7 +49,7 @@ Two gaps are in the generated code:
 
 ## The read share
 
-`ratios/` times the target and the baseline at read shares 95, 75, 50, 25 and 5 (`sh bench/run_ratios.sh`), at commit da0c9c4, and ProviderRegistry and UserSearch at ef51d3a. Each kind of read and of write keeps its share among the reads and among the writes. The ops ratio at 12k:
+`ratios/` times the target and the baseline at read shares 95, 75, 50, 25 and 5 (`sh bench/run_ratios.sh`), at commit da0c9c4, ProviderRegistry and UserSearch at ef51d3a, and WindowStore at e28c683. Each kind of read and of write keeps its share among the reads and among the writes. The ops ratio at 12k:
 
 | example | 5% | 25% | 50% | 75% | 95% |
 |---|---|---|---|---|---|
@@ -57,7 +57,7 @@ Two gaps are in the generated code:
 | InFlightRequests | 1.4× | 6.1× | 16× | 41× | 117× |
 | UserSearch | 1.20× | 1.76× | 1.91× | 2.00× | 1.97× |
 | InformerCache | 0.64× | 1.29× | 2.5× | 5.9× | 14.5× |
-| WindowStore | 1.48× | 1.72× | 1.79× | 1.80× | 1.76× |
+| WindowStore | 1.28× | 1.38× | 1.44× | 1.44× | 1.39× |
 | EntityRegistry | 0.78× | 0.89× | 1.08× | 1.44× | 1.93× |
 | AreaRegistry | 0.90× | 0.95× | 0.95× | 1.11× | 1.66× |
 | FuzzySearch | 1.01× | 0.91× | 0.87× | 0.87× | 0.86× |
