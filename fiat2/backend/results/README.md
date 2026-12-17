@@ -8,6 +8,8 @@ The setup only brings the table to n rows, and the operations' writes keep it at
 
 **Why up to 12,000 rows.** In OCaml the major GC runs in slices between the operations, marking and then sweeping the heap. Marking chases pointers and misses the cache, so operations run slower while it does. Once a cycle takes longer than the m operations, which it does past about 16k rows, a window of m operations falls in one phase, and which one depends on where setup left the cycle. The time per op then jumps between neighbouring sizes and splits into two clusters at one size, whatever the program. Up to 12k a window spans whole cycles, so the GC's cost is averaged in. The untimed run is for the same reason: the first run in a process, or after a change of size, grows the heap and does about 28% more instructions per op than the runs after it. 12k rows is also a realistic size for an in-memory collection.
 
+`plot/` draws the figures from these files: `python3 plot/linear.py . <out>` the time per operation of the target and the baseline and their ratio, and `python3 plot/shares.py ratios <out>` the ratio at each read share. It needs matplotlib.
+
 ## Summary
 
 Ratios are the baseline's time over the target's: above 1× the target is faster. The ops column gives n = 1k → 12k. Growth is k in time per op ∝ n^k, fitted over all sizes (target / baseline).
